@@ -79,6 +79,8 @@ def prior_messages(turns):
             raise ValueError("无效的对话角色")
         for role in ("user", "assistant"):
             text = turn[role]
+            if role == "assistant" and text == "":  # branch at the user message
+                continue
             if not isinstance(text, str) or not 0 < len(text) <= 12000:
                 raise ValueError("无效的对话内容")
             messages.append({"role": role, "content": text})

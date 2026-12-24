@@ -27,9 +27,9 @@ function publisher(){
     return key
   }finally{der.fill(0)}
 }
-async function publish(key,setup,version){
+async function publish(key,setup,version,full,runtime){
   const file=path.join(path.dirname(setup),'latest.json')
-  const payload=JSON.stringify({product:'local.sg.harness',version,bytes:fs.statSync(setup).size,sha256:await hash(setup)})
+  const payload=JSON.stringify({product:'local.sg.harness',version,bytes:fs.statSync(setup).size,sha256:await hash(setup),runtime,full:{bytes:fs.statSync(full).size,sha256:await hash(full)}})
   const signature=crypto.sign(null,Buffer.from(payload),key).toString('base64')
   const tmp=file+'.'+crypto.randomUUID()
   fs.writeFileSync(tmp,JSON.stringify({payload,signature}),{flag:'wx',flush:true})

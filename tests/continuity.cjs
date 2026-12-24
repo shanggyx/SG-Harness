@@ -61,3 +61,23 @@ assert.equal(usageFilter(rows,'router',1,now).length,1)
 assert.equal(usageFilter(rows,'direct',0,now).length,2)
 assert.equal(usageSummary([]).knownInput,0)
 console.log('PASS bounded history, masking, isolation, weighted cache, per-model counts, date and route filters')
+
+{
+  const {forkChat}=require('../desktop/turns.js')
+  const items=[{kind:'user',text:'question',turn:'b'},{kind:'activity',turn:'b',rows:[{text:'late event'}]},
+    {kind:'bot',text:'first',turn:'b'},{kind:'user',text:'later',turn:'b',steer:true},
+    {kind:'bot',text:'last',turn:'b',finalReply:true},{kind:'user',text:'next',turn:'c'}]
+  const row={id:'p',workspace:'x',projectKey:'k',title:'old',items,journal:[{turn:'a',user:'old',assistant:'pinned',keep:'pin'},
+    {turn:'b',user:'question\nlater',assistant:'last'},{turn:'c',user:'next',assistant:'future'}]}
+  const fork=forkChat(row,items[2],'fork')
+  assert.equal(fork.journal.length,2)
+  assert.equal(fork.journal[1].assistant,'first')
+  assert.equal(fork.journal[1].user,'question')
+  assert(!JSON.stringify(fork.items).includes('late event'))
+  fork.journal[0].keep='omit'
+  assert.equal(row.journal[0].keep,'pin')
+  assert.equal(forkChat(row,items[0],'ask').journal[1].assistant,'')
+  assert.equal(forkChat(row,items[4],'reply').journal[1].assistant,'last')
+  assert.equal(forkChat(row,items[4],'reply').items.length,5)
+  console.log('PASS fork isolation, boundaries, steering, partial reply and truncated display')
+}

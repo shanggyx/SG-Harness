@@ -9,13 +9,13 @@
 <dialog id="profileSaved" aria-labelledby="savedTitle"><div class="seal"><i data-lucide="circle-check"></i></div><h2 id="savedTitle">账户信息已更新</h2><p>快捷登录和 Windows Hello 绑定已清除。下次登录请使用新密码。</p><form method="dialog" class="row"><div class="grow"></div><button class="primary">知道了</button></form></dialog>
 <dialog id="consent"><form method="dialog"><div class="seal"><i data-lucide="shield-check"></i></div><h2 id="question"></h2><p id="detail"></p><pre id="scope"></pre><div class="row"><div class="grow"></div><button value="cancel" autofocus>取消</button><button value="yes" id="yes" class="primary">确认</button></div></form></dialog>
 <nav>
-  <div class="brand"><span class="mark"><i data-lucide="layers"></i></span>SG Harness <small>3.8.5</small></div>
+  <div class="brand"><span class="mark"><i data-lucide="layers"></i></span>SG Harness <small>3.8.6</small></div>
   <button id="new"><i data-lucide="square-pen"></i>新建会话<kbd>Ctrl N</kbd></button>
   <button id="folder"><i data-lucide="folder-open"></i>打开项目<kbd>Ctrl O</kbd></button>
   <button id="goals"><i data-lucide="target"></i>目标与委派</button>
   <button id="router"><i data-lucide="workflow"></i>Agent Router</button>
   <button id="quota"><i data-lucide="gauge"></i>账号额度</button><button id="records"><i data-lucide="chart-no-axes-column"></i>用量统计</button><div class="cap">最近会话</div><section id="history" aria-busy="true"><div class="recentSkeleton" aria-label="正在载入最近会话" role="status"><i></i><i></i><i></i><i></i></div></section>
-  <div class="foot"><button id="releases"><i data-lucide="history"></i>更新日志<kbd id="releaseTag">v3.8.5</kbd></button>
+  <div class="foot"><button id="releases"><i data-lucide="history"></i>更新日志<kbd id="releaseTag">v3.8.6</kbd></button>
   <button id="settings"><i data-lucide="settings"></i>设置<kbd>Ctrl ,</kbd></button>
   <button id="profile"><b id="initial"></b><span id="profileName"></span><i data-lucide="chevrons-up-down"></i></button><div class="health"><b></b><span id="health">正在启动执行引擎…</span></div></div>
 </nav>
@@ -207,7 +207,7 @@
           <div class="row"><i data-lucide="cloud-download"></i><strong class="grow">应用更新</strong><button id="checkUpdate" class="outlined">检查更新</button></div>
           <p id="updateStatus" role="status">通过 GitHub Releases 获取稳定版本</p>
           <progress id="updateProgress" max="100" hidden></progress>
-          <div class="row"><label class="grow"><input id="autoUpdate" role="switch" type="checkbox" checked> 自动检查更新</label><button id="installUpdate" class="primary" hidden>下载并安装</button></div>
+          <div class="row"><label class="grow"><input id="autoUpdate" role="switch" type="checkbox" checked> 自动检查更新</label><button id="fullUpdate" hidden>完整安装</button><button id="installUpdate" class="primary" hidden>下载并安装</button></div>
         </div><div id="releaseList"></div></section>
     <section data-pane="models" hidden><form id="options">
 <label>连接方式<select id="provider"></select></label>

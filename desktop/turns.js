@@ -197,3 +197,34 @@ function chatHistory(row,key,prompt='',options={}){
   return plan.messages
 }
 if(typeof module!=='undefined')module.exports={chatHistory,contextPlan,eligibleTurns,tokenEstimate}
+
+// A display page is a suffix of the journal. A cutoff uses turn IDs, never
+// a message count (activities and multiple replies share one turn).
+function forkChat(parent,item,id){
+  const index=parent.items.indexOf(item)
+  if(index<0||!['user','bot'].includes(item.kind)||!item.turn||item.excluded||item.old)throw Error('无法定位分支点')
+  const source=parent.journal||[]
+  const pos=source.findIndex(t=>t.turn===item.turn)
+  const current=source[pos]
+  const later=new Set(parent.items.slice(index+1).map(m=>m.turn))
+  const next=source.findIndex(t=>later.has(t.turn))
+  const end=pos>=0?pos:next>=0?next:source.length
+  const journal=structuredClone(source.slice(0,end))
+  const complete=item.kind==='bot'&&item.finalReply
+  const items=structuredClone(parent.items.slice(0,index+1).filter(m=>m.turn!==item.turn||complete||m.kind!=='activity'))
+  if(!item.hiddenTurn&&!item.local){
+    if(complete&&current)journal.push(structuredClone(current))
+    else{
+      const user=items.filter(m=>m.turn===item.turn&&m.kind==='user').map(m=>m.text).join('\n')
+      if(!user&&!current)throw Error('缺少原始提问，无法安全创建分支')
+      journal.push({turn:item.turn,user:user||current.user,assistant:item.kind==='bot'?item.text:'',keep:current?.keep})
+      if(item.kind==='bot')items.at(-1).finalReply=true
+    }
+  }
+  const row={id,workspace:parent.workspace,projectKey:parent.projectKey,items,
+    title:'分支 · '+(item.text||parent.title).replace(/\s+/g,' ').slice(0,32),parentId:parent.id,
+    noHistory:parent.noHistory,compactThrough:Math.min(parent.compactThrough||0,end)}
+  Object.defineProperty(row,'journal',{value:journal,writable:true,configurable:true})
+  return row
+}
+if(typeof module!=='undefined')module.exports.forkChat=forkChat

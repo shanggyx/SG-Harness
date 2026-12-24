@@ -157,7 +157,54 @@ function persist(){
   }catch{toast('历史空间不足，本次记录暂未保存到磁盘')}
   history()
 }
-function show(kind,text,source,attachments,target){
+async function branchAt(item){
+  if(running||switchingChat||!ready||window.uploading)return toast('请等待任务完成')
+  if($('input').value||queuedAssets.length)return toast('请先保存输入框里的草稿或附件')
+  if(session.projectKey!==projectKey)return toast('项目已变化，请重新打开会话')
+  switchingChat=true
+  try{
+    const fork=forkChat(session,item,crypto.randomUUID())
+    const rows=[fork,session,...historyRows.filter(r=>r!==session)].slice(0,40)
+    const pages=rows.filter(r=>!r.paged).map(displayPage)
+    const index=rows.map(({items,...r})=>({...r,paged:true}))
+    const journal=JSON.stringify([{key:projectKey,entries:fork.journal}])
+    if(!await privateHistory.setItem('sessions',JSON.stringify(index),pages,{id:fork.id,journal}))return
+    for(const row of rows)row.paged=true
+    historyRows=rows
+    reset(fork)
+    toast('已创建分支 · 共用项目文件，原聊天保留')
+  }finally{switchingChat=false}
+}
+function messageActions(div,item,raw){
+  if(!item||!item.text)return
+  const actions=document.createElement('span')
+  actions.className='messageActions'
+  div.append(actions)
+  const control=(name,icon)=>{
+    const button=actButton(actions,name,icon)
+    button.className='messageAction'
+    return button
+  }
+  const copy=control('复制原文','Copy')
+  copy.onclick=async()=>{
+    try{
+      let text=String(raw??item.text)
+      if(item.finalReply&&text.length===40000){
+        const original=session.journal.find(t=>t.turn===item.turn)?.assistant
+        if(original?.endsWith(text))text=original
+      }
+      await call('copyMessage',{text})
+      copy.replaceChildren(lucide.createElement(lucide.icons.Check))
+      copy.classList.add('copied')
+      clearTimeout(copy.timer)
+      copy.timer=setTimeout(()=>{copy.classList.remove('copied');copy.replaceChildren(lucide.createElement(lucide.icons.Copy))},1500)
+    }catch(e){failed(e)}
+  }
+  if(['bot','user'].includes(item.kind)&&item.turn&&!item.old&&!item.excluded){
+    control('分支到新聊天','GitBranch').onclick=()=>branchAt(item).catch(failed)
+  }
+}
+function show(kind,text,source,attachments,target,item){
   $('welcome').hidden=true
   const div=document.createElement('div')
   div.className='msg '+kind
@@ -166,6 +213,7 @@ function show(kind,text,source,attachments,target){
     renderAnswer(div,text)
   }else div.textContent=text
   if(attachments?.length)renderAssets(div,attachments)
+  messageActions(div,item,text)
   const host=target||$('messages')
   host.append(div)
   if(!target)$('feed').scrollTop=$('feed').scrollHeight
@@ -175,7 +223,7 @@ function add(kind,text,attachments){
   const source=kind==='bot'?current?.source:undefined
   session.items.push({kind,attachments,text:String(text).slice(-40000),source,turn:current?.turn,hiddenTurn:current?.hiddenTurn})
   while(session.items.length>80)session.items.shift()
-  return show(kind,text,source,attachments)
+  return show(kind,text,source,attachments,null,session.items.at(-1))
 }
 // Parse visible Markdown first. Keep the full chat in the journal and prepend
 // earlier display batches without losing the scroll anchor.
@@ -198,7 +246,7 @@ function paintRecent(){
       const m=items[i]
       if(m.kind==='folder'){drawFolder(frag,m);continue}
       if(m.kind==='activity'){drawActivity(frag,m);continue}
-      show(m.kind,m.text,m.kind==='bot'?oldSource(session,m):undefined,m.attachments,frag)
+      show(m.kind,m.text,m.kind==='bot'?oldSource(session,m):undefined,m.attachments,frag,m)
     }
     messages.prepend(frag)
     if(end===items.length)feed.scrollTop=feed.scrollHeight
@@ -223,6 +271,16 @@ function reset(row,restoring=false){
   window.resetAssets?.()
   $('messages').replaceChildren()
   $('welcome').hidden=false
+  $('backToParent')?.remove()
+  const parent=historyRows.find(r=>r.id===session.parentId)
+  if(parent){
+    const back=document.createElement('button')
+    back.id='backToParent'
+    back.title=parent.title
+    back.append(lucide.createElement(lucide.icons.CornerUpLeft),'返回原聊天')
+    back.onclick=()=>switchChat(parent)
+    $('title').after(back)
+  }
   $('input').value=''
   document.body.classList.remove('opening')
   paintRecent()

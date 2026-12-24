@@ -108,7 +108,7 @@ $('config').addEventListener('close',()=>{
 renderReleases()
 rememberPrefs()
 
-let offeredVersion,sgChecking=false,sgInstalling=false
+let offeredVersion,sgOffer,sgChecking=false,sgInstalling=false
 $('autoUpdate').checked=prefs.autoUpdate!==false
 $('autoUpdate').onchange=()=>{
   prefs.autoUpdate=$('autoUpdate').checked
@@ -119,10 +119,12 @@ async function checkBuild(manual=false){
   if(sgChecking||sgInstalling||(!manual&&(!ready||!$('autoUpdate').checked)))return
   sgChecking=$('checkUpdate').disabled=true
   $('updateStatus').textContent='正在检查 GitHub Releases…'
-  $('installUpdate').hidden=true
+  $('fullUpdate').hidden=$('installUpdate').hidden=true
   try{
-    offeredVersion=await call('checkUpdates')
-    $('updateStatus').textContent=offeredVersion?'可升级至 v'+offeredVersion+' · 安装后自动重启':'已是最新版本 · '+new Date().toLocaleString()
+    sgOffer=await call('checkUpdates')
+    offeredVersion=sgOffer?.version
+    $('fullUpdate').hidden=!sgOffer?.incremental
+    $('updateStatus').textContent=offeredVersion?'可升级至 v'+offeredVersion+' · '+(sgOffer.incremental?'增量更新':'完整更新')+' · '+sizeUpdate(sgOffer.bytes)+(sgOffer.incremental?'，节省 '+(100*(1-sgOffer.bytes/sgOffer.fullBytes)).toFixed(2)+'%':''):'已是最新版本 · '+new Date().toLocaleString()
     $('installUpdate').hidden=!offeredVersion
     $('releaseTag').textContent=offeredVersion?'有新版本':'v'+harnessReleases[0].version
     if(offeredVersion&&!manual)toast('SG Harness v'+offeredVersion+' 已发布，可在更新日志中安装')
@@ -133,14 +135,19 @@ async function checkBuild(manual=false){
   }finally{sgChecking=$('checkUpdate').disabled=false}
 }
 $('checkUpdate').onclick=()=>checkBuild(true)
-$('installUpdate').onclick=async()=>{
+function sizeUpdate(n){return (n/1048576).toFixed(2)+' MB'}
+$('installUpdate').onclick=()=>applyBuild(!sgOffer?.incremental)
+$('fullUpdate').onclick=()=>applyBuild(true)
+async function applyBuild(full){
   if(!offeredVersion||sgInstalling||sgChecking)return
-  if(!await consent('安装 SG Harness v'+offeredVersion+'？','下载并校验安装包后将重启应用，请先保存未发送的内容。工作区、会话和账户会保留。','下载并重启'))return
+  const selected=sgOffer
+  if(!await consent('安装 SG Harness v'+offeredVersion+'？',(full?'完整安装 · ':'增量更新 · ')+sizeUpdate(full?sgOffer.fullBytes||sgOffer.bytes:sgOffer.bytes)+'。校验后将自动重启，请先保存未发送的内容。工作区、会话和账户会保留。','下载并重启'))return
+  if(selected!==sgOffer)return toast('版本已变化，请重新确认')
   sgInstalling=$('checkUpdate').disabled=$('installUpdate').disabled=true
   $('updateProgress').hidden=false
   $('updateProgress').value=0
   $('updateStatus').textContent='正在下载已签名清单对应的安装包…'
-  try{await call('installUpdate',{version:offeredVersion})}
+  try{await call('installUpdate',{version:offeredVersion,full})}
   catch(e){
     $('updateStatus').textContent='更新失败。'+e.message.split('Error: ').at(-1).slice(0,150)
     $('updateProgress').hidden=true

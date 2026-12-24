@@ -137,14 +137,19 @@ const fetchUpdate=(...args)=>require('electron').net.fetch(...args)
 async function checkForUpdates(){
   if(smoke)return null
   if(!checking)checking=updates.online(fetchUpdate,currentVersion).then(r=>offer=r).finally(()=>{checking=null})
-  return (await checking)?.version||null
+  const candidate=await checking
+  if(!candidate)return null
+  const selected=await updates.choose(candidate,process.resourcesPath)
+  return {version:selected.version,bytes:selected.bytes,incremental:!!selected.incremental,fullBytes:candidate.full?.bytes}
 }
-async function installUpdate(version){
+async function installUpdate(version,full){
   if(!bundled||smoke||upgrading||busy||scheduled||!offer||version!==offer.version)throw Error('请在安装版空闲时重新检查更新')
-  const next=offer
+  const candidate=offer
   upgrading=true
   let download
   try{
+    const next=await updates.choose(candidate,process.resourcesPath,full)
+    if(next.standalone&&!full)throw Error('运行环境已改变，请重新检查并确认完整安装')
     download=await updates.download(fetchUpdate,next,app.getPath('temp'),percent=>{
       if(!win.isDestroyed())win.webContents.send('update',{event:'upgrade.progress',data:{percent}})
     })
@@ -161,8 +166,14 @@ async function installUpdate(version){
   }
 }
 async function serve(op,data){
+  if(op==='copyMessage'){
+    if(typeof data.text!=='string'||data.text.length>1000000)throw Error('复制内容无效')
+    if(!smoke)require('electron').clipboard.writeText(data.text)
+    else win.webContents.send('update',{event:'smoke.copy',data:{text:data.text}})
+    return true
+  }
   if(op==='checkUpdates')return checkForUpdates()
-  if(op==='installUpdate')return installUpdate(data.version)
+  if(op==='installUpdate')return installUpdate(data.version,data.full===true)
   if(upgrading&&['start','moveStorage'].includes(op))throw Error('更新中，请稍候')
   if(op.startsWith('asset'))return serveAsset(op,data)
   if(op==='quit'){closing=true;setImmediate(()=>win.close());return true}

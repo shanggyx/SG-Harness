@@ -40,9 +40,17 @@ async function installer(){
   execFileSync(process.execPath,['build.cjs'],{stdio:'inherit',windowsHide:true,env:{...process.env,SG_BUILD_STAGE:stage}})
   await brand(stage)
   const compiler=process.env.ISCC_PATH||'iscc.exe'
-  execFileSync(compiler,['-q','-dStage='+stage,'-dAppVersion='+version,path.join(__dirname,'installer.iss')],{stdio:'inherit',windowsHide:true})
+  const {split,legacy}=require('./delta.cjs')
+  const delta=fs.mkdtempSync(path.join(dist,'delta-'))
+  const runtime=await split(stage,delta)
+  function compile(folder,extra=[]){
+    execFileSync(compiler,['-q','-dStage='+folder,'-dAppVersion='+version,...extra,path.join(__dirname,'installer.iss')],{stdio:'inherit',windowsHide:true})
+  }
+  compile(delta,['-dDelta=1','-dLegacyHash='+legacy])
+  compile(stage)
   const setup=path.join(dist,'SG-Harness-Setup-'+version+'-x64.exe')
-  await publish(key,setup,version)
+  const full=path.join(dist,'SG-Harness-Full-'+version+'-x64.exe')
+  await publish(key,setup,version,full,runtime)
   console.log(versionTag,setup,fs.statSync(setup).size)
 }
 if(require.main===module)installer().catch(e=>{console.error(e.message);process.exitCode=1})

@@ -181,3 +181,16 @@ pre{max-height:55vh;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere}
 .opening :is(main,nav>button,.foot){pointer-events:none}
 
 .brand{white-space:nowrap;gap:7px;padding:0 5px}
+
+.msg:has(.messageActions){position:relative;margin-bottom:36px}
+.messageActions{display:flex;gap:2px;position:absolute;bottom:-31px;left:-5px;opacity:.68;transition:opacity .14s;user-select:none}
+.msg.user .messageActions{left:auto;right:0}
+.msg.tool .messageActions{position:sticky;bottom:0;background:#f7f7f6;width:fit-content}
+.msg:hover .messageActions,.messageActions:focus-within{opacity:1}
+.messageActions button{padding:6px;color:#776c63;border-radius:7px}
+.messageActions button:hover{background:#fbede4;color:#b3441f}
+.messageActions button.copied{color:#238659}
+#backToParent{margin-left:8px;padding:4px 8px;color:#a84623;background:#fff1e7;font-size:12px;app-region:no-drag}
+#backToParent svg{width:14px;height:14px}
+
+.messageAction svg{width:15px;height:15px}

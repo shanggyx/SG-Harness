@@ -21,7 +21,11 @@ RestartApplications=no
 UninstallDisplayIcon={app}\SG Harness.exe
 SetupIconFile={#Stage}\SG Harness.ico
 OutputDir=dist
+#ifdef Delta
 OutputBaseFilename=SG-Harness-Setup-{#AppVersion}-x64
+#else
+OutputBaseFilename=SG-Harness-Full-{#AppVersion}-x64
+#endif
 Compression=lzma2/fast
 SolidCompression=yes
 
@@ -40,6 +44,9 @@ Name: "desktopicon"; Description: "创建桌面快捷方式"; GroupDescription: 
 Name: "autostart"; Description: "登录 Windows 时自动启动SG Harness"; GroupDescription: "启动偏好"; Flags: unchecked
 
 [Files]
+#ifdef Delta
+Source: "{#Stage}\resources\runtime.sha256"; DestName: "verify.sha256"; Flags: dontcopy
+#endif
 Source: "{#Stage}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs
 
 [Icons]
@@ -119,6 +126,37 @@ begin
   if CurPageID = wpSelectTasks then SetStartupDefault;
 end;
 
+#ifdef Delta
+function CheckBase(Folder: String): String;
+var
+  Lines: TArrayOfString;
+  I: Integer;
+  Relative, Filename, Previous, RegisteredVersion: String;
+begin
+  Result := '需要兼容的 SG Harness 安装版。请从 GitHub Releases 下载 Full 完整安装包。';
+  if not RegQueryStringValue(HKCU, 'Software\Microsoft\Windows\CurrentVersion\Uninstall\{#Identity}_is1','InstallLocation',Previous) then exit;
+  if CompareText(AddBackslash(Previous), Folder) <> 0 then exit;
+  if not RegQueryStringValue(HKCU, 'Software\Microsoft\Windows\CurrentVersion\Uninstall\{#Identity}_is1','DisplayVersion',RegisteredVersion) then exit;
+  if not FileExists(Folder+'SG Harness.exe') then exit;
+  if (RegisteredVersion='3.8.5') and (CompareText(GetSHA256OfFile(Folder+'SG Harness.exe'),'{#LegacyHash}') <> 0) then exit;
+  ExtractTemporaryFile('verify.sha256');
+  if not LoadStringsFromFile(ExpandConstant('{tmp}\verify.sha256'),Lines) then exit;
+  if GetArrayLength(Lines)<10 then exit;
+  for I:=0 to GetArrayLength(Lines)-1 do begin
+    if Lines[I] = '' then continue;
+    Relative:=Copy(Lines[I],67,Length(Lines[I]));
+    StringChangeEx(Relative,'/','\',True);
+    Filename:=Folder+Relative;
+    if not FileExists(Filename) or (CompareText(GetSHA256OfFile(Filename),Copy(Lines[I],1,64)) <> 0) then begin
+      Log('Incompatible runtime: '+Relative);
+      exit;
+    end;
+  end;
+  Log('SG Harness incremental runtime verified');
+  Result:='';
+end;
+#endif
+
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 var
   Folder, Previous: String;
@@ -127,6 +165,10 @@ begin
   Result := '';
   if WizardSilent then SetStartupDefault;
   Folder := AddBackslash(ExpandConstant('{app}'));
+#ifdef Delta
+  Result := CheckBase(Folder);
+  if Result <> '' then exit;
+#endif
   if RegQueryStringValue(HKCU, 'Software\Microsoft\Windows\CurrentVersion\Uninstall\{#Identity}_is1', 'InstallLocation', Previous) and (Previous <> '') then begin
     if CompareText(AddBackslash(Previous), Folder) <> 0 then begin
       Result := 'SG Harness已安装在 ' + Previous + '。请原地升级，或先卸载再更换安装位置。工作区会保留。';
