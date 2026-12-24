@@ -68,6 +68,7 @@ function handleContextCommand(prompt){
 }
 function renderReleases(){
   const version='v'+harnessReleases[0].version
+  $('brandVersion').textContent=harnessReleases[0].version
   $('releaseTag').textContent=version
   $('installedBuild').textContent='SG Harness  '+version
   const el=(root,tag,text,cls)=>{
