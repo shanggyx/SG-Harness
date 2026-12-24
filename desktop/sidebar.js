@@ -57,47 +57,65 @@ function createChatSidebar(state){
   $('recentMode').onclick=()=>{state.grouped=false;commit(true)}
   $('projectMode').onclick=()=>{state.grouped=true;commit(true)}
   $('resetOrder').onclick=()=>{state.order=[];commit(true);toast('已恢复最近优先')}
-  async function remove(row){
-    if(!ready||liveRuns.has(row)||outbox.dispatching(row)||switchingChat||window.uploading)return toast('请等待当前操作完成')
-    if(!historyRows.includes(row))return
-    const active=session===row
-    const draft=active&&($('input').value||queuedAssets.length)
-    const message='将从会话、项目和置顶区永久删除这段聊天的所有版本、草稿和上下文，无法撤销。项目文件、独立分支、附件和用量记录会保留。'+
-      (row.waiting?.length?'同时删除 '+row.waiting.length+' 条待发或定时消息。':'')+
-      (draft?'当前未发送的草稿也会清空。':'')
-    if(!await consent('删除这条会话？',message+'\n'+row.title+'\n'+row.workspace,'永久删除',true))return
-    if(liveRuns.has(row)||outbox.dispatching(row)||switchingChat||!historyRows.includes(row)||active!==(session===row))return toast('会话状态已变化，请重试')
-    switchingChat=true
+  async function copyLocation(path,row){
     try{
-      const rows=historyRows.filter(r=>r!==row)
+      const {relative,absolute}=await call('workspacePath',{from:workspace,to:path})
+      await call('copyMessage',{text:relative+(row?'#sg-harness-'+row.id:'')})
+      toast(absolute?'跨盘，已复制绝对路径':'已复制相对路径')
+    }catch(e){failed(e)}
+  }
+  async function remove(row,project=false){
+    const targets=project?historyRows.filter(r=>r.workspace===row.workspace):[row]
+    const blocked=()=>!ready||switchingChat||window.uploading||
+      targets.some(r=>liveRuns.has(r)||outbox.dispatching(r)||!historyRows.includes(r))
+    if(blocked())return toast('请先结束相关会话任务，再删除')
+    const active=targets.includes(session)
+    const draft=active&&($('input').value||queuedAssets.length)
+    const count=targets.reduce((n,r)=>n+(r.waiting?.length||0),0)
+    const message=(project?'将永久删除此项目下的 '+targets.length+' 条会话，包括所有版本、草稿和上下文。':'将从会话、项目和置顶区永久删除这段聊天的所有版本、草稿和上下文。')+
+      '无法撤销。磁盘上的项目文件、目标、附件和用量记录会保留。'+(count?'同时删除 '+count+' 条待发或定时消息。':'')+
+      (draft?'当前未发送的草稿也会清空。':'')
+    if(!await consent(project?'删除项目和所有会话？':'删除这条会话？',message+'\n'+(project?'':row.title+'\n')+row.workspace,'永久删除',true))return
+    if(blocked()||active!==targets.includes(session)||project&&historyRows.some(r=>r.workspace===row.workspace&&!targets.includes(r)))return toast('会话状态已变化，请重试')
+    switchingChat=true
+    const ids=targets.map(r=>r.id)
+    try{
+      const rows=historyRows.filter(r=>!targets.includes(r))
       const pages=rows.filter(r=>!r.paged).map(displayPage)
       const index=rows.map(({items,...r})=>({...r,paged:true}))
-      if(!await privateHistory.setItem('sessions',JSON.stringify(index),pages,null,row.id))return
-      historyRows=rows
+      if(!await privateHistory.setItem('sessions',JSON.stringify(index),pages,null,project?ids:row.id))return
+      historyRows=historyRows.filter(r=>!targets.includes(r))
       outbox.badge()
       refreshReferences()
-      for(const key of ['pins','order'])state[key]=state[key].filter(id=>id!==row.id)
+      for(const key of ['pins','order'])state[key]=state[key].filter(id=>!ids.includes(id))
       if(!rows.some(r=>r.workspace===row.workspace)){
         for(const key of ['projects','collapsed'])state[key]=state[key].filter(path=>path!==row.workspace)
       }
       if(active)reset()
-      else if(session.parentId===row.id)$('backToParent')?.remove()
+      else if(ids.includes(session.parentId))$('backToParent')?.remove()
       commit()
-      toast('会话已删除')
+      toast(project?'项目会话已删除，磁盘文件已保留':'会话已删除')
     }finally{switchingChat=false}
   }
-  function options(anchor,row){
+  function options(anchor,row,group=false){
     const pinned=state.pins.includes(row.id),project=state.projects.includes(row.workspace)
     menu.replaceChildren()
     function action(id,label,glyph,fn){
       const button=btn(menu,id,label,()=>{menu.hidePopover();fn()},glyph)
       button.append(label)
     }
+    if(group){
+      action('copyRelative','复制相对路径','Copy',()=>copyLocation(row.workspace))
+      action('pinProject',project?'取消置顶项目':'置顶项目',project?'PinOff':'Pin',()=>toggle('projects',row.workspace,true))
+      action('removeChat','删除项目…','Trash2',()=>remove(row,true))
+    }else{
     action('copyChat','复制会话链接','Link2',()=>copyChatLink(row))
+    action('copyRelative','复制相对路径','Copy',()=>copyLocation(row.workspace,row))
     action('renameChat','重命名会话…','Pencil',()=>renameChat(row))
     action('pinChat',pinned?'取消置顶会话':'置顶会话',pinned?'PinOff':'Pin',()=>toggle('pins',row.id,true))
     action('pinProject',project?'取消置顶项目':'置顶所在项目',project?'FolderMinus':'FolderUp',()=>toggle('projects',row.workspace,true))
     action('removeChat','删除会话…','Trash2',()=>remove(row))
+    }
     menu.showPopover()
     const r=anchor.getBoundingClientRect()
     menu.style.left=Math.max(6,r.right-menu.offsetWidth)+'px'
@@ -192,6 +210,8 @@ function createChatSidebar(state){
       el(fold,'small','chatCount',String(rows.length))
       const on=state.projects.includes(path)
       btn(head,'projectPin'+(on?' pinned':''),on?'取消置顶项目':'置顶项目',()=>toggle('projects',path,true),on?'PinOff':'Pin')
+      const more=btn(head,'projectMore','项目操作 · '+label,()=>options(more,rows[0],true),'Ellipsis')
+      head.oncontextmenu=e=>{e.preventDefault();options(more,rows[0],true)}
       if(!closed)chats(block,rows,fixed?'fixedProject':'project')
     }
     if(pinned.length){caption('置顶会话');chats(fragment,pinned,'pinned')}

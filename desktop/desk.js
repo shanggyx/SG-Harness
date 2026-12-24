@@ -15,6 +15,25 @@ for(const row of historyRows){
   knownTitles.add(nameKey(row.title))
 }
 const drafts={}
+let savedModels=[]
+function savedModel(provider,url){
+  try{
+    const target=url.replace(/\/+$/,'')
+    return savedModels.find(m=>m.provider===provider&&m.url===target)
+  }catch{return null}
+}
+function keyHint(){
+  const saved=savedModel($('provider').value,$('url').value.trim())
+  $('key').placeholder=saved?'已加密保存 · 留空沿用，输入新密钥替换':'请输入 API Key'
+  $('forgetModel').hidden=!saved
+}
+$('forgetModel').onclick=async()=>{
+  const item=savedModel($('provider').value,$('url').value.trim())
+  if(!item||!await consent('忘记已保存的密钥？',item.url,'忘记'))return
+  savedModels=await call('saveModel',{...item,key:''})
+  $('key').value=''
+  keyHint()
+}
 const prefs=JSON.parse(privateHistory.getItem('preferences')||'[]')[0]||{}
 // Runtime-only state, never serialize a connection key into history.
 const liveRuns=new Map(), selections=new WeakMap()
@@ -372,7 +391,7 @@ function metrics(m){
   $('status').textContent=check||(m?states[m.status]||'执行中':'等待任务')
   $('time').textContent=duration(m?.ms)
   const first=m?.firstReply??m?.ttft
-  $('ttft').textContent=first!=null?duration(first):!m?'等待任务':m.local?'本地操作':!m.status?'等待回复':m.status==='sent'?'外部派发':'未记录'
+  $('ttft').textContent=first!=null?duration(first):!m?'等待任务':m.local?'本地操作':!m.status?'等待回复':m.status==='sent'?'外部派发':'null'
   $('ttft').title=m?.firstReply!=null?(m.firstStream?'从发送到首段可见文本':'从发送到首条完整回复，客户端未回传流式文本'):
     first!=null?'供应商上报的首个 Token 延迟':'没有可用的首段文本计时，不使用执行总耗时估算'
   $('cache').textContent=m?.known&&m.input?(100*m.cached/m.input).toFixed(2)+'%':'—'
@@ -511,11 +530,12 @@ function setup(){
   $('login').disabled=!info.clients[id]
   $('login').textContent=id==='t3'?'打开 T3 Code':'打开客户端登录'
   const previous=drafts[id]||{}
-  $('key').value=previous.key||''
+  $('key').value=''
   $('url').value=previous.url||(id==='local'?'http://127.0.0.1:11434/v1':'https://api.openai.com/v1')
   $('model').value=previous.model||''
+  keyHint()
   let desc={
-    router:'自动委派按任务、额度和可用性选择。指定账号后仅使用该账号，不会自动改派。开启接续时，所选账号也会收到当前会话最近的问答。多阶段协作请打开侧栏 Agent Router。',
+    router:'打开文件由本机处理。纯对话优先使用路由池里的 API 或本地模型，编程按任务、额度和可用性选择。指定账号后仅使用该账号，不会自动改派。开启接续时，所选账号也会收到当前会话最近的问答。多阶段协作请打开侧栏 Agent Router。',
     local:'Ollama 或 LM Studio 等兼容 Chat Completions 的服务。请选择支持工具调用的模型。',
     api:'兼容 OpenAI Chat Completions，需支持流式返回和工具调用。',
     configured:info.configured?info.model+' · '+info.host+' · 使用环境或 .env 中的配置':'未检测到 API Key，请改用自定义 API。',
@@ -537,10 +557,10 @@ function setupConnection(){
   call('accounts').then(pinChoices).catch(failed)
   setup()
 }
-$('url').oninput=()=>{$('key').value=''}
+$('url').oninput=()=>{$('key').value='';keyHint()}
 $('provider').onchange=setup
 $('login').onclick=async()=>toast(await call('login',{provider:$('provider').value}))
-$('options').onsubmit=e=>{
+$('options').onsubmit=async e=>{
   e.preventDefault()
   const provider=$('provider').value
   if(readonly&&(provider==='t3'||(provider==='github'&&info.clients.github!=='pi')))
@@ -550,12 +570,18 @@ $('options').onsubmit=e=>{
   if(permission==='full'&&(provider!==conn.provider||nativeID!==(conn.model||'')))permission='default'
   const pinned=$('routerPin').selectedOptions[0]
   if(provider==='router'&&pinned?.disabled)return toast('指定账号不可用，请先解锁或切换账号')
+  if(['api','local'].includes(provider)&&$('key').value.trim()){
+    const data={provider,url:$('url').value.trim(),model:$('model').value.trim(),key:$('key').value.trim()}
+    try{savedModels=await call('saveModel',data)}catch(err){failed(err);return}
+    $('key').value=''
+    if(provider!==$('provider').value||data.url!==$('url').value.trim())return
+  }
   conn={provider}
   if(provider==='router'&&pinned&&pinned.value!=='auto')Object.assign(conn,{pin:pinned.value,model:pinned.dataset.label||pinned.text})
   if(nativeID)conn.model=nativeID
   if(cliModels.includes(provider))drafts[provider]=conn
   if(['api','local'].includes(provider)){
-    Object.assign(conn,{url:$('url').value.trim(),key:$('key').value.trim(),model:$('model').value.trim()})
+    Object.assign(conn,{url:$('url').value.trim(),model:$('model').value.trim()})
     drafts[provider]=conn
   }
   $('config').close()
@@ -651,7 +677,7 @@ function update(){
   clearTimeout(routeTimer)
   if(running)return
   if(!queuedAssets.length&&folderIntent(prompt)){
-    $('route').textContent='本机目录搜索 · 不调用模型'
+    $('route').textContent='本机文件搜索 · 不调用模型'
     $('route').title='按目录名或路径查询，重名时手动选择'
     return
   }
@@ -664,7 +690,7 @@ function update(){
     const result=await call('plan',{prompt,attachments:queuedAssets.length>0,mode:$('mode').value,readonly,provider:p,permission})
     if($('input').value.trim()===prompt&&!running){
       $('route').textContent=(result.chat?'对话':intents[result.intent])+' · '+(api(p)?modes[result.mode]:conn.pin?conn.model:labels[p])+(turns?' · 历史约 '+planHistory(prompt).used.toLocaleString()+' Token':'')
-      $('route').title=result.chat?'当前请求按对话处理，API 不调用项目工具。':result.intent_evidence+' · '+result.reason
+      $('route').title=result.chat?'纯对话不调用项目工具。自动委派优先使用路由池中已解锁且有预算的 API 或本地模型，指定账号和自定义规则优先。':result.intent_evidence+' · '+result.reason
     }
   },160)
 }
@@ -742,8 +768,8 @@ async function submit(prompt,resume=false,ticket=null,goalRun=null,queued=null){
     }
   }
   if(!local&&provider==='offline')return $('models').click()
-  if(!local&&!ticket&&((provider==='api'&&!conn.key&&needsApiKey(conn.url))||(['api','local'].includes(provider)&&!conn.url))){
-    $('models').click();return toast('请补全连接信息。API Key 仅在本次运行期间使用。')
+  if(!local&&!ticket&&((provider==='api'&&!conn.key&&!savedModel(provider,conn.url)&&needsApiKey(conn.url))||(['api','local'].includes(provider)&&!conn.url))){
+    $('models').click();return toast('请补全连接信息。保存后会在本机账户中加密记住密钥。')
   }
   if(resume&&!ticket&&!api(provider))return toast('请切回原 API 连接续跑')
   const original=prompt
@@ -987,6 +1013,8 @@ $('gate').oncancel=e=>{e.preventDefault();$('deny').click()}
 async function init(){
   history()
   info=await (window.engineInfo||call('info'))
+  savedModels=await call('savedModels')
+  for(const model of savedModels)drafts[model.provider]??=model
 
   for(const [id,label] of Object.entries(labels))$('provider').add(new Option(label,id))
   await restoreView()
@@ -996,3 +1024,33 @@ async function init(){
 }
 init().catch(e=>{document.body.classList.remove('opening');$('health').textContent='启动失败';failed(e)})
 
+
+for(const name of ['nav','activity']){
+  const grip=$(name+'Resize'),pane=grip.parentElement,key=name+'Width',prop='--'+name+'-size'
+  const sign=name==='nav'?1:-1
+  function fit(value){
+    pane.style.setProperty(prop,Math.min(name==='nav'?470:1200,Math.max(name==='nav'?182:298,value))+'px')
+  }
+  function save(){
+    prefs[key]=pane.offsetWidth
+    rememberPrefs()
+  }
+  if(Number.isFinite(prefs[key]))fit(prefs[key])
+  new ResizeObserver(()=>grip.setAttribute('aria-valuenow',String(pane.offsetWidth))).observe(pane)
+  let start,width
+  grip.onpointerdown=e=>{
+    if(e.button)return
+    start=e.clientX;width=pane.offsetWidth
+    grip.setPointerCapture(e.pointerId)
+    grip.classList.add('dragging')
+  }
+  grip.onpointermove=e=>{if(grip.hasPointerCapture(e.pointerId))fit(width+sign*(e.clientX-start))}
+  grip.onlostpointercapture=()=>{grip.classList.remove('dragging');save()}
+  grip.ondblclick=()=>{pane.style.removeProperty(prop);delete prefs[key];rememberPrefs()}
+  grip.onkeydown=e=>{
+    if(!['ArrowLeft','ArrowRight'].includes(e.key))return
+    e.preventDefault()
+    fit(pane.offsetWidth+sign*(e.key==='ArrowRight'?16:-16))
+    save()
+  }
+}

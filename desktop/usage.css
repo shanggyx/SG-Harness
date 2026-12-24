@@ -51,7 +51,7 @@
 .usageRun summary,.callList>div{display:grid;grid-template-columns:minmax(0,2fr) 100px 78px 115px 20px;gap:10px;align-items:center;text-align:right;padding:12px 6px;border-bottom:1px solid #f1ece7}
 .usageRun summary:hover,.usageRun[open]{background:#fcfaf8}
 .usageRun .modelCell,.callList span:first-child{text-align:left}
-.callList>div{grid-template-columns:minmax(0,2.5fr) 1fr 1fr 1fr 1fr;color:#675e57;font-size:12px}
+.callList>div{grid-template-columns:minmax(0,2.5fr) 1fr 1fr 1fr minmax(122px,1.15fr);color:#675e57;font-size:12px}
 .callList span{overflow-wrap:anywhere}
 .runError{color:#b23d25}
 .usageRun .expand{font-size:17px;color:#947759;text-align:center}

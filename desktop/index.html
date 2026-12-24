@@ -19,7 +19,8 @@
 <div class="row"><div class="grow"></div><button type="button" class="close">取消</button><button class="primary" id="saveName">保存</button></div>
 </form></dialog>
 <nav>
-  <div class="brand"><span class="mark"><i data-lucide="layers"></i></span>SG Harness <small>3.8.15</small></div>
+<div id="navResize" class="sideGrip" role="separator" tabindex="0" aria-orientation="vertical" aria-label="调整会话面板宽度" title="拖动调整宽度 · 双击恢复"></div>
+  <div class="brand"><span class="mark"><i data-lucide="layers"></i></span>SG Harness <small>3.8.17</small></div>
   <button id="new" aria-keyshortcuts="Control+N"><i data-lucide="square-pen"></i>新建会话<kbd>Ctrl + N</kbd></button>
   <button id="folder" aria-keyshortcuts="Control+O"><i data-lucide="folder-open"></i>打开项目<kbd>Ctrl + O</kbd></button>
   <button id="goals"><i data-lucide="target"></i>目标与委派</button>
@@ -32,7 +33,7 @@
   </div>
   <div id="chatMenu" popover></div>
   <section id="history" aria-busy="true"><div class="recentSkeleton" aria-label="正在载入最近会话" role="status"><i></i><i></i><i></i><i></i></div></section>
-  <div class="foot"><button id="releases"><i data-lucide="history"></i>更新日志<kbd id="releaseTag">v3.8.15</kbd></button>
+  <div class="foot"><button id="releases"><i data-lucide="history"></i>更新日志<kbd id="releaseTag">v3.8.17</kbd></button>
   <button id="settings" aria-keyshortcuts="Control+,"><i data-lucide="settings"></i>设置<kbd>Ctrl + ,</kbd></button>
   <button id="profile"><b id="initial"></b><span id="profileName"></span><i data-lucide="chevrons-up-down"></i></button><div class="health"><b></b><span id="health">正在启动执行引擎…</span></div></div>
 </nav>
@@ -82,7 +83,7 @@
   <textarea id="input" aria-controls="cmdList" aria-autocomplete="list" aria-expanded="false" rows="3" aria-label="消息，支持 Markdown" placeholder="描述任务，或输入 / 查看本地命令…"></textarea>
   <section id="mdPreview" aria-label="Markdown 实时预览" tabindex="0" class="markdown" hidden></section>
 </div>
-<div class="controls"><button id="attach" aria-label="添加附件" title="添加附件 · 也可拖放文件或粘贴图片"><i data-lucide="paperclip"></i></button><button id="mdToggle" title="Markdown 编辑 · Ctrl + Shift + M" aria-label="Markdown 编辑" aria-expanded="false" aria-controls="mdBar">MD</button><button id="models"><i data-lucide="cpu"></i><span id="active">选择模型</span><i data-lucide="chevron-down"></i></button>
+<div class="controls"><button id="attach" aria-label="添加附件" title="添加文件、图片或视频 · 支持拖放与粘贴"><i data-lucide="paperclip"></i></button><button id="mdToggle" title="Markdown 编辑 · Ctrl + Shift + M" aria-label="Markdown 编辑" aria-expanded="false" aria-controls="mdBar">MD</button><button id="models"><i data-lucide="cpu"></i><span id="active">选择模型</span><i data-lucide="chevron-down"></i></button>
 <select id="mode" title="API 执行模式"><option value="auto">自动路由</option><option value="fast">快速</option><option value="balanced">均衡</option><option value="thorough">深入</option></select>
 <button id="readonly" aria-haspopup="menu" aria-expanded="false" aria-controls="accessMenu" popovertarget="accessMenu"><i data-lucide="shield-check"></i><span id="accessLabel">默认权限</span><i data-lucide="chevron-down"></i></button>
 <button id="continuity" aria-pressed="true" title="开启后将本会话的问答发给本轮执行模型，切换供应商也会接续。关闭后仅发送本轮，关闭期间的问答不参与后续接续。"><i data-lucide="messages-square"></i><span>接续对话</span></button>
@@ -94,6 +95,7 @@
 </section>
 <section id="overview"><div class="row"><strong>可用额度</strong><div class="grow"></div><button id="quotaLink">管理账号<i data-lucide="arrow-up-right"></i></button></div><div id="meters"></div></section></article>
 <aside id="activityPanel" hidden aria-label="执行过程">
+<div id="activityResize" class="sideGrip" role="separator" tabindex="0" aria-orientation="vertical" aria-label="调整执行过程面板宽度" title="拖动调整宽度 · 双击恢复"></div>
   <div class="row actPanelTop"><i data-lucide="list-tree"></i><strong class="grow">执行过程</strong><button id="closeActivity" aria-label="关闭执行过程"><i data-lucide="x"></i></button></div>
   <div class="actSummary">
     <strong id="activitySource"></strong>
@@ -135,7 +137,7 @@
     <div id="fileInfo"></div>
   </section>
 <section class="metrics"><button id="fileStats" aria-expanded="true"><i data-lucide="activity"></i>最近一次执行<div class="grow"></div><i data-lucide="chevron-up"></i></button>
-<div>验收状态<b id="status">等待任务</b></div><div>执行耗时<b id="time">—</b></div><div>首个响应<b id="ttft">—</b></div><div title="服务端已缓存输入 Token / 输入 Token，数据不全时显示 —">模型缓存命中率<b id="cache">—</b></div>
+<div>验收状态<b id="status">等待任务</b></div><div>执行耗时<b id="time">—</b></div><div>首次响应<b id="ttft">null</b></div><div title="服务端已缓存输入 Token / 输入 Token，数据不全时显示 —">模型缓存命中率<b id="cache">—</b></div>
 <button id="insights">查看用量统计 <i data-lucide="arrow-up-right"></i></button>
 </section>
 </aside>
@@ -182,7 +184,7 @@
   <div id="usageBody"></div>
   <details id="usageNote"><summary>统计口径</summary>
     <p>仅统计当前账户最近 200 次模型任务，本地命令除外。时间按本地日期筛选，旧版无时间记录只在「最近 200 次」显示。完整用量要求输入与输出均有回报。重试前失败的请求会在明细标出，未返回用量的保守预算预留不计入已报告 Token。一个任务可能调用多个模型，各模型的任务数不能直接相加。</p>
-    <p>Token 占比按已报告的输入与输出总和计算。缓存命中率等于已知缓存的命中 Token 除以对应输入 Token。耗时包括工具执行和审批等待，P95 表示 95% 的任务在该时间内结束。验收通过率只计有明确验收结论的任务。未返回的数据以 — 表示。</p>
+    <p>Token 占比按已报告的输入与输出总和计算。缓存命中率等于已知缓存的命中 Token 除以对应输入 Token。耗时包括工具执行和审批等待，P95 表示 95% 的任务在该时间内结束。验收通过率只计有明确验收结论的任务。首次响应优先显示请求的首个 Token 耗时，单次请求未上报时可使用本机首段回复计时，缺失时显示 null。</p>
   </details>
 </dialog>
 <dialog id="config" aria-labelledby="prefsTitle">
@@ -276,7 +278,7 @@
       <div class="pathHead"><h3>存储区</h3><button id="chooseStorage" class="outlined">更改存储区</button></div>
       <p id="dataPaths"></p><p id="locationNote"></p><button id="cancelStorage" hidden>取消迁移</button>
       <div class="pathHead"><h3>附件库</h3><span id="assetUsage"></span></div>
-      <p>按账户加密保存。每条消息最多 8 个文件，每个可存储 1 GB，单轮分析上限 24 MB。移出消息后仍保留在此处。</p><div id="assetLibrary"></div>
+      <p>按账户加密保存。每条消息最多 8 个文件，单个文件或图片 100 MB，视频 1 GB。视频仅发送抽帧，文档按长度摘录。移出消息后仍保留在此处。</p><div id="assetLibrary"></div>
       <p>账户会话和接续历史在本机加密保存。项目源码、任务板和项目内的 .harness 仍为普通文件。</p>
     </section>
     <section data-pane="releases" hidden><div class="sg-update">
@@ -293,7 +295,7 @@
 <div id="fields">
 <label>Base URL<input type="url" id="url" placeholder="http://127.0.0.1:11434/v1"></label>
 <label>模型 ID<input id="model" placeholder="填写已部署的模型名称"></label>
-<label>API Key · 仅在本次应用运行期间使用<input type="password" autocomplete="off" id="key"></label>
+<label>API Key · 当前本机账户加密保存<input type="password" autocomplete="off" id="key"></label><button type="button" class="outlined" id="forgetModel" hidden>忘记此地址的密钥</button>
 </div>
 <button type="button" id="login" class="outlined">打开官方登录</button>
 <p>发送即委派给当前连接。API 任务会发送提示词及所需文件内容。请只打开可信项目。</p>
@@ -354,7 +356,7 @@
         <small>仅影响自动路由评分。实际模型由下方接口与模型 ID 决定，加入后可直接指定该账号。</small>
         <label>Base URL<input id="endpoint" type="url" required placeholder="https://…/v1"></label>
         <div class="line"><label>模型 ID<input id="modelName" required></label><label>每日 Token 上限 · 0 不限<input id="cap" type="number" min="0" max="1000000000" value="180000" required></label></div>
-        <label>密钥仅驻留本次进程，本地可空<input type="password" id="credential" autocomplete="off"></label>
+        <label>密钥按本机账户加密保存，本地可空<input type="password" id="credential" autocomplete="off"></label>
         <button class="primary">加入调度池</button>
       </form>
     </details>

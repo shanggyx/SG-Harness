@@ -210,7 +210,7 @@ function setupExplorer(){
     body.replaceChildren(elem('div','fileLoading','读取中…'))
     if(!restore)$('fileBack').focus({preventScroll:true})
     if(file.picture){
-      if(file.size>24*1024*1024)return notice('图片较大','侧栏支持 24 MB 以内的项目图片')
+      if(file.size>100*1024*1024)return notice('图片较大','侧栏支持 100 MB 以内的项目图片')
       const a={id:file.picture,name,mime:'image/*',size:file.size}
       const btn=localButton(''),img=document.createElement('img')
       btn.className='filePhoto'

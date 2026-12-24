@@ -32,8 +32,8 @@ def text_bytes(raw):
 
 def checked_entries(z):
     entries = z.infolist()
-    if len(entries) > 500 or sum(i.file_size for i in entries) > 32 * MB:
-        raise ValueError("压缩包超过 500 项或解压总量超过 32 MB")
+    if len(entries) > 500 or sum(i.file_size for i in entries) > 128 * MB:
+        raise ValueError("压缩包超过 500 项或解压总量超过 128 MB")
     for i in entries:
         name = i.filename.replace("\\", "/")
         if (i.flag_bits & 1 or ":" in name or name.startswith("/") or
@@ -82,11 +82,13 @@ def archive(raw, ext):
     with zipfile.ZipFile(io.BytesIO(raw)) as z:
         entries = checked_entries(z)
         if ext in {"docx", "xlsx", "pptx"}:
+            if sum(i.file_size for i in entries) > 32 * MB:
+                raise ValueError("Office 解压内容超过 32 MB")
             lines, used = [], 0
             for line in office(z, entries, ext):
                 used += len(line) + 1
                 if used > LIMIT:
-                    raise ValueError("Office 正文过长，请拆分")
+                    return "\n".join(lines + [line])[:LIMIT], True
                 if line.strip():
                     lines.append(line)
             return "\n".join(lines), False
@@ -165,6 +167,7 @@ def prepare(items):
         name = item["name"]
         ext = name.rsplit(".", 1)[-1].lower()
         mime = item.get("mime", "")
+        bundle.partial |= bool(item.get("partial"))
         try:
             if mime in IMAGES:
                 if len(item["content"]) > 12 * MB:
@@ -183,7 +186,16 @@ def prepare(items):
                 elif len(raw) > 4 * MB:
                     raise ValueError("文本超过 4 MB，请拆分")
                 else:
-                    text = text_bytes(raw)
+                    if item.get("partial") and not raw.startswith((b"\xff\xfe", b"\xfe\xff")):
+                        import codecs
+                        try:
+                            text = codecs.getincrementaldecoder("utf-8-sig")().decode(raw)
+                        except UnicodeDecodeError:
+                            text = codecs.getincrementaldecoder("gb18030")().decode(raw)
+                        if "\0" in text:
+                            raise ValueError("二进制格式暂不支持分析")
+                    else:
+                        text = text_bytes(raw)
             if not text.strip():
                 raise ValueError("没有可读正文")
             available = max(1, remaining // (len(items) - index))

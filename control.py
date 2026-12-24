@@ -274,6 +274,8 @@ class Pool:
                 self.db["disabled"].remove(k)
         elif k in profiles and profiles[k]["provider"] == "api" and op == "unlock":
             self.keys[k] = required(d["key"], 4096)
+        elif k in profiles and op == "forget":
+            self.keys.pop(k, None)
         elif k in profiles and op == "preference":
             if d["family"] not in PROFILES:
                 raise ValueError("未知任务偏好")
@@ -512,7 +514,10 @@ class Pool:
 
             def rank(a):
                 e = self.db["ledger"].get(a["id"], {})
-                return a["score"], -e.get("last", 0)
+                direct = (task.get("direct_chat") and task.get("readonly") and flow == "single"
+                          and not prefer and fixed == "auto" and not view["rows"][a["id"]]["recent"]
+                          and a["provider"] in ("api", "local", "configured"))
+                return bool(direct), a["score"], -e.get("last", 0)
 
             return max(ranked, key=rank)
 

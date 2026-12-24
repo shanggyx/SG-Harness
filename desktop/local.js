@@ -136,7 +136,7 @@ function drawQueue(){
   $('attached').replaceChildren()
   $('attachTray').hidden=!queuedAssets.length
   renderAssets($('attached'),queuedAssets,'queue')
-  $('shareNote').textContent='发送时将图片、文档正文和 ZIP 摘录交给本轮模型 · 合计最多 24 MB · 不写入项目'
+  $('shareNote').textContent='文件 / 图片每个 ≤ 100 MB，视频每个 ≤ 1 GB · 发送图片、文档或 ZIP 摘录、视频抽帧（不含声音）'
   update()
   draftChanged()
 }
@@ -161,25 +161,69 @@ async function readPDF(a){
   const timer=setTimeout(()=>task.destroy(),20000)
   try{
     const doc=await task.promise
-    if(doc.numPages>100)throw Error('超过 100 页，请拆分 PDF')
-    for(let i=1;i<=doc.numPages;i++){
+    const pages=Math.min(100,doc.numPages)
+    for(let i=1;i<=pages;i++){
       const page=await doc.getPage(i)
       const lines=await page.getTextContent()
       const body=lines.items.map(x=>(x.str||'')+(x.hasEOL?'\n':' ')).join('').trim()
       if(body)text+='\n[p.'+i+'] '+body
       page.cleanup()
-      if(text.length>40000)throw Error('PDF 正文超过 4 万字符，请拆分')
+      if(text.length>39950)break
     }
     if(!text)throw Error('未发现可提取文字，扫描件请以图片发送')
-    return text
+    return doc.numPages>pages||text.length>39950?text.slice(0,39950)+'\n（PDF 仅截取前段）':text
   }finally{clearTimeout(timer);await task.destroy()}
 }
+// Use the encrypted media range handler. Only a bounded JPEG crosses the model bridge.
+async function visualSample(a){
+  const video=a.mime.startsWith('video/')
+  const el=document.createElement(video?'video':'img')
+  el.crossOrigin='anonymous'
+  if(video){el.muted=true;el.preload='auto'}
+  function once(event,action){
+    return new Promise((resolve,reject)=>{
+      const done=ok=>{
+        clearTimeout(timer);el['on'+event]=el.onerror=null
+        if(ok)resolve()
+        else reject(Error(a.name+' 无法解码，视频请使用可播放的 MP4 或 WebM'))
+      }
+      const timer=setTimeout(()=>done(false),20000)
+      el['on'+event]=()=>done(true)
+      el.onerror=()=>done(false)
+      try{action()}catch{done(false)}
+    })
+  }
+  try{
+    await once(video?'loadeddata':'load',()=>{el.src=mediaURL(a)})
+    const canvas=document.createElement('canvas')
+    const w=video?el.videoWidth:el.naturalWidth,h=video?el.videoHeight:el.naturalHeight
+    if(!w||!h)throw Error('无可用画面')
+    const factor=video?Math.min(680/w,450/h):Math.min(2048/w,2048/h,1)
+    const width=Math.max(1,Math.round(w*factor)),height=Math.max(1,Math.round(h*factor))
+    const count=video&&Number.isFinite(el.duration)&&el.duration>.1?6:1
+    canvas.width=count===1?width:3*width
+    canvas.height=count===1?height:2*(height+26)
+    const ctx=canvas.getContext('2d')
+    ctx.fillStyle='#fff';ctx.fillRect(0,0,canvas.width,canvas.height)
+    ctx.fillStyle='#222';ctx.font='16px sans-serif'
+    for(let i=0;i<count;i++){
+      if(count>1)await once('seeked',()=>{el.currentTime=el.duration*(i+.5)/count})
+      const x=(i%3)*width,y=Math.floor(i/3)*(height+26)
+      ctx.drawImage(el,x,y,width,height)
+      if(count>1)ctx.fillText(el.currentTime.toFixed(2)+' s',x+4,y+height+19)
+    }
+    return canvas.toDataURL('image/jpeg',.86).split(',')[1]
+  }finally{
+    el.removeAttribute('src')
+    if(video)el.load()
+  }
+}
 async function prepareAssets(list){
-  if(list.reduce((n,a)=>n+a.size,0)>24*1024*1024)throw Error('每轮分析上限为 24 MB，请分批发送')
   const inputs=[]
   for(const a of list){
     const item={id:a.id}
-    if(/\.pdf$/i.test(a.name))item.text=await readPDF(a)
+    if(a.mime.startsWith('video/')||a.mime.startsWith('image/')&&a.size>6*1024*1024)item.sample=await visualSample(a)
+    else if(/\.pdf$/i.test(a.name))item.text=await readPDF(a)
     inputs.push(item)
   }
   return inputs

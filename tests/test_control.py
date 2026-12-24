@@ -71,6 +71,22 @@ class Studio(TestCase):
         )
         return next(reversed(self.pool.db["custom"]))
 
+    def test_chat_preference_and_key_restore(self):
+        remote = self.profile("remote", remote=True)
+        item = dict(self.pool.db["custom"][remote], routerId=remote, key="sample")
+        self.pool.keys.clear()
+        self.app.handle("restoreKeys", {"saved": [dict(item, url="https://wrong.invalid")]})
+        self.assertNotIn(remote, self.pool.keys)
+        self.app.handle("restoreKeys", {"saved": [item]})
+        self.assertEqual(self.pool.keys[remote], "sample")
+        self.pool._probe_until = 0
+        with patch("connections.available", return_value=dict(codex=True, agy=None, cursor=None, t3=None)):
+            chat = dict(prompt="你好", readonly=True, direct_chat=True)
+            self.assertEqual(self.pool.plan(chat)["steps"][0]["id"], remote)
+            self.assertEqual(self.pool.plan(dict(chat, pin=C))["steps"][0]["id"], C)
+            self.pool.configure(dict(action="forget", id=remote))
+            self.assertEqual(self.pool.plan(chat)["steps"][0]["id"], C)
+
     def task(self, **kwargs):
         d = dict(prompt="Build a small timer", mode="fast")
         d.update(kwargs)

@@ -311,7 +311,7 @@ function renderAccounts(view){
         const cap=await ask('每日 Token 上限，0 表示不限',String(a.cap))
         if(cap!==null)account('limit',a.id,{cap})
       })
-      action(row,'移除',async()=>{if(await consent('移除 '+a.name+'？','本次会话的密钥也会一并移除。','移除'))account('remove',a.id)})
+      action(row,'移除',async()=>{if(await consent('移除 '+a.name+'？','已保存的密钥也会一并移除。','移除'))account('remove',a.id)})
       el(card,'p',a.url+' · 今日 '+a.used+' / '+(a.cap||'不限')+' tokens')
       const controls=el(card,'div','','row accountPrefs')
       el(controls,'span','任务偏好').title='只调整自动路由时的评分，指定账号时不会改派'
@@ -323,10 +323,13 @@ function renderAccounts(view){
       controls.append(select)
       el(controls,'div','','grow')
       action(controls,conn.pin===a.id?'当前指定':'使用此模型',()=>selectAccount(a),'outlined chooseAccount').disabled=!!a.blocked
+      if(a.provider==='api'&&!a.locked)action(controls,'忘记密钥',async()=>{
+        if(await consent('忘记已保存的密钥？',a.name,'忘记'))account('forget',a.id)
+      })
       if(a.locked){
         const line=el(card,'div','','row')
         const key=el(line,'input')
-        key.placeholder='本次会话 API Key'
+        key.placeholder='API Key · 仅当前账户保存'
         key.type='password'
         key.dataset.id=a.id
         key.value=fields.get(a.id)?.value||''

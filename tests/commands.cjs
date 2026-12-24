@@ -5,7 +5,7 @@ const {Library}=require('../lib/assets.cjs')
 const clip=require('../lib/clipboard.cjs')
 const fs=require('node:fs'),os=require('node:os'),path=require('node:path')
 async function test(){
-  assert.equal(commandMatches('/').length,11)
+  assert.equal(commandMatches('/').length,12)
   assert.equal(commandMatches('/do')[0][0],'/docker')
   assert.equal(commandMatches('/me')[0][0],'/memory')
   assert.deepEqual(commandMatches('/co').map(x=>x[0]),['/context','/compact'])

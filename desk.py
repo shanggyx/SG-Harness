@@ -90,6 +90,10 @@ def prior_messages(turns):
 
 
 def conversation_only(text):
+    # Self-contained questions can use a direct model. Keep project tasks tool-enabled.
+    if not re.search(r"文件|项目|本地|仓库|附件|工作区|路径|代码库|联网|搜索|执行|命令|修改|创建|打开|读取|运行|检查|修复|测试|工具|https?://|[a-z]:[\\/]", text, re.I):
+        if re.match(r"^(?:(?:请|帮我|麻烦|你能|能不能|给我)\s*)*(?:什么是|为什么|翻译|润色|改写|解释一下|介绍一下|讲解一下|计算一下|解答|求解|用一句话|what is\b|translate\b|explain\b)", text, re.I):
+            return True
     # Explicit text-only requests and unambiguous small talk need no workspace tools.
     return bool(re.search(r"(?:不(?:要|用|使用|允许使用)|禁止|无需)(?:调用|使用)?(?:任何)?工具|不访问文件|仅(?:聊天|对话)|(?:仅|只)(?:依据|根据|基于|参考)(?:上述|上文|上下文|以上|前文|历史对话)|\b(?:no tools|do not use tools|only use (?:the )?(?:conversation|chat history))\b", text, re.I)
                 or re.fullmatch(r"(?:你好|您好|谢谢|你是谁|你是(?:什么|哪个)(?:大)?模型|hi|hello)[！!？?。 ]*", text, re.I))
@@ -355,7 +359,7 @@ class Desktop(Dispatch, WorkbenchRuntime):
                     goal_args = dict(goal=self.board.goal(goal["id"])["id"], index=goal["index"])
                 preview = self.preview_task(dict(prompt=data["prompt"], mode=data.get("mode","auto"),
                                                  pin=data.get("pin","auto"), **goal_args,
-                                                 readonly=chat or permission == "readonly", flow="single", vision=vision))
+                                                 readonly=chat or permission == "readonly", flow="single", vision=vision, direct_chat=chat))
                 data = self.redeem({"ticket": preview["ticket"]})
                 data["context"] = context
             else:
@@ -437,6 +441,13 @@ class Desktop(Dispatch, WorkbenchRuntime):
         return asdict(plan)
 
     def handle(self, op, data):
+        if op == "restoreKeys":
+            for r in data["saved"]:
+                k = r["routerId"]
+                item = self.pool.db["custom"].get(k)
+                if item and all(item[x] == r[x] for x in ("provider", "url", "model")):
+                    self.pool.keys[k] = r["key"]
+            return True
         if op == "plan":
             return dict(asdict(plan_for(data)), chat=conversation_only(data.get("prompt", "").strip()) or bool(data.get("attachments") and attachment_question(data["prompt"])))
         if op == "stop":

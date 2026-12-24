@@ -124,7 +124,7 @@ function installUsage(){
         parts.forEach((c,i)=>{
           const el=put(list,'div')
           put(el,'span',c.failed?'runError':'',(i+1)+'　'+label(c.source)+(c.failed?' · 请求失败，未回报用量':''))
-          for(const text of ['输入 '+number(c.input),'输出 '+number(c.output),'缓存 '+number(c.cached),'首响 '+time(c.ttft)])put(el,'span','',text)
+          for(const text of ['输入 '+number(c.input),'输出 '+number(c.output),'缓存 '+number(c.cached),'首次响应 '+(Number.isFinite(c.ttft)?time(c.ttft):parts.length===1&&!c.failed&&Number.isFinite(r.firstReply)?time(r.firstReply):'null')])put(el,'span','',text)
         })
       }
       if(recent.length>limit)put(main,'button','moreUsage','加载更多').onclick=()=>{limit+=20;render()}

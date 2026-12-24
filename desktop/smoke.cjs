@@ -20,6 +20,7 @@ module.exports=async(win,home)=>{
   await run("const f=document.querySelector('#credentials'); f.elements.name.value='Alex';f.elements.password.value=f.elements.repeat.value='Test-Demo!793xyz';f.requestSubmit()")
   await new Promise(r=>setTimeout(r,1000))
   await wait("document.querySelector('.health.ok') && document.getElementById('meters').children.length===3")
+  if(process.argv.includes('--features-check'))return require('./features-test.cjs')({win,home,run,wait,shot})
   if(process.argv.includes('--queue-check'))return require('./queue-test.cjs')({win,home,run,wait,shot})
   if(process.argv.includes('--quota-check')){
     await wait("lastView && !lastView.busy && !!lastView.at")

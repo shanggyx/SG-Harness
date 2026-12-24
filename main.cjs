@@ -1,7 +1,7 @@
 const {app,protocol,safeStorage,BrowserWindow,ipcMain,dialog,shell}=require('electron')
 const {spawn}=require('node:child_process')
 const path=require('node:path'),fs=require('node:fs'),readline=require('node:readline')
-protocol.registerSchemesAsPrivileged([{scheme:'harness-media',privileges:{standard:true,secure:true,stream:true}}])
+protocol.registerSchemesAsPrivileged([{scheme:'harness-media',privileges:{standard:true,secure:true,stream:true,corsEnabled:true}}])
 const smoke=process.argv.includes('--smoke')
 const embedded=path.join(__dirname,'..','python','python.exe')
 const bundled=app.isPackaged&&fs.existsSync(embedded)
@@ -50,6 +50,7 @@ function fail(err){
   pending.clear()
   if(win&&!win.isDestroyed())win.webContents.send('update',{event:'fatal',data:{error:err.message}})
 }
+const secrets=require('./lib/credentials.cjs')
 let accounts,library,closing=false
 const clip=require('./lib/clipboard.cjs')
 ipcMain.on('captureAttachment',e=>{
@@ -81,7 +82,7 @@ async function serveAsset(op,data){
     }
     case 'assetPdf':{
       const a=store.get(id)
-      if(!/\.pdf$/i.test(a.name)||a.size>16*1024*1024)throw Error('PDF 单文件上限 16 MB')
+      if(!/\.pdf$/i.test(a.name)||a.size>100*1024*1024)throw Error('PDF 单文件上限 100 MB')
       return Buffer.concat([...store.read(a)])
     }
     default:throw Error('未知附件操作')
@@ -114,6 +115,8 @@ function boot(){
     cwd:__dirname,windowsHide:true,env:{...process.env,...(bundled?{TIKTOKEN_CACHE_DIR:path.join(path.dirname(embedded),'encodings')}:{}),PYTHONUTF8:'1',HARNESS_CONFIG_DIR:configDir,...(smoke?{}:{TEMP:app.getPath('temp'),TMP:app.getPath('temp')})}
   })
   const proc=worker
+  const saved=secrets.router(accounts)
+  if(saved.length)proc.stdin.write(JSON.stringify({id:0,op:'restoreKeys',data:{saved}})+'\n')
   const report=e=>{if(worker===proc)fail(e)}
   worker.stderr.on('data',b=>{if(smoke)process.stderr.write(b)})
   worker.on('error',report)
@@ -184,7 +187,18 @@ async function installUpdate(version,full){
   }
 }
 async function serve(op,data){
+  if(op==='restoreKeys')throw Error('仅允许启动时恢复')
+  if(op==='savedModels')return secrets.list(accounts)
+  if(op==='saveModel'){
+    secrets.put(accounts,data)
+    return secrets.list(accounts)
+  }
   if(op==='deskNotice')return alerts.handle(data)
+  if(op==='workspacePath'){
+    if(![data.from,data.to].every(p=>typeof p==='string'&&path.isAbsolute(p)))throw Error('无效项目路径')
+    const relative=path.relative(data.from,data.to)||'.'
+    return {relative,absolute:path.isAbsolute(relative)}
+  }
   if(op==='copyMessage'){
     if(typeof data.text!=='string'||data.text.length>1000000)throw Error('复制内容无效')
     if(!smoke)require('electron').clipboard.writeText(data.text)
@@ -223,11 +237,24 @@ async function serve(op,data){
     return true
   }
   if(!worker)boot()
-  if(op==='findDirectory'||op==='revealDirectory'){
+  if(op==='findDirectory'||op==='revealDirectory'||op==='openDocument'){
     const finder=require('./lib/folders.cjs')
     const roots=smoke?[home]:finder.fixed()
+    if(op==='openDocument'){
+      const file=await finder.localFile(data.path,roots)
+      if(!file)throw Error('文件不存在或不是本地普通文件')
+      if(!finder.readable.test(file)||data.reveal){
+        if(!smoke)shell.showItemInFolder(file)
+        return '已请求在资源管理器中定位文件'
+      }
+      if(!smoke){
+        const error=await shell.openPath(file)
+        if(error){shell.showItemInFolder(file);throw Error('默认程序打开失败，已定位文件。'+error)}
+      }
+      return '已交给系统默认应用打开'
+    }
     if(op==='findDirectory'){
-      return finder.findFolders(data.query,{roots,
+      return finder.findFolders(data.query,{roots,file:data.file===true,
         projects:[...(Array.isArray(data.projects)?data.projects.slice(0,10):[]),root],
         personal:smoke?[]:['desktop','documents','downloads'].map(key=>app.getPath(key))})
     }
@@ -258,17 +285,25 @@ async function serve(op,data){
     if(busy>=20)throw Error('等待任务过多')
     const {assetInputs=[],...task}=data
     delete task.attachmentData
+    if(['api','local'].includes(task.provider)&&!task.key)task.key=secrets.lookup(accounts,task)
     if(!Array.isArray(assetInputs)||assetInputs.length>8)throw Error('最多 8 个附件')
-    let total=0
-    if(assetInputs.length)task.attachmentData=assetInputs.map(({id,text})=>{
+    let zipBytes=0
+    if(assetInputs.length)task.attachmentData=assetInputs.map(({id,text,sample})=>{
       const store=assets(),a=store.get(id)
-      total+=a.size
-      if(total>24*1024*1024)throw Error('每轮分析最多 24 MB')
+      const video=a.mime.startsWith('video/'),image=a.mime.startsWith('image/')
+      if(a.size>(video?1024:100)*1024*1024)throw Error('单个文件 100 MB，视频 1 GB')
+      if(video||image&&a.size>6*1024*1024){
+        if(typeof sample!=='string'||sample.length>10*1024*1024||!sample.startsWith('/9j/'))throw Error('画面提取失败')
+        return {name:a.name+(video?'（视频抽帧，未提供音频）.jpg':'.jpg'),mime:'image/jpeg',content:sample,partial:true}
+      }
       if(/\.pdf$/i.test(a.name)){
         if(typeof text!=='string'||!text.trim()||text.length>40000)throw Error('PDF 正文不可用')
-        return {name:a.name,text}
+        return {name:a.name,text,partial:text.endsWith('（PDF 仅截取前段）')}
       }
-      return {name:a.name,mime:a.mime,content:Buffer.concat([...store.read(a)]).toString('base64')}
+      const archive=a.mime==='application/zip'||/\.(?:zip|docx|xlsx|pptx)$/i.test(a.name)
+      if(archive&&(zipBytes+=a.size)>100*1024*1024)throw Error('单次压缩文档合计最多 100 MB，请分批发送')
+      const length=image||archive?a.size:Math.min(a.size,512*1024)
+      return {name:a.name,mime:a.mime,partial:length<a.size,content:Buffer.concat([...store.read(a,0,length-1)]).toString('base64')}
     })
     data=task
     busy++
@@ -277,6 +312,16 @@ async function serve(op,data){
     const id=++n
     pending.set(id,{resolve,reject})
     worker.stdin.write(JSON.stringify({id,op,data})+'\n')
+  }).then(result=>{
+    if(op==='account'){
+      if(['forget','remove'].includes(data.action))secrets.remove(accounts,data.id)
+      if(['unlock','add'].includes(data.action)&&data.key?.trim()){
+        const entry=data.action==='add'?Object.values(result.rows).find(r=>r.url&&r.name===data.name.trim()&&r.provider===data.provider):result.rows[data.id]
+        if(!entry)throw Error('未找到对应账号，密钥未保存')
+        secrets.put(accounts,{...entry,key:data.key},entry.id)
+      }
+    }
+    return result
   }).catch(err=>{if(op==='start')busy=Math.max(0,busy-1);throw err})
 }
 {
