@@ -14,6 +14,7 @@ function localButton(title,onClick){
 // Only remove the draft reference. The encrypted library and past messages keep their copy.
 function detachDraftAsset(asset){
   if(window.uploading||switchingChat||!queuedAssets.includes(asset))return
+  composerHistory.prepare()
   window.queuedAssets=queuedAssets.filter(item=>item!==asset)
   drawQueue()
   focusComposer()
@@ -100,7 +101,7 @@ function renderAssets(container,items,mode='history'){
       if(!a.broken)row.append(localButton('附到对话',()=>{queueAsset(a);$('config').close();focusComposer()}))
       row.append(localButton('删除',async()=>{
         if(!await consent('删除本机附件？','历史消息将无法再打开此附件。已导出的副本不会被删除。\n'+a.name,'删除'))return
-        try{await call('assetRemove',{id:a.id});window.queuedAssets=queuedAssets.filter(x=>x.id!==a.id);drawQueue();await refreshStorage()}
+        try{await call('assetRemove',{id:a.id});window.queuedAssets=queuedAssets.filter(x=>x.id!==a.id);drawQueue();composerHistory.reset();await refreshStorage()}
         catch(e){failed(e)}
       }))
     }
@@ -143,9 +144,12 @@ function resetAssets(){
   window.queuedAssets=[]
   drawQueue()
 }
-function queueAsset(a){
-  if(queuedAssets.length>=8)return toast('每条消息最多 8 个附件')
-  if(!queuedAssets.some(x=>x.id===a.id))queuedAssets.push({...a})
+function queueAsset(...batch){
+  composerHistory.prepare()
+  for(const a of batch){
+    if(queuedAssets.length>=8){toast('每条消息最多 8 个附件');break}
+    if(!queuedAssets.some(x=>x.id===a.id))queuedAssets.push({...a})
+  }
   drawQueue()
 }
 async function readPDF(a){
@@ -183,7 +187,7 @@ async function prepareAssets(list){
 async function importAssets(files){
   if(running||!ready||window.uploading)return toast('请等待当前任务完成')
   const currentId=session.id
-  const batch=Array.from(files)
+  const batch=Array.from(files),imported=[]
   if(batch.length+queuedAssets.length>8)return toast('每条消息最多 8 个附件')
   window.uploading=true
   $('attach').disabled=true
@@ -198,12 +202,17 @@ async function importAssets(files){
           $('route').textContent='加密保存 '+file.name+' · '+((offset+bytes.length)*100/file.size).toFixed(2)+'%'
         }
         const a=await call('assetFinish',{id})
-        if(currentId===session.id)queueAsset(a)
-        else toast('已保存到附件库')
+        imported.push(a)
       }catch(e){await call('assetAbort',{id});throw e}
     }
   }catch(e){failed(e)}
-  finally{window.uploading=false;$('attach').disabled=false;update()}
+  finally{
+    window.uploading=false
+    $('attach').disabled=false
+    if(imported.length&&currentId===session.id)queueAsset(...imported)
+    else if(imported.length)toast('已保存到附件库')
+    update()
+  }
 }
 async function refreshStorage(){
   const s=await call('storage')
@@ -262,7 +271,7 @@ async function refreshStorage(){
     update()
     try{
       const list=await call('assetPaste',{token,slots:8-queuedAssets.length})
-      if(owner===session)list.forEach(queueAsset)
+      if(owner===session)queueAsset(...list)
       else toast('已保存到附件库')
     }catch(err){failed(err)}
     finally{window.uploading=false;get('attach').disabled=false;update()}

@@ -28,7 +28,7 @@
 .msg.user.markdown{min-width:0}
 .msg.user.markdown :is(pre,code,th){background:#ffffffbd}
 .msg.user.markdown pre code{background:none}
-.markdown>:has(+.messageActions),.markdown>p:last-of-type:last-child{margin-bottom:0}
+.markdown>:has(+.messageMeta),.markdown>p:last-of-type:last-child{margin-bottom:0}
 .markdown li.mdTask{list-style:none;margin-left:-1.45em}
 .markdown pre{user-select:text}
 @container (max-width:590px){

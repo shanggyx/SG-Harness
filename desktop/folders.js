@@ -21,6 +21,7 @@ function drawFolder(host,item){
   const head=actElement(box,'div','dirHead')
   head.append(lucide.createElement(lucide.icons.FolderOpen))
   actElement(head,'b','',item.message)
+  if(item.at)messageTime(head,item)
   if(item.scanned)actElement(head,'small','',item.scanned.toLocaleString('en-US')+' 个目录')
   for(const dir of item.paths||[]){
     const b=actElement(box,'button','dirPath')
@@ -41,7 +42,7 @@ async function runFolder(prompt,request,turn){
   delete session.draftOnly
   if(!session.items.length&&!session.renamed)session.title=$('title').textContent=chatTitle(prompt.slice(0,34),session)
   current={local:true,hiddenTurn:true,turn:turn||crypto.randomUUID(),provider:'offline',at:Date.now()}
-  if(!turn){add('user',prompt);$('input').value='';draftChanged()}
+  if(!turn){add('user',prompt);clearSentDraft()}
   setBusy(true)
   $('stop').hidden=true
   $('route').textContent='本机目录搜索 · 不调用模型'
@@ -70,6 +71,7 @@ async function runFolder(prompt,request,turn){
     item.hint=e.message.replace(/^Error invoking remote method.*?Error: /,'')
   }finally{
     loading.remove()
+    item.at=Date.now()
     session.items.push(item)
     if(session.items.length>80)session.items.shift()
     drawFolder($('messages'),item)

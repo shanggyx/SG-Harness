@@ -177,11 +177,30 @@ async function branchAt(item){
     toast('已创建分支 · 共用项目文件，原聊天保留')
   }finally{switchingChat=false}
 }
+function messageTime(parent,item){
+  // Older displays recorded only a run start. Never turn a reload into a new message time.
+  const turn=item.turn
+  const fallback=!item.at&&turn&&!item.steer&&(
+    session.journal?.find(t=>t.turn===turn)?.run?.at||
+    session.items.find(t=>t.kind==='activity'&&t.turn===turn)?.start)
+  const at=item.at||fallback
+  if(!Number.isFinite(at))return
+  const date=new Date(at)
+  if(!Number.isFinite(date.getTime()))return
+  const sameDay=date.toDateString()===new Date().toDateString()
+  const full=date.toLocaleString('zh-CN',{hour12:false})
+  const clock=date.toLocaleTimeString('zh-CN',{hour:'2-digit',minute:'2-digit',hour12:false})
+  const stamp=actElement(parent,'time','messageTime')
+  stamp.dateTime=date.toISOString()
+  stamp.textContent=(fallback?'任务 ':'')+(sameDay?'':date.toLocaleDateString('zh-CN')+' ')+clock
+  stamp.title=(fallback?'旧消息 · 任务开始于 ':item.kind==='user'?'发送于 ':'收到于 ')+full
+  stamp.setAttribute('aria-label',stamp.title)
+}
 function messageActions(div,item,raw){
   if(!item||!item.text)return
-  const actions=document.createElement('span')
-  actions.className='messageActions'
-  div.append(actions)
+  const meta=actElement(div,'span','messageMeta')
+  messageTime(meta,item)
+  const actions=actElement(meta,'span','messageActions')
   const control=(name,icon)=>{
     const button=actButton(actions,name,icon)
     button.className='messageAction'
@@ -233,7 +252,7 @@ function add(kind,text,attachments){
       $('messages').querySelector('[data-goal-turn="'+current.turn+'"]')?.remove()
     }
   }
-  session.items.push({kind,attachments,text:String(text).slice(kind==='user'?-50000:-40000),source,turn:current?.turn,hiddenTurn:current?.hiddenTurn})
+  session.items.push({kind,at:Date.now(),attachments,text:String(text).slice(kind==='user'?-50000:-40000),source,turn:current?.turn,hiddenTurn:current?.hiddenTurn})
   while(session.items.length>80)session.items.shift()
   return show(kind,text,source,attachments,null,session.items.at(-1))
 }
@@ -546,6 +565,12 @@ $('continuity').onclick=()=>{
 const referenceEditor=setupReferences()
 const markdownEditor=setupMarkdownEditor()
 const commands=setupCommands()
+const composerHistory=setupComposerHistory()
+function clearSentDraft(){
+  $('input').value=''
+  composerHistory.reset()
+  draftChanged()
+}
 function update(){
   referenceEditor.sync()
   markdownEditor.refresh()
@@ -607,6 +632,7 @@ document.onkeydown=e=>{
 document.querySelectorAll('[data-prompt]').forEach(b=>b.onclick=()=>{
   const t=b.dataset.prompt
   if(t.startsWith('/'))return submit(t)
+  composerHistory.prepare()
   $('input').value=t
   draftChanged()
   update()
@@ -645,8 +671,7 @@ async function submit(prompt,resume=false,ticket=null,goalRun=null){
       add('user',prompt)
       turnInput.push(prompt)
       session.items.at(-1).steer=true
-      $('input').value=''
-      draftChanged()
+      clearSentDraft()
       update()
     }
     return
@@ -710,7 +735,7 @@ async function submit(prompt,resume=false,ticket=null,goalRun=null){
   $('goalProgress').hidden=true
   beginActivity(view)
   persist()
-  if(!revision){$('input').value='';draftChanged()}
+  if(!revision)clearSentDraft()
   setBusy(true)
   $('route').textContent=local?'本地执行':labels[provider]+' · 正在处理…'
   started=performance.now()

@@ -69,6 +69,7 @@ function currentDraft(){
 function draftValue(d){return JSON.stringify(d&&(d.text||d.assets?.length||d.edit)?[d]:[])}
 function draftChanged(){
   if(loadingDraft||!ready||!session)return
+  composerHistory.record()
   const row=session,d=currentDraft(),value=draftValue(d)
   if(value===draftValue(row.draft))return
   hiddenData(row,'draft',d)
@@ -94,7 +95,7 @@ function putDraft(d){
     $('revTitle').textContent=pendingEdit?.retry?'重新生成 · 可切换模型':'编辑已发送的消息'
     $('draftState').textContent=draftValue(d)==='[]'?'':'草稿已保存'
     drawQueue()
-  }finally{loadingDraft=false}
+  }finally{loadingDraft=false;composerHistory.reset()}
 }
 function restoreDraft(){
   const d=session.draft
@@ -156,7 +157,7 @@ async function createVersion(next,turn,prompt,attachments){
   const {id,group}=root.choice
   const key=crypto.randomUUID(),switches={...session.switches}
   switches[group]=[...(switches[group]||[id]),key]
-  next.items.push({kind:'user',turn,text:prompt,attachments,hiddenTurn:!!(session.noHistory||prompt.startsWith('/')||(!attachments?.length&&folderIntent(prompt))),choice:{id:key,group}})
+  next.items.push({kind:'user',at:Date.now(),turn,text:prompt,attachments,hiddenTurn:!!(session.noHistory||prompt.startsWith('/')||(!attachments?.length&&folderIntent(prompt))),choice:{id:key,group}})
   return commitVersion(next,archive,id,null,switches,pendingEdit.prior)
 }
 async function switchVersion(item,direction){
@@ -186,12 +187,14 @@ function revisionButtons(actions,item,control){
   const options=choice&&session.switches?.[choice.group]
   if(!options||options.length<2)return
   const pos=options.indexOf(choice.id)
-  actions.dataset.version=choice.id
-  const back=control('上一个版本','ChevronLeft')
+  const nav=actElement(actions.parentElement,'span','messageVersions')
+  actions.before(nav)
+  nav.dataset.version=choice.id
+  const back=actButton(nav,'上一个版本','ChevronLeft')
   back.disabled=pos<=0
   back.onclick=()=>switchVersion(item,-1)
-  actElement(actions,'small','revCount',(pos+1)+' / '+options.length)
-  const forward=control('下一个版本','ChevronRight')
+  actElement(nav,'small','revCount',(pos+1)+' / '+options.length)
+  const forward=actButton(nav,'下一个版本','ChevronRight')
   forward.disabled=pos>=options.length-1
   forward.onclick=()=>switchVersion(item,1)
 }

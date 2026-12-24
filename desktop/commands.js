@@ -66,6 +66,7 @@ function setupCommands(){
   }
   function complete(i){
     const [name,,args]=choices[i]
+    composerHistory.prepare()
     input.value=name+(args?' ':'')
     input.focus()
     input.dispatchEvent(new Event('input'))
@@ -128,7 +129,7 @@ let openingGoal=false
 async function goalCommand(prompt,chosen){
   if(openingGoal||pendingEdit||window.uploading||switchingChat||queuedAssets.length)return toast('请先结束编辑或移除附件')
   const request=parseGoal(prompt)
-  const clear=()=>{if(!chosen){$('input').value='';commands.close();draftChanged();update()}}
+  const clear=()=>{if(!chosen){commands.close();clearSentDraft();update()}}
   if(running){
     if(current?.goal&&request.action==='pause'){clear();$('stop').click()}
     return

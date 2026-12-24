@@ -144,6 +144,7 @@ function setupReferences(){
     const text=e.clipboardData?.getData('text/plain')
     if(e.defaultPrevented||!text||!chatToken.test(text))return
     e.preventDefault()
+    composerHistory.prepare()
     source.setRangeText(text,source.selectionStart,source.selectionEnd,'end')
     source.dispatchEvent(new Event('input',{bubbles:true}))
   })

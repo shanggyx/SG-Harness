@@ -13,10 +13,7 @@
 #draftState:empty{display:none}
 #route{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
 #sendHint{flex-shrink:0}
-.messageActions{align-items:center;white-space:nowrap}
-.messageActions[data-version]{opacity:1;pointer-events:auto}
-.revCount{font:12px "Segoe UI";color:#80766b}
-.msg:not(:hover) .messageActions[data-version]:not(:focus-within) button:not([aria-label$="个版本"]){opacity:0;pointer-events:none}
+.revCount{color:#80766b}
 .markdown .mathBlock{display:block;overflow-x:auto;max-width:100%;padding:3px 0;scrollbar-width:thin}
 .markdown .mathBlock .katex-display{margin:.45em 0}
 .markdown .katex{font-size:1.12em;white-space:nowrap}

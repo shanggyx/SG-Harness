@@ -52,8 +52,7 @@ function compactSession(focus){
 }
 function handleContextCommand(prompt){
   if(pendingEdit)return toast('请先取消编辑，再运行上下文命令')
-  $('input').value=''
-  draftChanged()
+  clearSentDraft()
   update()
   if(prompt==='/context')return openSettings('memory')
   if(prompt.startsWith('/compact'))return compactSession(prompt.slice(8).trim()||undefined)

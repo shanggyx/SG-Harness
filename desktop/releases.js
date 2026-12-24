@@ -1,5 +1,9 @@
 'use strict'
 const harnessReleases=[
+  {version:'3.8.14',title:'消息时间 · 撤销与重做',
+    features:['消息显示本地时间，悬停时间可查看完整日期与秒数。最后一条 AI 回复保留操作栏，历史消息悬停时显示操作，版本切换始终可见。'],
+    fixes:['输入框可用 Ctrl + Z 撤销文本、格式、会话链接和附件操作。Ctrl + Shift + Z 或 Ctrl + Y 可重做。']},
+
   {version:'3.8.13',title:'图片移除 · 快捷键提示',
     features:['输入框为空时，按一次 Backspace 移除最后一张待发送图片。悬停在缩略图上可点击右上角的 ×，聚焦图片后也可以按 Backspace 或 Delete。附件库和历史消息不受影响。'],
     fixes:['统一快捷键的加号写法。长按退格清空正文或使用输入法时不会连带移除图片。']},

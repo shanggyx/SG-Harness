@@ -97,12 +97,13 @@ function setupMarkdownEditor(){
     refresh()
     focusComposer()
   }
-  function edit(kind){
+  function edit(kind){composerHistory.transaction(()=>format(kind))}
+  function format(kind){
     focusComposer()
     referenceEditor.capture()
     const x=markdownEdit(input.value,input.selectionStart,input.selectionEnd,kind)
     referenceEditor.select(x.start,x.end)
-    // Native text insertion keeps Ctrl+Z in the same undo history as typing.
+    // Both editor surfaces report this as one formatting transaction.
     if(!document.execCommand(x.text?'insertText':'delete',false,x.text)){
       input.setRangeText(x.text,x.start,x.end)
       input.dispatchEvent(new Event('input',{bubbles:true}))
