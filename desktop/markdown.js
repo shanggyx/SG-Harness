@@ -63,7 +63,7 @@ function setupMarkdownEditor(){
   ]
   function hint(){
     $('sendHint').textContent=!bar.hidden?'Enter 换行 · Ctrl + Enter 发送':
-      (prefs.sendKey==='ctrl'?'Ctrl + Enter':'Enter')+' 发送 · Shift Enter 换行'
+      (prefs.sendKey==='ctrl'?'Ctrl + Enter':'Enter')+' 发送 · Shift + Enter 换行'
     $('send').setAttribute('aria-keyshortcuts',!bar.hidden||prefs.sendKey==='ctrl'?'Control+Enter':'Enter')
   }
   function followInput(){

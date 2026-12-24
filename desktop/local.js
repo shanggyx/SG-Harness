@@ -11,12 +11,32 @@ function localButton(title,onClick){
   b.type='button';b.textContent=title;b.onclick=onClick
   return b
 }
+// Only remove the draft reference. The encrypted library and past messages keep their copy.
+function detachDraftAsset(asset){
+  if(window.uploading||switchingChat||!queuedAssets.includes(asset))return
+  window.queuedAssets=queuedAssets.filter(item=>item!==asset)
+  drawQueue()
+  focusComposer()
+}
+function removePictureKey(e,picture){
+  if(e.defaultPrevented||e.isComposing||e.keyCode===229||e.altKey||e.ctrlKey||e.metaKey||e.shiftKey)return
+  if(e.key!=='Backspace'&&!(picture&&e.key==='Delete'))return
+  if(!picture){
+    if($('input').value||$('input').disabled)return
+    picture=queuedAssets.findLast(a=>a.mime.startsWith('image/'))
+  }
+  if(!picture)return
+  e.preventDefault()
+  // Holding Backspace to clear a sentence must not erase the images after it.
+  if(!e.repeat)detachDraftAsset(picture)
+}
 function renderAssets(container,items,mode='history'){
   const list=document.createElement('div')
   list.className='assetList'
   for(const a of items){
     const row=document.createElement('div')
     row.className='assetRow'
+    const thumbnail=mode==='queue'&&a.mime.startsWith('image/')
     const view=localButton('',()=>previewAsset(a))
     view.title=a.name
     if(a.mime.startsWith('image/')){
@@ -32,7 +52,21 @@ function renderAssets(container,items,mode='history'){
     const text=document.createElement('span'),label=document.createElement('small')
     text.textContent=a.name
     label.textContent=bytesLabel(a.size)+(a.shared?' · 已复制到项目':a.submitted?' · 随消息提交':mode==='history'?' · 本机留档':'')
-    text.append(label);view.append(text);row.append(view)
+    text.append(label)
+    if(thumbnail){
+      row.classList.add('queuedImage')
+      const frame=document.createElement('div')
+      frame.className='thumbFrame'
+      view.setAttribute('aria-label','查看图片 '+a.name)
+      view.setAttribute('aria-keyshortcuts','Backspace Delete')
+      view.addEventListener('keydown',e=>removePictureKey(e,a))
+      frame.append(view)
+      text.title=a.name
+      row.append(frame,text)
+    }else{
+      view.append(text)
+      row.append(view)
+    }
     if(!a.broken){
       const copy=image=>{
         const button=localButton(image?'复制图片':'复制文件',async()=>{
@@ -42,16 +76,25 @@ function renderAssets(container,items,mode='history'){
           }catch(e){failed(e)}finally{button.disabled=false}
         })
         button.className='assetCopy'
-        button.title=image?'复制图片内容':'在临时目录生成可粘贴的文件副本，10 分钟后清理'
+        if(thumbnail){
+          button.setAttribute('aria-label',button.textContent)
+          button.replaceChildren(lucide.createElement(image?lucide.icons.Images:lucide.icons.Files))
+        }
+        button.title=image?'复制图片内容':'复制文件 · 临时副本将在 10 分钟后清理'
         row.append(button)
       }
       if(a.mime.startsWith('image/'))copy(true)
       copy(false)
     }
     if(mode==='queue'){
-      const remove=localButton('×',()=>{if(!window.uploading){window.queuedAssets=queuedAssets.filter(x=>x.id!==a.id);drawQueue()}})
+      const remove=localButton('×',()=>detachDraftAsset(a))
+      remove.setAttribute('aria-label','从消息移除 '+a.name)
       remove.title='从消息移除，仍在附件库中'
-      row.append(remove)
+      if(thumbnail){
+        remove.className='thumbRemove'
+        remove.replaceChildren(lucide.createElement(lucide.icons.X))
+        row.querySelector('.thumbFrame').append(remove)
+      }else row.append(remove)
     }
     if(mode==='library'){
       if(!a.broken)row.append(localButton('附到对话',()=>{queueAsset(a);$('config').close();focusComposer()}))
@@ -201,6 +244,7 @@ async function refreshStorage(){
   get('assetView').onclose=()=>{
     if(!get('assetView').open)get('assetContent').replaceChildren()
   }
+  get('input').addEventListener('keydown',e=>removePictureKey(e))
   get('attach').onclick=()=>get('attachFiles').click()
   get('attachFiles').onchange=e=>{importAssets(e.target.files);e.target.value=''}
   document.addEventListener('dragover',e=>e.preventDefault())

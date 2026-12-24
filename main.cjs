@@ -314,7 +314,7 @@ async function serve(op,data){
     })
     if(smoke){
       win.webContents.on('console-message',event=>console.log(event.message))
-      setTimeout(()=>app.exit(2),125000).unref()
+      setTimeout(()=>app.exit(2),240000).unref()
     }
     if(smoke)await win.webContents.session.clearStorageData({storages:['localstorage']})
     await win.loadFile('desktop/index.html')

@@ -13,6 +13,19 @@
 .chatRef[aria-disabled=true]{color:#82746a;background:#f4f1ee}
 #attached .assetRow:has(img) button:first-child,.assetRow img,.replyImage{cursor:zoom-in}
 #attached .assetRow img,.msg .assetRow img{width:50px;height:50px}
+#attached .assetList{padding:3px 1px;align-items:center}
+#attached .queuedImage{padding:4px 8px 4px 4px;gap:8px}
+#attached .queuedImage>span{font-size:12px;max-width:clamp(64px,18cqw,152px)}
+#attached .queuedImage .assetCopy{padding:5px;color:#76695e}
+#attached .queuedImage .assetCopy:hover{background:#f7f1eb;color:#a84220}
+#attached .thumbFrame{position:relative;flex:none}
+#attached .thumbFrame button:first-child{padding:0}
+#attached .thumbFrame img{width:68px;height:58px;object-fit:cover;background:#f7f5f2;border:1px solid var(--line);border-radius:8px}
+#attached .thumbRemove{position:absolute;top:2px;right:2px;width:22px;height:22px;padding:0;border:1px solid #fff8;border-radius:50%;color:white;background:#28221edb;box-shadow:0 1px 5px #21150d2b;opacity:0;pointer-events:none;transition:opacity .12s,background .12s}
+#attached .thumbRemove svg{width:14px;height:14px;stroke-width:2.3;pointer-events:none}
+#attached .queuedImage:is(:hover,:focus-within) .thumbRemove{opacity:1;pointer-events:auto}
+#attached .thumbRemove:hover{background:#b73924}
+@media (hover:none){#attached .thumbRemove{opacity:1;pointer-events:auto}}
 .msg .replyImage{display:block;margin:10px 0;max-width:100%;padding:0;overflow:hidden;border-radius:12px;border:1px solid var(--line)}
 .replyImage img{display:block;max-width:min(100%,620px);max-height:38vh;object-fit:contain}
 #assetView.imageLightbox{position:fixed;inset:0;margin:0;padding:0;max-width:none;max-height:none;width:100vw;height:100vh;color:white;overflow:hidden;box-shadow:none;border:none;border-radius:0;background:#151619eb}
