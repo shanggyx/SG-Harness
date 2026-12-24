@@ -24,7 +24,8 @@ function switchPage(page){
   if(page==='storage')refreshStorage().catch(failed)
   if(page==='notes'){
     $('notesProject').textContent=workspace
-    $('notesEnabled').checked=!!prefs.notesEnabled
+    $('notesEnabled').checked=prefs.notesEnabled!==false
+    showLearnedNotes()
     $('personalNote').value=prefs.personalNote||''
     $('projectNote').value=prefs.projectNotes?.[projectKey]||''
     $('notesStatus').textContent=''
@@ -177,10 +178,31 @@ async function autoCheckBuild(){
 }
 if(!profile.smoke)setTimeout(autoCheckBuild,12000)
 
-function notesFor(row){
-  if(!prefs.notesEnabled||row.noHistory)return ''
-  return [prefs.personalNote&&'个人偏好 · '+prefs.personalNote,
-    prefs.projectNotes?.[row.projectKey]&&'项目记忆 · '+prefs.projectNotes[row.projectKey]].filter(Boolean).join('\n')
+function notesFor(row){return noteLearning.context(prefs,row)}
+function showLearnedNotes(){
+  for(const [id,key] of [['personalList',''],['projectList',projectKey]]){
+    const list=$(id)
+    list.replaceChildren()
+    const records=id==='projectList'&&!key?[]:noteLearning.entries(prefs,key)
+    if(!records.length)actElement(list,'div','noteEmpty',id==='personalList'?'还没有识别到长期偏好，例如「以后请用中文回答」。':'还没有识别到项目约定，例如「本项目使用 pnpm」。')
+    for(const note of records){
+      const entry=actElement(list,'div','learnedNote')
+      actElement(entry,'span','',note.value)
+      actElement(entry,'small','',new Date(note.at).toLocaleDateString())
+      const forget=actButton(entry,'忘记这条记忆','X')
+      forget.onclick=()=>{
+        prefs.learnedNotes=prefs.learnedNotes.filter(n=>n!==note)
+        rememberPrefs()
+        showLearnedNotes()
+        $('notesStatus').textContent='已忘记 · 后续新任务生效'
+      }
+    }
+  }
+}
+$('notesEnabled').onchange=()=>{
+  prefs.notesEnabled=$('notesEnabled').checked
+  rememberPrefs()
+  $('notesStatus').textContent=prefs.notesEnabled?'已启用自动记忆':'已停用学习和使用记忆'
 }
 $('saveNotes').onclick=async()=>{
   const enabled=$('notesEnabled').checked,personalNote=$('personalNote').value.trim()

@@ -268,7 +268,7 @@ function recordActivity(event,d,log=liveActivity,currentRun=current){
   if(event==='activity')actRecord(d.title,d.detail,d.state||'info',d.key?'cli'+(current.stages||0)+':'+d.key:'',d.evidence)
   if(event==='stage.start'){
     log.source=workerName(d.provider,d.model)
-    actRecord('已委派 · '+(d.label||d.name||'执行'),log.source+(d.readonly?' · 只读':''))
+    actRecord('已委派 · '+(d.label||d.name||'执行'),log.source+(d.readonly?' · 只读':'')+(d.why?' · '+d.why:''))
   }
   if(event==='stage.end')actRecord('阶段结束 · '+(d.label||'执行'),(d.status==='completed_unverified'?'已收到模型回复':states[d.status]||'结束')+' · '+actTime(d.ms),d.status==='error'?'error':'info')
   if(event==='child.start')actRecord('只读子任务 · '+d.role,d.task,'live','child:'+d.agent)

@@ -23,7 +23,7 @@ module.exports=async(win,home)=>{
   if(await run("$('brandVersion').textContent")!==require('../package.json').version)throw Error('Sidebar version mismatch')
   if(process.argv.some(a=>['--restore-check','--baseline-check'].includes(a)))return require('./restore-test.cjs')({win,home,run,wait})
   if(process.argv.includes('--features-check'))return require('./features-test.cjs')({win,home,run,wait,shot})
-  if(process.argv.includes('--queue-check'))return require('./queue-test.cjs')({win,home,run,wait,shot})
+  if(process.argv.includes('--queue-check')||process.argv.includes('--notes-check'))return require('./queue-test.cjs')({win,home,run,wait,shot})
   if(process.argv.includes('--quota-check')){
     await wait("lastView && !lastView.busy && !!lastView.at")
     await shot('home')

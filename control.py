@@ -453,11 +453,21 @@ class Pool:
         if flow == "child":
             role = "review"
 
+        chat = bool(task.get("direct_chat") and task.get("readonly") and flow == "single")
+        inspection = (flow == "single" and stage == "auto" and not chat and not task.get("goal")
+                      and role == "build" and not re.search(strategy.BUILD, prompt, re.I)
+                      and (task.get("readonly") or re.search(r"^(?:请|帮我|麻烦|再)*(?:查看|解释|检查|分析|梳理|列出|读取|介绍|看看|inspect\b|explain\b|list\b)", prompt.strip(), re.I))
+                      and not re.search(r"修改|再改|并改|改成|删除|创建|然后|并写|写入|并做|新增|提交|安装|更新|\b(?:change|edit|delete|create|write|update)\b", prompt, re.I))
+        if inspection:
+            role = "review"
+
         def pick(kind, exclude=None):
             bases = strategy.priorities(kind, hard)
             # A separate Codex profile can also act as a fallback reviewer.
             bases.setdefault(C, 60)
             bases["balanced"] = 82
+            if chat:
+                bases.update({G: 96, X: 85, C: 78})
             readonly = bool(task.get("readonly") or kind in ("ideas", "review"))
             fixed = pins.get("build" if kind=="small" else kind, pin)
             ranked = []
@@ -482,6 +492,10 @@ class Pool:
                     for w in row["windows"]
                 ]
                 base = 129 if prefer == row["family"] else bases[row["family"]]
+                direct = row["provider"] in ("api", "local", "configured")
+                if chat and direct and not prefer and fixed == "auto":
+                    # A low daily budget or a recent failure can still outweigh this bonus.
+                    base = 125
                 adjust = strategy.budget(windows, p, detail["score"])
                 penalty = 50 if row["recent"] else 0
                 ranked.append(
@@ -494,7 +508,13 @@ class Pool:
                         source=row["source"],
                         windows=row["windows"],
                         role=kind,
-                        label=strategy.ROLES[kind],
+                        label="对话" if chat else "只读查看" if inspection else strategy.ROLES[kind],
+                        inspection=inspection,
+                        why=("手动指定账号" if fixed != "auto" else "路由规则 · " + reason if prefer else
+                             "纯对话，优先直连模型" if chat and direct else
+                             "纯对话，按可用额度和近期状态选择客户端" if chat else
+                             "只读项目问题，优先使用审查通道" if inspection else
+                             strategy.ROLES[kind] + " · 按擅长任务、额度和近期状态选择"),
                         readonly=readonly,
                         base=base,
                         adjust=adjust,
@@ -520,10 +540,7 @@ class Pool:
 
             def rank(a):
                 e = self.db["ledger"].get(a["id"], {})
-                direct = (task.get("direct_chat") and task.get("readonly") and flow == "single"
-                          and not prefer and fixed == "auto" and not view["rows"][a["id"]]["recent"]
-                          and a["provider"] in ("api", "local", "configured"))
-                return bool(direct), a["score"], -e.get("last", 0)
+                return a["score"], -e.get("last", 0)
 
             return max(ranked, key=rank)
 

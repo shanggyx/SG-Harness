@@ -218,13 +218,20 @@
       <button class="prefLine prefLink" data-go="models"><div><b>当前连接</b><p id="briefModel"></p></div><i data-lucide="chevron-right"></i></button>
     </section>
     <section data-pane="notes" hidden>
-      <div class="prefLine"><div><b>在新任务中使用以下记忆</b><p>开启后随请求发送给所选模型。仅本轮模式不携带，已有任务和队列不变。</p></div><input type="checkbox" role="switch" id="notesEnabled" aria-label="启用桌面记忆"></div>
-      <label for="personalNote">个人偏好 <small>本机账户 · 跨项目</small></label>
-      <textarea rows="4" maxlength="1000" id="personalNote" placeholder="例如，用中文解释，代码示例优先使用 Python"></textarea>
-      <label for="projectNote">项目记忆 <small id="notesProject"></small></label>
-      <textarea rows="6" maxlength="2200" id="projectNote" placeholder="例如，使用 pnpm，提交前运行 pnpm test，保留旧接口"></textarea>
-      <p>这里的内容由你手动维护，保存在本机账户加密存档。清空对应文本并保存即可删除。请勿填写密钥。此开关仅控制以上两项，不改变项目规则文件或执行端自己的记忆。</p>
-      <div class="row"><span id="notesStatus" role="status"></span><div class="grow"></div><button type="button" class="primary" id="saveNotes">保存记忆</button></div>
+      <div class="prefLine"><div><b>自动记忆与偏好</b><p>从你新发的消息中学习长期偏好和项目约定，后续请求会带给所选模型。关闭后停止学习和使用。</p></div><input type="checkbox" role="switch" id="notesEnabled" aria-label="自动记忆与偏好"></div>
+      <label>个人偏好 <small>当前账户 · 跨项目</small></label>
+      <div id="personalList" class="learnedList"></div>
+      <label>项目记忆 <small id="notesProject"></small></label>
+      <div id="projectList" class="learnedList"></div>
+      <p>相同主题以最新的长期要求为准。仅本轮、附件内容、模型回复和本地命令不参与学习。存档在本机加密保存，可随时移除。</p>
+      <details id="manualNotes"><summary>补充说明（可选）</summary>
+        <label for="personalNote">个人偏好</label>
+        <textarea rows="2" maxlength="1000" id="personalNote" placeholder="适用于各项目，请勿填写密钥"></textarea>
+        <label for="projectNote">项目约定</label>
+        <textarea rows="3" maxlength="2200" id="projectNote" placeholder="仅在当前项目使用"></textarea>
+        <div class="row"><div class="grow"></div><button type="button" class="primary" id="saveNotes">保存补充说明</button></div>
+      </details>
+      <div id="notesStatus" role="status"></div>
     </section>
     <section data-pane="memory" hidden>
       <div class="ctxHero">

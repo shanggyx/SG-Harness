@@ -40,3 +40,15 @@
 [data-pane=notes] textarea{width:100%;resize:vertical;min-height:74px;max-height:220px;padding:12px 14px;border:1px solid #e7dfd6;background:#fcfaf8;border-radius:12px;line-height:1.7;font:inherit}
 [data-pane=notes] textarea:focus{outline:2px solid #f6dfce;border-color:#d77449}
 [data-pane=notes] p{color:#807469;line-height:1.7;font-size:12px}
+
+.learnedList{border:1px solid var(--line);border-radius:12px;background:#fff}
+.learnedNote,.noteEmpty{padding:11px 14px;line-height:1.6;font-size:13px}
+.learnedNote{display:flex;align-items:center;gap:10px}
+.learnedNote+.learnedNote{border-top:1px solid var(--line)}
+.learnedNote span{flex:1;min-width:0;overflow-wrap:anywhere}
+.learnedNote button{padding:5px;color:#857366}
+.learnedNote button:hover{color:var(--accent);background:#fff2e9}
+.noteEmpty{color:#82766b;background:#fcfaf7;border-radius:inherit}
+#manualNotes{border-top:1px solid var(--line);padding:15px 0 8px;margin:20px 0 8px}
+#manualNotes summary{font-size:13px;font-weight:600;cursor:pointer}
+#manualNotes .row{margin-top:10px}

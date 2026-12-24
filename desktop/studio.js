@@ -257,6 +257,7 @@ $('routeForm').onsubmit=async e=>{
   for(const s of result.steps){
     const node=el($('decision'),'div','','card')
     el(node,'strong',s.label+' → '+s.name+' / '+s.model+(s.readonly?' · 只读':''))
+    if(s.why)el(node,'p',s.why)
     el(node,'p',s.source+' · '+(s.windows.length?s.windows.map(w=>(w.label||w.id)+' 剩 '+w.percent.toFixed(2)+'%').join(' / '):'无额度数据'))
     el(node,'p',(s.url||labels[s.provider])+' · 总分 '+s.score+'（角色 '+s.base+'，额度 '+s.adjust+'，失败扣分 '+s.penalty+'）')
   }

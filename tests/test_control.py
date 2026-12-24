@@ -82,6 +82,51 @@ class Studio(TestCase):
             self.task(audio=True, vision=True)
         self.assertEqual(self.task(audio=True)["steps"][0]["id"], k)
 
+    def test_route_preview_matches_quick_send(self):
+        api = self.profile("text", family="balanced", remote=True)
+        self.pool._probe_until = 0
+        with patch("connections.available", return_value=dict(codex=True, agy=True, cursor=True, t3=False)):
+            for prompt, expected in [
+                ("给我写一封请假邮件", api), ("Python 列表和元组有什么区别？", api),
+                ("请把这句话翻译成英语：明天见", api), ("总结一下上文", api),
+                ("解释下什么是闭包", api), ("对比两种架构方案", G),
+                ("审查这个项目的安全性", X), ("把按钮往右移动一点", X),
+                ("检查项目里的依赖配置", X), ("修复并发写入导致的数据丢失", C),
+            ]:
+                with self.subTest(prompt=prompt):
+                    preview = self.app.preview_task(dict(prompt=prompt))
+                    self.assertEqual(preview["steps"][0]["id"], expected)
+                    with patch.object(self.app, "execute", return_value="completed_unverified") as run:
+                        self.app.launch(dict(provider="router", prompt=prompt, autoDispatch=True))
+                        self.app._run_thread.join(5)
+                        data = run.call_args.args[0]
+                        self.assertEqual(data["account"], expected)
+                        self.assertEqual(bool(data.get("chat")), expected == api)
+            for prompt in ("解释这个项目怎么运行", "什么是缓存，然后修改 app.py", "Explain the code in app.js"):
+                self.assertFalse(self.task(prompt=prompt)["direct_chat"])
+            self.assertEqual(self.task(prompt="你好",pin=C)["steps"][0]["id"], C)
+            self.pool.finish(api, 99999, False)
+            self.assertNotEqual(self.task(prompt="你好")["steps"][0]["id"], api)
+
+    def test_diff_staged_unstaged_and_scoped(self):
+        import subprocess
+        root = self.ws
+        def git(*args):
+            subprocess.run(["git", *args], cwd=root, check=True, capture_output=True)
+        git("init")
+        child = root / "child"
+        child.mkdir()
+        (root / "other").write_text("outside")
+        f = child / "demo.txt"
+        f.write_text("before\n")
+        git("add", ".")
+        f.write_text("after\n")
+        self.app.active_workspace = child
+        result = self.app.offline("/diff")
+        self.assertIn("+before", result)
+        self.assertIn("+after", result)
+        self.assertNotIn("outside", result)
+
     def test_chat_preference_and_key_restore(self):
         remote = self.profile("remote", remote=True)
         item = dict(self.pool.db["custom"][remote], routerId=remote, key="sample")

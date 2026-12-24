@@ -322,22 +322,24 @@ class WorkbenchRuntime:
 
     def git_diff(self) -> dict:
         ws = self.active_workspace.resolve()
-        if not (ws / ".git").exists():
-            return {"initialized": False, "status": "", "diff": ""}
+        def git(*args):
+            return subprocess.run(
+                ["git", "--no-pager", "-c", "core.quotepath=false", *args], cwd=ws,
+                stdin=subprocess.DEVNULL, capture_output=True, text=True, encoding="utf-8", errors="replace",
+                env={**os.environ, "GIT_TERMINAL_PROMPT": "0", "GIT_OPTIONAL_LOCKS": "0"},
+                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0), timeout=10, check=True,
+            ).stdout
         try:
-            st = subprocess.run(
-                ["git", "status", "--short"], cwd=ws, capture_output=True, text=True, timeout=10
-            )
-            df = subprocess.run(
-                ["git", "diff"], cwd=ws, capture_output=True, text=True, timeout=10
-            )
-            return {
-                "initialized": True,
-                "status": st.stdout,
-                "diff": df.stdout[:200_000],
-            }
+            if not (ws / ".git").exists() and not any((p / ".git").exists() for p in ws.parents):
+                return {"initialized": False, "status": "", "diff": ""}
+            status = git("status", "--short", "--", ".")
+            if not status:
+                return {"initialized": True, "status": "", "diff": ""}
+            parts = [git("diff", "--relative", "--no-ext-diff", "--no-textconv", *opts, "--", ".")
+                     for opts in (["--cached"], [])]
+            return {"initialized": True, "status": status, "diff": "".join(parts)[:200_000]}
         except Exception as exc:
-            return {"initialized": True, "status": "", "diff": f"[error] {exc}"}
+            return {"initialized": True, "status": "", "diff": f"[error] {getattr(exc, 'stderr', '') or exc}"}
 
     # ------------------------------------------------------------------
     # Run lifecycle (background worker + live steer + checkpoint pause)

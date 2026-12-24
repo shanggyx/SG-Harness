@@ -282,6 +282,42 @@ function messageActions(div,item,raw){
     control('分支到新聊天','GitBranch').onclick=()=>branchAt(item).catch(failed)
   }
 }
+function renderDiff(div,text){
+  const empty=text.trim()==='暂时没有未提交改动'
+  const missing=text.trim()==='当前目录没有 Git 仓库'
+  const error=text.startsWith('[error]')
+  div.classList.add('diffResult')
+  const head=actElement(div,'div','diffHeading')
+  const glyph=actElement(head,'span','diffGlyph')
+  glyph.append(lucide.createElement(lucide.icons[empty?'Check':error?'CircleAlert':'GitCompare']))
+  const caption=actElement(head,'div','diffCaption')
+  actElement(caption,'b','',missing?'当前目录不是 Git 仓库':empty?'工作区干净':error?'无法读取 Git 变更':'Git 变更')
+  if(missing||empty||error){
+    actElement(caption,'small','',missing?'打开包含 Git 仓库的项目后，再运行 /diff。':empty?'没有待提交的更改。':text.slice(7).trim())
+    return
+  }
+  const partial=text.endsWith('… 仅预览前 39,960 个字符')
+  const lines=text.trimEnd().split(/\r?\n/)
+  const start=lines.findIndex(line=>line.startsWith('diff --git '))
+  const status=start<0?lines:lines.slice(0,start)
+  const patch=start<0?[]:lines.slice(start)
+  const plus=patch.filter(l=>l.startsWith('+')&&!l.startsWith('+++ ')).length
+  const minus=patch.filter(l=>l.startsWith('-')&&!l.startsWith('--- ')).length
+  if(partial||status.length)actElement(caption,'small','',partial?'内容较长，仅统计预览部分':status.length+' 项变更')
+  if(patch.length){
+    actElement(head,'span','diffPlus','+'+plus)
+    actElement(head,'span','diffMinus','−'+minus)
+  }
+  const details=actElement(div,'details','diffDetails')
+  details.open=lines.length<=32
+  actElement(details,'summary','',patch.length?'文件与逐行差异':'查看文件状态')
+  const code=actElement(details,'div','diffCode')
+  for(const line of lines.slice(0,1200)){
+    const style=line.startsWith('@@')||line.startsWith('diff --git ')?'hunk':line.startsWith('+')?'added':line.startsWith('-')?'removed':''
+    actElement(code,'div',style,line||' ')
+  }
+  if(lines.length>1200)actElement(code,'div','hunk','仅预览前 1,200 行')
+}
 function show(kind,text,source,attachments,target,item){
   $('welcome').hidden=true
   const div=document.createElement('div')
@@ -289,6 +325,7 @@ function show(kind,text,source,attachments,target,item){
   if(kind==='bot')div.dataset.source=source||'助手'
   if(kind==='bot'&&item?.turn&&item.turn===current?.turn&&current.goal)div.dataset.goalTurn=item.turn
   if(kind==='bot'||(kind==='user'&&!text.trimStart().startsWith('/')))renderMarkdown(div,text,item)
+  else if(kind==='tool'&&item?.turn&&session.items.some(m=>m.kind==='user'&&m.turn===item.turn&&m.text.trim().split(/\s/,1)[0]==='/diff'))renderDiff(div,text)
   else div.textContent=text
   if(attachments?.length)renderAssets(div,attachments)
   messageActions(div,item,text)
@@ -862,7 +899,15 @@ async function launchTurn(row,task,option){
     const data=ticket?{provider:'router',ticket}:{
       ...(local?{provider:'offline'}:goalRun?{provider:'router',pin:connection.pin||'auto',goalRun}:connection),prompt,context:view?.messages||[],readonly,assetInputs,
       autoDispatch:!local&&provider==='router',permission:(local||goalRun)&&permission==='full'?'default':permission,mode,resume}
-    const savedNotes=local||resume?'':queued?queued.savedNotes||'':notesFor(row)
+    if(!local&&!resume&&!ticket&&!goalRun&&!row.noHistory&&!queued?.selection?.noHistory&&prefs.notesEnabled!==false){
+      const previous=prefs.learnedNotes
+      const count=noteLearning.learn(prefs,row,prompt,turn)
+      if(previous!==prefs.learnedNotes){
+        rememberPrefs()
+        if(count)appendActivity(run.log,'已更新记忆与偏好',count+' 项 · 可在 /memory 查看或移除')
+      }
+    }
+    const savedNotes=local||resume||row.noHistory||prefs.notesEnabled===false?'':queued?queued.savedNotes||'':notesFor(row)
     if(savedNotes)appendActivity(run.log,'已带入记忆与偏好',savedNotes.length+' 字符')
     await call('start',{...data,savedNotes,sessionId:row.id,workspace:row.workspace,projectKey:row.projectKey})
   }catch(e){await finish({error:e.message,status:'error'},run)}

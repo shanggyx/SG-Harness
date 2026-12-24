@@ -35,6 +35,28 @@ module.exports=async({run,wait,shot,win})=>{
   try{
     await wait("ready && session && !document.body.classList.contains('opening')")
     await run("window.alertLog=[];desk.listen(({event,data})=>{if(event==='smoke.notice')alertLog.push(data)});conn={provider:'local',model:'demo',url:'http://127.0.0.1:"+server.address().port+"/v1'};update()")
+    if(process.argv.includes('--notes-check')){
+      await submit('以后用中文回答。本项目使用 pnpm。不用工具。')
+      await wait("!running && session.journal.at(-1).user.includes('pnpm')")
+      await run("reset();true")
+      await submit('不用工具，简单打个招呼')
+      await wait("!running && session.journal.length===1")
+      if(!calls.at(-1).includes('使用中文回复')||!calls.at(-1).includes('使用 pnpm 管理依赖'))throw Error('Automatic notes missing on new chat')
+      await run("openSettings('notes')")
+      await wait("$('personalList').querySelector('button') && $('projectList').querySelector('button')")
+      await shot('learned')
+      await run("$('personalList').querySelector('button').click();$('projectList').querySelector('button').click();$('config').close()")
+      if(await run("notesFor(session).includes('pnpm')"))throw Error('Did not forget project note')
+      await submit('/diff')
+      await wait("!running && document.querySelector('.diffResult')")
+      await submit('不用工具，下一条消息')
+      await wait("!running && session.journal.length===2")
+      const gap=await run("(()=>{const box=document.querySelector('.diffResult');return box.nextElementSibling.getBoundingClientRect().top-box.getBoundingClientRect().bottom})()")
+      if(gap<28)throw Error('Insufficient separation '+gap)
+      console.log('PASS learned memory, new chat injection, forget and /diff spacing',gap)
+      await shot('diff-card')
+      return
+    }
     await submit('CSV 导出需要关注哪些边界条件？请只回答，不用工具。')
     await wait("!running && session.journal.length===1")
     await block('先列出测试清单，按优先级排序。')

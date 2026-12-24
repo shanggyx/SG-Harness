@@ -7,6 +7,7 @@ from uuid import uuid4
 from checkpoint import RunCheckpoint, RunPaused, TERMINAL_STATUSES
 from control import Board, Pool
 from routerlab.strategy import role_prompt
+from routerlab.conversation import conversation_only
 from telemetry import BudgetExceededError
 
 
@@ -111,11 +112,15 @@ class Dispatch:
                 task["subject"] = re.sub(
                     r"((?:复核|验收|审查)阶段(?:独立|仅)?)[ ]*只读(?=核对|检查|验证|审查)",
                     r"\1",subject)
+            if task["flow"] == "single" and task["stage"] == "auto" and not task["goal"]:
+                task["direct_chat"] = task["direct_chat"] or conversation_only(subject)
+            else:
+                task["direct_chat"] = False
             detected = route_task(
                 task.get("subject") or task["prompt"], "fast", resuming_existing=True
             )
             task["readonly"] = bool(
-                task["readonly"] or detected.intent in ("inspect", "explain")
+                task["readonly"] or task["direct_chat"] or detected.intent in ("inspect", "explain")
             )
         plan = self.pool.plan(task)
         stamp = uuid4().hex
@@ -301,6 +306,8 @@ class Dispatch:
                         data["prompt"] = role_prompt(
                             task["prompt"], step["role"], history
                         )
+                    if step.get("inspection"):
+                        data["prompt"] = "请只读查看工作区，依据实际内容回答问题，注明依据。\n" + task["prompt"]
                     self.emit("stage.start", dict(step, chat=bool(task.get("chat")), primaryChild=bool(data.get("child"))))
                 self.stage = dict(step, status="running")
                 self.job["stages"].append(self.stage)

@@ -20,6 +20,7 @@ from checkpoint import RunCheckpoint, RunPaused, RunPreempted, TERMINAL_STATUSES
 from harness import HarnessV3
 from profiles import get_profile
 from router import ExecutionPlan, route_task
+from routerlab.conversation import conversation_only
 from run_context import RunContext, bind_run
 from server import WorkbenchRuntime
 import tools
@@ -89,16 +90,6 @@ def prior_messages(turns):
     return messages
 
 
-def conversation_only(text):
-    # Self-contained questions can use a direct model. Keep project tasks tool-enabled.
-    if not re.search(r"文件|项目|本地|仓库|附件|工作区|路径|代码库|联网|搜索|执行|命令|修改|创建|打开|读取|运行|检查|修复|测试|工具|https?://|[a-z]:[\\/]", text, re.I):
-        if re.match(r"^(?:(?:请|帮我|麻烦|你能|能不能|给我)\s*)*(?:什么是|为什么|翻译|润色|改写|解释一下|介绍一下|讲解一下|计算一下|解答|求解|用一句话|what is\b|translate\b|explain\b)", text, re.I):
-            return True
-    # Explicit text-only requests and unambiguous small talk need no workspace tools.
-    return bool(re.search(r"(?:不(?:要|用|使用|允许使用)|禁止|无需)(?:调用|使用)?(?:任何)?工具|不访问文件|仅(?:聊天|对话)|(?:仅|只)(?:依据|根据|基于|参考)(?:上述|上文|上下文|以上|前文|历史对话)|\b(?:no tools|do not use tools|only use (?:the )?(?:conversation|chat history))\b", text, re.I)
-                or re.fullmatch(r"(?:你好|您好|谢谢|你是谁|你是(?:什么|哪个)(?:大)?模型|hi|hello)[！!？?。 ]*", text, re.I))
-
-
 def attachment_question(text):
     # Keep explicit implementation requests in the tool-enabled coding flow.
     if re.search(r"修改|修复|创建|实现|开发|构建|写入|落地|提交|运行|执行|项目|代码库|仓库|工作区|根据.*做|照.*做|\b(build|implement|fix|edit|write|run|repo|workspace|project)\b", text, re.I):
@@ -163,11 +154,12 @@ class Desktop(Dispatch, WorkbenchRuntime):
                 return tools.read_file(arg)
             if cmd == "/diff":
                 result = self.git_diff()
-                return (
-                    (result["status"] + result["diff"] or "暂时没有未提交改动")
-                    if result["initialized"]
-                    else "当前目录没有 Git 仓库"
-                )
+                if not result["initialized"]:
+                    return "当前目录没有 Git 仓库"
+                preview = result["status"] + result["diff"]
+                if len(preview) > 40000:
+                    return preview[:39960] + "\n… 仅预览前 39,960 个字符"
+                return preview or "暂时没有未提交改动"
             if cmd == "/docker":
                 from temporary_container import execute
                 return execute(arg, self._stop_event, self.request_approval)
@@ -367,6 +359,7 @@ class Desktop(Dispatch, WorkbenchRuntime):
                 data["context"] = context
             else:
                 data = self.redeem(data)
+                chat = data.get("direct_chat", False)
         else:
             self.ticket = None
             data = {
