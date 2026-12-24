@@ -210,6 +210,7 @@ function show(kind,text,source,attachments,target,item){
   const div=document.createElement('div')
   div.className='msg '+kind
   if(kind==='bot')div.dataset.source=source||'助手'
+  if(kind==='bot'&&item?.turn&&item.turn===current?.turn&&current.goal)div.dataset.goalTurn=item.turn
   if(kind==='bot'||(kind==='user'&&!text.trimStart().startsWith('/')))renderMarkdown(div,text)
   else div.textContent=text
   if(attachments?.length)renderAssets(div,attachments)
@@ -221,6 +222,15 @@ function show(kind,text,source,attachments,target,item){
 }
 function add(kind,text,attachments){
   const source=kind==='bot'?current?.source:undefined
+  if(current?.goal&&kind==='bot'){
+    // Keep the original prompt and timeline in the bounded display page.
+    // Previous iterations have their own board jobs and handoff summaries.
+    const recent=session.items.filter(m=>m.turn===current.turn&&m.kind==='bot')
+    if(recent.length>=2){
+      session.items.splice(session.items.indexOf(recent[0]),1)
+      $('messages').querySelector('[data-goal-turn="'+current.turn+'"]')?.remove()
+    }
+  }
   session.items.push({kind,attachments,text:String(text).slice(kind==='user'?-50000:-40000),source,turn:current?.turn,hiddenTurn:current?.hiddenTurn})
   while(session.items.length>80)session.items.shift()
   return show(kind,text,source,attachments,null,session.items.at(-1))
@@ -257,6 +267,8 @@ function paintRecent(){
 }
 function reset(row,restoring=false){
   closeActivity()
+  commands.close()
+  $('goalProgress').hidden=true
   if(!restoring&&permission==='full')permission='default'
   session=row||{id:crypto.randomUUID(),workspace,title:'新会话',items:[],noHistory:prefs.defaultCarry===false}
   if(!session.journal)Object.defineProperty(session,'journal',{value:eligibleTurns(session),writable:true,configurable:true})
@@ -296,7 +308,10 @@ function metrics(m){
   const check=m&&session?.items.find(x=>x.kind==='activity'&&x.turn===m.turn)?.numeric
   $('status').textContent=check||(m?states[m.status]||'执行中':'等待任务')
   $('time').textContent=duration(m?.ms)
-  $('ttft').textContent=duration(m?.ttft)
+  const first=m?.firstReply??m?.ttft
+  $('ttft').textContent=first!=null?duration(first):!m?'等待任务':m.local?'本地操作':!m.status?'等待回复':m.status==='sent'?'外部派发':'未记录'
+  $('ttft').title=m?.firstReply!=null?(m.firstStream?'从发送到首段可见文本':'从发送到首条完整回复，客户端未回传流式文本'):
+    first!=null?'供应商上报的首个 Token 延迟':'没有可用的首段文本计时，不使用执行总耗时估算'
   $('cache').textContent=m?.known&&m.input?(100*m.cached/m.input).toFixed(2)+'%':'—'
 }
 function renderFiles(){
@@ -371,19 +386,61 @@ $('date').textContent=now.toLocaleDateString('zh-CN',{month:'long',day:'numeric'
 $('greeting').textContent=(now.getHours()<6?'夜深了':now.getHours()<12?'早上好':now.getHours()<18?'下午好':'晚上好')+'，'+profile.name
 $('diff').onclick=()=>submit('/diff')
 $('preview').onclick=async()=>{
-  if(running)return
-  if(preview)await call('endPreview')
-  else{
-    if(!await consent('启动项目预览？','将在这个目录运行预览命令并打开浏览器。请确认你信任该项目。\n'+workspace,'启动预览'))return
-    const res=await call('preview')
-    await call('visit',{url:res.url})
+  if(running||switchingChat||!ready)return
+  $('preview').disabled=true
+  try{
+    if(preview){
+      await call('endPreview')
+      preview=false
+    }else{
+      const plan=await call('previewInfo')
+      if(!plan.available){
+        if(await consent('当前项目没有网页入口','这里用于在浏览器中预览网页项目。请选择包含 index.html 或 package.json 中配置了 dev / start 脚本的目录。聊天和 Markdown 预览可照常使用。\n'+plan.workspace,'打开其他项目'))$('folder').click()
+        return
+      }
+      if(!await consent('启动'+plan.kind+'预览？','将在这个目录运行预览命令并打开浏览器。请确认你信任该项目。\n'+plan.workspace,'启动预览'))return
+      const res=await call('preview',{workspace:plan.workspace})
+      preview=true
+      await call('visit',{url:res.url})
+    }
+  }catch(e){
+    const why=e.message.replace(/^.*?(?:RuntimeError · |\[error\] )/,'').slice(-300)
+    toast('预览启动失败，请检查入口文件、项目依赖及端口。'+why)
+  }finally{
+    $('preview').disabled=running
+    $('preview').lastChild.textContent=preview?'停止预览':'预览'
   }
-  preview=!preview
-  $('preview').lastChild.textContent=preview?'停止预览':'预览'
+}
+function pinChoices(view){
+  const picker=$('routerPin'),prior=picker.value||'auto'
+  picker.replaceChildren(new Option('自动委派 · 按任务与额度选择','auto'))
+  for(const a of Object.values(view.rows)){
+    const opt=new Option(a.name+(a.name!==a.model?' · '+a.model:'')+(a.blocked?' · '+a.blocked:''),a.id)
+    opt.disabled=!!a.blocked
+    opt.dataset.label=a.name
+    picker.add(opt)
+  }
+  if(!Array.from(picker.options).some(o=>o.value===prior)){
+    const old=new Option('已移除 · 请选择其他账号',prior)
+    old.disabled=true
+    picker.add(old)
+  }
+  picker.value=prior
+}
+function selectAccount(a){
+  if(a.blocked)return toast(a.blocked)
+  if(permission==='full')permission='default'
+  conn={provider:'router',pin:a.id,model:a.name}
+  $('studio').close()
+  if($('config').open)$('config').close()
+  rememberView()
+  update()
+  toast('已指定 '+a.name+' · 不会自动改派')
 }
 function setup(){
   const id=$('provider').value
   const custom=id==='local'||id==='api'
+  $('routerChoice').hidden=id!=='router'
   $('nativeField').hidden=!cliModels.includes(id)
   $('nativeModel').value=drafts[id]?.model||''
   $('fields').hidden=!custom
@@ -395,7 +452,7 @@ function setup(){
   $('url').value=previous.url||(id==='local'?'http://127.0.0.1:11434/v1':'https://api.openai.com/v1')
   $('model').value=previous.model||''
   let desc={
-    router:'发送时自动选择一个调度池账号，按任务、额度和可用性委派。开启接续时，所选账号也会收到当前会话最近的问答。多阶段协作请打开侧栏 Agent Router。',
+    router:'自动委派按任务、额度和可用性选择。指定账号后仅使用该账号，不会自动改派。开启接续时，所选账号也会收到当前会话最近的问答。多阶段协作请打开侧栏 Agent Router。',
     local:'Ollama 或 LM Studio 等兼容 Chat Completions 的服务。请选择支持工具调用的模型。',
     api:'兼容 OpenAI Chat Completions，需支持流式返回和工具调用。',
     configured:info.configured?info.model+' · '+info.host+' · 使用环境或 .env 中的配置':'未检测到 API Key，请改用自定义 API。',
@@ -412,6 +469,9 @@ function setupConnection(){
   if(!ready||running)return
   if(conn.provider!=='router')drafts[conn.provider]=conn
   $('provider').value=conn.provider
+  $('routerPin').replaceChildren(new Option(conn.pin?conn.model:'自动委派',conn.pin||'auto'))
+  if(lastView)pinChoices(lastView)
+  call('accounts').then(pinChoices).catch(failed)
   setup()
 }
 $('url').oninput=()=>{$('key').value=''}
@@ -425,7 +485,10 @@ $('options').onsubmit=e=>{
   const nativeID=cliModels.includes(provider)?$('nativeModel').value.trim():''
   if(nativeID&&!/^[a-zA-Z0-9][a-zA-Z0-9._/-]{0,99}$/.test(nativeID))return toast('请检查客户端模型 ID')
   if(permission==='full'&&(provider!==conn.provider||nativeID!==(conn.model||'')))permission='default'
+  const pinned=$('routerPin').selectedOptions[0]
+  if(provider==='router'&&pinned?.disabled)return toast('指定账号不可用，请先解锁或切换账号')
   conn={provider}
+  if(provider==='router'&&pinned&&pinned.value!=='auto')Object.assign(conn,{pin:pinned.value,model:pinned.dataset.label||pinned.text})
   if(nativeID)conn.model=nativeID
   if(cliModels.includes(provider))drafts[provider]=conn
   if(['api','local'].includes(provider)){
@@ -483,6 +546,7 @@ $('continuity').onclick=()=>{
   toast(session.noHistory?'仅发送本轮消息，关闭期间的问答也不会加入后续上下文。':'已开启接续。执行模型可能来自其他供应商，将收到本会话的问答。')
 }
 const markdownEditor=setupMarkdownEditor()
+const commands=setupCommands()
 function update(){
   markdownEditor.refresh()
   const p=conn.provider
@@ -501,7 +565,7 @@ function update(){
   $('accessLabel').textContent=permissions[permission]
   $('readonly').setAttribute('aria-label','任务权限 · '+permissions[permission])
   const prompt=$('input').value.trim()
-  $('send').disabled=!ready||window.uploading||(!prompt&&!queuedAssets.length)||(running&&!current?.steer)
+  $('send').disabled=!ready||window.uploading||(!prompt&&!queuedAssets.length)||(running&&!current?.steer&&!(current?.goal&&prompt==='/goal pause'))
   $('send').title=!prompt&&queuedAssets.length?'发送并分析附件':'发送任务'
   $('input').rows=Math.max(3,Math.min(9,$('input').value.split('\n').length))
   clearTimeout(routeTimer)
@@ -512,13 +576,14 @@ function update(){
     return
   }
   if(!prompt||prompt.startsWith('/')){
-    $('route').textContent=prompt?'本地执行 · /context  /compact  /files  /find  /diff  /run':'本地命令输入 / · 工作区 '+$('project').textContent
+    $('route').title=''
+    $('route').textContent=prompt.startsWith('/goal ')?'持续目标 · '+(conn.pin?conn.model:'Agent Router'):'工作区 · '+$('project').textContent
     return
   }
   routeTimer=setTimeout(async()=>{
     const result=await call('plan',{prompt,attachments:queuedAssets.length>0,mode:$('mode').value,readonly,provider:p,permission})
     if($('input').value.trim()===prompt&&!running){
-      $('route').textContent=(result.chat?'对话':intents[result.intent])+' · '+(api(p)?modes[result.mode]:labels[p])+(turns?' · 历史约 '+planHistory(prompt).used.toLocaleString()+' Token':'')
+      $('route').textContent=(result.chat?'对话':intents[result.intent])+' · '+(api(p)?modes[result.mode]:conn.pin?conn.model:labels[p])+(turns?' · 历史约 '+planHistory(prompt).used.toLocaleString()+' Token':'')
       $('route').title=result.chat?'当前请求按对话处理，API 不调用项目工具。':result.intent_evidence+' · '+result.reason
     }
   },160)
@@ -528,7 +593,7 @@ $('revModel').onclick=()=>$('models').click()
 $('input').oninput=()=>{update();draftChanged()}
 $('mode').onchange=()=>{rememberView();update()}
 $('input').onkeydown=e=>{
-  if(e.isComposing||e.keyCode===229||markdownEditor.shortcut(e))return
+  if(e.isComposing||e.keyCode===229||commands.key(e)||markdownEditor.shortcut(e))return
   if(e.key==='Escape'&&pendingEdit){e.preventDefault();cancelEdit();return}
   if(e.key==='Enter'&&!e.shiftKey&&((!markdownEditor.open&&prefs.sendKey!=='ctrl')||e.ctrlKey)){e.preventDefault();$('send').click()}
 }
@@ -558,6 +623,7 @@ $('send').onclick=()=>{
   const raw=$('input').value,trimmed=raw.trim()
   return submit(!trimmed||trimmed.startsWith('/')?trimmed:raw)
 }
+$('goalAction').onclick=()=>running?$('stop').click():$('goals').click()
 $('stop').onclick=()=>call('stop').then(()=>$('route').textContent='正在等待安全停止点…')
 function setBusy(value){
   running=value
@@ -565,12 +631,14 @@ function setBusy(value){
   for(const id of ['attach','goals','router','profile','quota','releases','mode','readonly','models','settings','preview','reload','continue','archive','folder','diff','new','add'])$(id).disabled=value
   update()
 }
-async function submit(prompt,resume=false,ticket=null){
-  if(!ready||switchingChat||window.uploading)return
+async function submit(prompt,resume=false,ticket=null,goalRun=null){
+  commands.close()
+  if(!ready||switchingChat||window.uploading||openingGoal&&!goalRun)return
   if(!prompt&&!running&&queuedAssets.length)prompt='请只分析本轮附件，概括主要内容和关键发现，不使用工具。'
   if(!prompt)return
   if(queuedAssets.length&&(ticket||resume||prompt.startsWith('/')))return toast('附件请随普通消息单独发送，或先移除附件')
   if(session.projectKey!==projectKey)return toast('项目目录已变化，请重新打开项目。')
+  if(!ticket&&!resume&&/^\/goal(?:\s|$)/.test(prompt))return goalCommand(prompt)
   if(running){
     if(current.steer&&await call('steer',{prompt})){
       add('user',prompt)
@@ -583,11 +651,18 @@ async function submit(prompt,resume=false,ticket=null){
     return
   }
   if(!resume&&!ticket&&/^\/(context|compact)(?:\s|$)/.test(prompt))return handleContextCommand(prompt)
-  const folder=!ticket&&!resume&&!queuedAssets.length&&folderIntent(prompt)
+  const folder=!goalRun&&!ticket&&!resume&&!queuedAssets.length&&folderIntent(prompt)
   if(pendingEdit&&(ticket||resume||!session.items.some(m=>m.turn===pendingEdit.turn)))return toast('请先取消当前编辑')
   if(folder&&!pendingEdit)return runFolder(prompt,folder)
   const local=!!folder||prompt.startsWith('/')&&!resume&&!ticket
-  const provider=ticket?'router':conn.provider
+  const provider=ticket||goalRun?'router':conn.provider
+  if(!local&&!ticket&&provider==='router'&&conn.pin){
+    const row=lastView?.rows[conn.pin]
+    if(row?.locked){
+      $('quota').click()
+      return toast('请先解锁指定账号 · '+row.name)
+    }
+  }
   if(!local&&provider==='offline')return $('models').click()
   if(!local&&!ticket&&((provider==='api'&&!conn.key&&needsApiKey(conn.url))||(['api','local'].includes(provider)&&!conn.url))){
     $('models').click();return toast('请补全连接信息。API Key 仅在本次运行期间使用。')
@@ -611,7 +686,7 @@ async function submit(prompt,resume=false,ticket=null){
   }
   const revision=pendingEdit?priorVersion(session,pendingEdit.turn):null
   const turn=crypto.randomUUID()
-  const view=local||resume||ticket?null:planHistory(prompt,revision?{...revision,journal:revision.entries}:session)
+  const view=local||resume||ticket||goalRun?null:planHistory(prompt,revision?{...revision,journal:revision.entries}:session)
   if(view?.blocked){openSettings('memory');return toast('固定内容超过历史预算，请调高预算或取消部分固定。')}
   if(revision){
     switchingChat=true
@@ -625,12 +700,13 @@ async function submit(prompt,resume=false,ticket=null){
   turnInput=[prompt]
   turnReply=''
   const context=view?.messages||[]
-  current={provider,source:workerName(provider,provider==='configured'?info.model:conn.model),
-    at:Date.now(),autoDispatch:provider==='router'&&!ticket,contextTurns:session.noHistory?0:view?.total||0,historyRaw:session.noHistory?0:view?.raw||0,historyTokens:view?.used||0,compressed:view?.compressed||0,turn,hiddenTurn:!!(session.noHistory||local||resume||ticket),
+  current={provider,goal:goalRun?.id,source:workerName(provider,provider==='configured'?info.model:conn.model),
+    at:Date.now(),autoDispatch:provider==='router'&&!ticket&&!conn.pin,contextTurns:session.noHistory?0:view?.total||0,historyRaw:session.noHistory?0:view?.raw||0,historyTokens:view?.used||0,compressed:view?.compressed||0,turn,hiddenTurn:!!(session.noHistory||local||resume||ticket),
     calls:[],input:0,output:0,requests:0,cached:0,known:true,local,steer:!local&&api(provider)}
   if(!revision)add('user',resume?'续跑 · '+prompt:original,attachments)
   if(attachments&&!revision)resetAssets()
   if(local)session.items.at(-1).local=true
+  $('goalProgress').hidden=true
   beginActivity(view)
   persist()
   if(!revision){$('input').value='';draftChanged()}
@@ -640,8 +716,8 @@ async function submit(prompt,resume=false,ticket=null){
   timer=setInterval(()=>{current.ms=performance.now()-started;metrics(current);actRefresh(liveActivity,true)},250)
   try{
     await call('start',ticket?{provider:'router',ticket}:{
-      ...(local?{provider:'offline'}:conn),prompt,context,readonly,assetInputs,
-      autoDispatch:!local&&provider==='router',permission:local&&permission==='full'?'default':permission,
+      ...(local?{provider:'offline'}:goalRun?{provider:'router',pin:conn.pin||'auto',goalRun}:conn),prompt,context,readonly,assetInputs,
+      autoDispatch:!local&&provider==='router',permission:(local||goalRun)&&permission==='full'?'default':permission,
       mode:$('mode').value,resume
     })
   }catch(e){finish({error:e.message,status:'error'})}
@@ -651,7 +727,7 @@ async function finish(data){
   clearInterval(timer)
   if(stream){stream.remove();stream=null}
   if(data.error)add('error',data.error)
-  if(!current.hiddenTurn&&['completed_passed','completed_unverified','completed_failed_acceptance','completed_needs_human'].includes(data.status)){
+  if(!current.hiddenTurn&&(current.goal&&data.status==='paused'||['completed_passed','completed_unverified','completed_failed_acceptance','completed_needs_human'].includes(data.status))){
     const reply=session.items.findLast(m=>m.turn===current.turn&&m.kind==='bot')
     if(reply&&reply.text.trim()&&session.projectKey===projectKey){
       reply.finalReply=true
@@ -668,6 +744,7 @@ async function finish(data){
   metrics(session.stats)
   persist()
   setBusy(false)
+  if(current.goal)$('goalAction').textContent='查看目标'
   await load()
   $('input').focus()
 }
@@ -699,6 +776,21 @@ window.desk.listen(({event,data})=>{
     current.stages=(current.stages||0)+1
   }
   if(!current.primaryChild&&data.agent?.startsWith('sub_')&&['agent.message','agent.delta'].includes(event))return
+  if(!current.local&&current.firstReply==null&&['agent.delta','agent.message'].includes(event)&&data.content?.trim()){
+    current.firstReply=Math.max(0,Math.round(performance.now()-started))
+    current.firstStream=event==='agent.delta'
+    metrics(current)
+  }
+  if(event==='goal.progress'){
+    if(data.state==='running'&&data.batch>1&&data.summary){
+      actRecord('上轮交接',data.summary)
+      if(data.batch%5===0)persist()
+    }
+    $('goalProgress').hidden=false
+    $('goalProgress').querySelector('span').textContent=data.title+' · '+data.note
+    $('goalAction').textContent=data.state==='running'?'暂停':'查看目标'
+    if(data.state==='running')$('route').textContent=data.note
+  }
   if(event==='agent.delta'){
     stream??=show('bot','',current.source)
     stream.raw=(stream.raw||'')+data.content

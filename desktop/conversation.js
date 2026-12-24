@@ -36,6 +36,7 @@ function needsApiKey(url){
 function safeSelection(){
   const {provider,model,url}=conn
   const selection={provider,mode:$('mode').value,permission}
+  if(provider==='router'&&conn.pin)selection.pin=conn.pin
   if(model)selection.model=model
   if(url){
     try{
@@ -54,6 +55,7 @@ function rememberView(){
 function restoreChoice(view,sameProject){
   const id=Object.hasOwn(labels,view.provider)?view.provider:'router'
   conn={provider:id}
+  if(id==='router'&&view.pin)Object.assign(conn,{pin:view.pin,model:view.model||'指定账号'})
   if(cliModels.includes(id)&&view.model)conn.model=view.model
   if(id==='api'||id==='local'){
     Object.assign(conn,{url:view.url||'',model:view.model||'',key:''})

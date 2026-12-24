@@ -108,6 +108,7 @@ $('taskTab').onclick=async()=>{
     const node=el($('taskList'),'details')
     el(node,'summary',taskState(j.status)+' · '+j.prompt.slice(0,52))
     const goal=board.goals.find(g=>g.id===j.goal)
+    if(j.round)el(node,'p','持续迭代 · 第 '+j.round+' 轮'+(j.handoff?'\n'+j.handoff:''))
     el(node,'p',fmtTime(j.at)+(goal?' · '+goal.title+' / 第 '+(j.index+1)+' 步':'')+'\n'+j.prompt)
     j.stages.forEach((s,i)=>{
       el(node,'strong',(s.label||'直连')+' · '+(labels[s.name]||s.name)+' · '+taskState(s.status))
@@ -152,8 +153,17 @@ function renderGoals({goals,jobs}){
     el(card,'p','验收要求 · '+g.criteria)
     g.steps.forEach((v,i)=>el(card,'p',(i<n?'✓ ':i===n?'→ ':'○ ')+v+(i<n?'\n    '+g.evidence[i].text:''),i===n?'warn':''))
     const latest=jobs.find(j=>j.goal===id&&j.index===n)
+    if(g.cycle)el(card,'p','累计 '+g.cycle.total+' 轮 · '+g.cycle.note+(g.cycle.summary?'\n上轮交接 · '+g.cycle.summary:''))
     if(latest)el(card,'p','本步最近执行 · '+taskState(latest.status)+' · '+fmtTime(latest.at))
     const row=el(card,'div','','row')
+    if(['active','paused'].includes(g.status))action(row,'持续迭代',async()=>{
+      const n=await ask('每批轮数上限（1 至 1000） · '+(conn.pin?conn.model:'Agent Router 自动委派'),'8')
+      if(n===null)return
+      if(!/^\d+$/.test(n)||Number(n)<1||Number(n)>1000)return toast('请输入 1 至 1000 的整数')
+      if($('input').value||queuedAssets.length)return toast('请先清理输入框或在新会话中执行')
+      $('studio').close()
+      await goalCommand('/goal resume --rounds '+n,id)
+    })
     if(g.status==='active'){
       action(row,'执行本步',()=>openRouter({goal:id,index:n,title:g.title,text:g.steps[n],criteria:g.criteria}),'primary')
       action(row,'委派调查',()=>openRouter({goal:id,index:n,title:g.title,text:g.steps[n],criteria:g.criteria,child:true}))
@@ -174,7 +184,7 @@ function renderGoals({goals,jobs}){
       $('createGoal').open=true
       $('studio').scrollTop=0
     })
-    if(g.status==='paused')action(row,'继续',()=>goalAction('resume',id))
+    if(g.status==='paused')action(row,'恢复为进行中',()=>goalAction('resume',id))
     if(g.status==='archived')action(row,'恢复目标',()=>goalAction('restore',id))
     else action(row,'归档',()=>goalAction('archive',id))
   }
@@ -206,6 +216,7 @@ async function openRouter(options={}){
     opt.disabled=!!row.blocked
     $('pin').add(opt)
   }
+  if(conn.pin&&view.rows[conn.pin]&&!view.rows[conn.pin].blocked)$('pin').value=conn.pin
   for(const k of ['ideas','build','review']){
     const pick=$(k+'Pin')
     pick.replaceChildren(...Array.from($('pin').options,o=>o.cloneNode(true)))
@@ -287,7 +298,7 @@ function renderAccounts(view){
     const card=el($('accountList'),'div','','card')
     const row=el(card,'div','','row')
     el(row,'div',a.name[0],'badge '+a.family)
-    el(row,'strong',a.name+' · '+a.model)
+    el(row,'strong',a.name===a.model?a.name:a.name+' · '+a.model)
     el(row,'div','','grow')
     action(row,a.disabled?'启用':'停用',()=>account('toggle',a.id))
     if(a.url){
@@ -298,7 +309,17 @@ function renderAccounts(view){
         if(cap!==null)account('limit',a.id,{cap})
       })
       action(row,'移除',async()=>{if(await consent('移除 '+a.name+'？','本次会话的密钥也会一并移除。','移除'))account('remove',a.id)})
-      el(card,'p',a.url+' · '+a.family+' · 今日 '+a.used+' / '+(a.cap||'不限')+' tokens')
+      el(card,'p',a.url+' · 今日 '+a.used+' / '+(a.cap||'不限')+' tokens')
+      const controls=el(card,'div','','row accountPrefs')
+      el(controls,'span','任务偏好').title='只调整自动路由时的评分，指定账号时不会改派'
+      const select=$('family').cloneNode(true)
+      select.removeAttribute('id')
+      select.setAttribute('aria-label',a.name+' 任务偏好')
+      select.value=a.family
+      select.onchange=()=>account('preference',a.id,{family:select.value})
+      controls.append(select)
+      el(controls,'div','','grow')
+      action(controls,conn.pin===a.id?'当前指定':'使用此模型',()=>selectAccount(a),'outlined chooseAccount').disabled=!!a.blocked
       if(a.locked){
         const line=el(card,'div','','row')
         const key=el(line,'input')

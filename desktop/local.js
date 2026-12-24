@@ -32,6 +32,22 @@ function renderAssets(container,items,mode='history'){
     text.textContent=a.name
     label.textContent=bytesLabel(a.size)+(a.shared?' · 已复制到项目':a.submitted?' · 随消息提交':mode==='history'?' · 本机留档':'')
     text.append(label);view.append(text);row.append(view)
+    if(!a.broken){
+      const copy=image=>{
+        const button=localButton(image?'复制图片':'复制文件',async()=>{
+          button.disabled=true
+          try{
+            await call('assetCopy',{id:a.id,image})
+            toast(image?'图片已复制':'已复制文件，请在 10 分钟内粘贴，退出或切换账户后失效')
+          }catch(e){failed(e)}finally{button.disabled=false}
+        })
+        button.className='assetCopy'
+        button.title=image?'复制图片内容':'在临时目录生成可粘贴的文件副本，10 分钟后清理'
+        row.append(button)
+      }
+      if(a.mime.startsWith('image/'))copy(true)
+      copy(false)
+    }
     if(mode==='queue'){
       const remove=localButton('×',()=>{if(!window.uploading){window.queuedAssets=queuedAssets.filter(x=>x.id!==a.id);drawQueue()}})
       remove.title='从消息移除，仍在附件库中'
@@ -186,7 +202,25 @@ async function refreshStorage(){
     e.preventDefault()
     if(!document.querySelector('dialog[open]')&&e.dataTransfer.files.length)importAssets(e.dataTransfer.files)
   })
+  window.addEventListener('sg-attachment',async e=>{
+    const token=JSON.parse(e.detail)
+    if(token.error)return toast(token.error)
+    if(!ready||window.uploading||running||switchingChat)return toast('请等待当前任务完成')
+    const owner=session
+    window.uploading=true
+    get('attach').disabled=true
+    update()
+    try{
+      const list=await call('assetPaste',{token,slots:8-queuedAssets.length})
+      if(owner===session)list.forEach(queueAsset)
+      else toast('已保存到附件库')
+    }catch(err){failed(err)}
+    finally{window.uploading=false;get('attach').disabled=false;update()}
+  })
   get('input').addEventListener('paste',e=>{
-    if(e.clipboardData.files.length){e.preventDefault();importAssets(e.clipboardData.files)}
+    const data=e.clipboardData
+    if(!data)return
+    const files=data.files.length?Array.from(data.files):Array.from(data.items).filter(x=>x.kind==='file').map(x=>x.getAsFile()).filter(Boolean)
+    if(files.length){e.preventDefault();importAssets(files)}
   })
 })()

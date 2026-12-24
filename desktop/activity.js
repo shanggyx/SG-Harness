@@ -268,6 +268,7 @@ function recordActivity(event,d){
   if(event==='stage.end')actRecord('阶段结束 · '+(d.label||'执行'),(d.status==='completed_unverified'?'已收到模型回复':states[d.status]||'结束')+' · '+actTime(d.ms),d.status==='error'?'error':'info')
   if(event==='child.start')actRecord('只读子任务 · '+d.role,d.task,'live','child:'+d.agent)
   if(event==='child.end')actRecord('子任务'+(d.status==='returned'?'已返回':'未完成')+' · '+(d.agent||'').replace(/^sub_/,''),(d.tokens!=null?d.tokens+' Token · ':'')+(current.primaryChild?'返回主对话':actExcerpt(d.summary)),d.status==='returned'?'ok':'error','child:'+d.agent)
+  if(event==='goal.progress')actRecord('持续目标 · '+d.title,d.note,d.state==='accepted'?'ok':'info')
   if(event==='phase.changed')actRecord('第 '+d.round+' 轮 · '+(activityPhases[d.phase]||d.phase))
   if(event==='agent.step')actRecord(agent+'请求模型 · 第 '+d.iteration+' 步',d.agent&&!agent?d.agent:'')
   if(event==='attachments.ready')actRecord('附件已就绪',d.note)

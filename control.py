@@ -28,6 +28,9 @@ def required(value, limit):
     return value
 
 
+PROFILES = {*capacity.AGENTS, "balanced"}
+
+
 def today():
     return datetime.now().date().isoformat()
 
@@ -38,6 +41,11 @@ class Board:
         self.path = home / "boards" / (scope + ".json")
         self.data = read(self.path, dict(goals=[], jobs=[]))
         changed = False
+        for goal in self.data["goals"]:
+            if goal.get("cycle", {}).get("state") == "running":
+                goal["cycle"].update(state="paused", note="上次运行中断，可继续迭代")
+                goal["status"] = "paused"
+                changed = True
         for job in self.data["jobs"]:
             for item in [job, *job["children"], *job["stages"]]:
                 if item["status"] == "running":
@@ -81,12 +89,14 @@ class Board:
                 rest = [required(v, 500) for v in d["steps"].splitlines() if v.strip()]
                 if not 1 <= len(rest) <= 40 - index:
                     raise ValueError("至少保留一个未完成里程碑，总数不超过 40")
+                g.pop("cycle", None)
                 g.update(
                     title=required(d["title"], 150),
                     criteria=required(d["criteria"], 1500),
                     steps=g["steps"][:index] + rest,
                 )
             elif op == "accept" and g["status"] == "active" and d["index"] == index:
+                g.pop("cycle", None)
                 g["evidence"].append(
                     dict(text=required(d["evidence"], 1500), at=int(time.time()))
                 )
@@ -122,6 +132,7 @@ class Board:
             goal=task.get("goal"),
             index=task.get("index"),
             prompt=task["prompt"][:300],
+            round=task.get("cycle_round"),
             at=int(time.time()),
             status="running",
             children=[],
@@ -173,12 +184,12 @@ class Pool:
                 model=model,
                 url=config.BASE_URL,
                 name="项目 API",
-                family=C,
+                family="balanced",
                 cap=180000,
             )
         elif op == "add":
             family = d["family"]
-            if family not in capacity.AGENTS or d["provider"] not in ("api", "local"):
+            if family not in PROFILES or d["provider"] not in ("api", "local"):
                 raise ValueError("未知账号类型")
             item = dict(
                 provider=d["provider"],
@@ -244,6 +255,10 @@ class Pool:
                 self.db["disabled"].remove(k)
         elif k in profiles and profiles[k]["provider"] == "api" and op == "unlock":
             self.keys[k] = required(d["key"], 4096)
+        elif k in profiles and op == "preference":
+            if d["family"] not in PROFILES:
+                raise ValueError("未知任务偏好")
+            profiles[k]["family"] = d["family"]
         elif k in profiles and op == "vision":
             profiles[k]["vision"] = not profiles[k].get("vision", True)
         elif k in profiles and op == "limit":
@@ -412,6 +427,7 @@ class Pool:
             bases = strategy.priorities(kind, hard)
             # A separate Codex profile can also act as a fallback reviewer.
             bases.setdefault(C, 60)
+            bases["balanced"] = 82
             readonly = bool(task.get("readonly") or kind in ("ideas", "review"))
             fixed = pins.get("build" if kind=="small" else kind, pin)
             ranked = []
@@ -455,6 +471,12 @@ class Pool:
                     )
                 )
             if not ranked:
+                if fixed != "auto":
+                    account = view["rows"].get(fixed)
+                    if not account:
+                        raise ValueError("指定账号已移除，请重新选择模型")
+                    if account["blocked"]:
+                        raise ValueError(account["name"] + " · " + account["blocked"])
                 if task.get("vision"):
                     raise ValueError("没有可用的图片通道，请启用 Codex 或添加支持视觉的 API")
                 raise ValueError(

@@ -1,0 +1,175 @@
+'use strict'
+const commandOptions=[
+  ['/goal','持续迭代目标','目标描述','Target'],
+  ['/context','查看上下文与保留内容','','Layers'],
+  ['/compact','压缩早期对话','[保留重点]','Minimize2'],
+  ['/files','浏览工作区文件','[目录]','Files'],
+  ['/read','读取文件','相对路径','FileText'],
+  ['/find','搜索项目文本','关键词','Search'],
+  ['/locate','定位函数或类','符号名','ScanSearch'],
+  ['/diff','查看 Git 变更','','GitCompare'],
+  ['/run','运行命令，需审批','命令','Terminal']
+]
+const goalOptions=[
+  commandOptions[0],
+  ['/goal status','查看目标、进度与验收记录','','ListChecks'],
+  ['/goal pause','暂停当前目标','','Pause'],
+  ['/goal resume','从上次进度继续','[--rounds 轮数]','Play'],
+  ['/goal --rounds','设置本批迭代上限','轮数 目标描述','Repeat']
+]
+function commandMatches(value){
+  const q=value.trimStart()
+  if(!q.startsWith('/')||q.includes('\n'))return []
+  return (/^\/goal(?: |$)/.test(q)?goalOptions:commandOptions).filter(([name])=>name.startsWith(q))
+}
+function parseGoal(value){
+  let arg=value.slice(5).trim()
+  if(!arg||arg==='status'||arg==='pause')return {action:arg||'status'}
+  const resume=/^resume(?:\s|$)/.test(arg)
+  if(resume)arg=arg.slice(6).trim()
+  const batch=arg.match(/^--rounds\s+(\d+)(?:\s|$)/)
+  if(!batch&&arg.startsWith('--'))throw Error('用法  /goal --rounds 20 目标描述')
+  const rounds=batch?Number(batch[1]):8
+  if(batch)arg=arg.slice(batch[0].length).trim()
+  if(rounds<1||rounds>1000)throw Error('每批可设置 1 至 1000 轮')
+  if(resume&&arg)throw Error('用法  /goal resume --rounds 20')
+  if(!resume&&(!arg||arg.length>500))throw Error('请填写 1 至 500 字的目标描述')
+  return {action:resume?'resume':'create',rounds,text:arg}
+}
+function setupCommands(){
+  const input=$('input'),menu=$('cmdMenu'),list=$('cmdList'),coach=$('cmdNote')
+  let choices=[],selected=0,previous
+  function close(){
+    if(menu.matches(':popover-open'))menu.hidePopover()
+    input.setAttribute('aria-expanded','false')
+    input.removeAttribute('aria-activedescendant')
+    previous=null
+  }
+  function place(){
+    if(!menu.matches(':popover-open'))return
+    const rect=input.closest('.composer').getBoundingClientRect()
+    const bottom=Math.max(innerHeight-rect.top+10,12)
+    menu.style.bottom=bottom+'px'
+    menu.style.width=Math.min(rect.width,560)+'px'
+    menu.style.left=Math.max(8,rect.left)+'px'
+    const room=Math.max(110,innerHeight-bottom-12)
+    menu.style.maxHeight=room+'px'
+    const row=list.firstElementChild?.offsetHeight
+    if(row)list.style.maxHeight=Math.max(1,Math.floor((room-48)/row))*row+'px'
+  }
+  function highlight(i){
+    selected=(i+choices.length)%choices.length
+    Array.from(list.children).forEach((el,index)=>el.setAttribute('aria-selected',index===selected))
+    const option=list.children[selected]
+    input.setAttribute('aria-activedescendant',option.id)
+    option.scrollIntoView({block:'nearest'})
+  }
+  function complete(i){
+    const [name,,args]=choices[i]
+    input.value=name+(args?' ':'')
+    input.focus()
+    input.dispatchEvent(new Event('input'))
+    if(name!=='/goal')close()
+  }
+  function refresh(){
+    const raw=input.value.trimStart()
+    if(!ready||document.activeElement!==input||input.matches(':disabled')||input.selectionEnd!==input.value.length||
+      running&&!current?.goal||pendingEdit||document.querySelector('dialog[open]'))return close()
+    if(previous===raw)return place()
+    close()
+    const goal=/^\/goal(?: |$)/.test(raw)
+    choices=running?goalOptions.filter(([name])=>name==='/goal pause'&&name.startsWith(raw)):commandMatches(raw)
+    const hint=goal?'每批默认 8 轮，可用 --rounds 设置上限 · 停止后可继续':
+      commandOptions.find(([name])=>raw.startsWith(name+' '))?.[1]
+    if(!choices.length&&!hint&&(!/^\/[a-z-]+$/i.test(raw)||running))return
+    previous=raw
+    list.replaceChildren()
+    choices.forEach(([name,label,args,glyph],i)=>{
+      const option=document.createElement('button')
+      option.id='cmd-'+i
+      option.tabIndex=-1
+      option.setAttribute('role','option')
+      option.append(lucide.createElement(lucide.icons[glyph]))
+      for(const [tag,txt] of [['b',name],['span',args],['small',label]]){
+        const part=document.createElement(tag)
+        part.textContent=txt
+        option.append(part)
+      }
+      option.onpointermove=()=>highlight(i)
+      option.onmousedown=e=>e.preventDefault()
+      option.onclick=()=>complete(i)
+      list.append(option)
+    })
+    coach.textContent=hint||(choices.length?'↑ ↓ 选择　Tab 补全　Esc 收起':'没有匹配的命令，输入 / 查看全部')
+    menu.showPopover()
+    input.setAttribute('aria-expanded','true')
+    place()
+    if(choices.length)highlight(0)
+  }
+  function key(e){
+    if(!menu.matches(':popover-open'))return false
+    if(e.key==='Escape')close()
+    else if(!choices.length)return false
+    else if(e.key==='ArrowDown'||e.key==='ArrowUp')highlight(selected+(e.key==='ArrowDown'?1:-1))
+    else if(e.key==='Tab'||(e.key==='Enter'&&!e.ctrlKey&&!e.shiftKey&&choices[selected][0]!==input.value.trim()))complete(selected)
+    else return false
+    e.preventDefault()
+    return true
+  }
+  input.addEventListener('input',refresh)
+  input.addEventListener('focus',refresh)
+  input.addEventListener('blur',close)
+  input.addEventListener('click',refresh)
+  window.addEventListener('resize',place)
+  new ResizeObserver(place).observe(input.closest('.composer'))
+  return {key,close,refresh}
+}
+let openingGoal=false
+async function goalCommand(prompt,chosen){
+  if(openingGoal||pendingEdit||window.uploading||switchingChat||queuedAssets.length)return toast('请先结束编辑或移除附件')
+  const request=parseGoal(prompt)
+  const clear=()=>{if(!chosen){$('input').value='';commands.close();draftChanged();update()}}
+  if(running){
+    if(current?.goal&&request.action==='pause'){clear();$('stop').click()}
+    return
+  }
+  if(request.action==='status'){clear();$('goals').click();return}
+  if(pending&&request.action!=='pause')return toast('请先续跑或归档项目检查点')
+  if(request.action!=='pause'&&conn.pin&&lastView?.rows[conn.pin]?.locked){
+    $('quota').click()
+    return toast('请先解锁指定账号')
+  }
+  if(!chosen&&request.action!=='pause'&&conn.provider!=='router'){
+    if(!await consent('使用 Agent Router 持续执行？','当前为直连模型。持续任务由调度池执行，可在模型与连接中指定账号。本批最多 '+request.rounds+' 轮。','使用调度池'))return
+  }
+  const owner=session
+  openingGoal=true
+  try{
+    const board=await call('board')
+    if(session!==owner||switchingChat||running)return
+    const available=board.goals.filter(g=>['active','paused'].includes(g.status))
+    let g=available.find(g=>g.id===(chosen||session.goalId))
+    if(!g&&!chosen&&!session.goalId&&available.length===1)g=available[0]
+    if(request.action==='create'){
+      const text=request.text
+      const result=await call('goal',{action:'create',title:text.replace(/\s+/g,' ').slice(0,150),
+        criteria:'满足目标全部要求，提供可复现的检查结果与剩余问题。',steps:text.replace(/\s+/g,' ')})
+      g=result.goals[0]
+    }else if(!g){
+      $('goals').click()
+      return toast('请在目标列表中选择要操作的里程碑')
+    }
+    if(request.action==='pause'){
+      if(g.status==='active')await call('goal',{action:'pause',goal:g.id})
+      clear()
+      return toast('已暂停 · '+g.title)
+    }
+    if(g.status==='paused')await call('goal',{action:'resume',goal:g.id})
+    if(session!==owner||running||switchingChat)return
+    if(!chosen&&$('input').value.trim()!==prompt)return toast('输入已变化，目标已保存在项目目标页')
+    session.goalId=g.id
+    return await submit((request.action==='create'?'持续目标 · ':'继续目标 · ')+g.steps[g.evidence.length],false,null,
+      {id:g.id,index:g.evidence.length,rounds:request.rounds})
+  }finally{openingGoal=false}
+}
+if(typeof module!=='undefined')module.exports={commandMatches,parseGoal}

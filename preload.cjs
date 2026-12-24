@@ -9,3 +9,14 @@ contextBridge.exposeInMainWorld('desk',{
   },
   listen:fn=>ipcRenderer.on('update',(_,ev)=>fn(ev))
 })
+
+// Explorer's CF_HDROP and bitmap-only screenshots are not always exposed
+// through Chromium's DataTransfer. Only consume a real user paste gesture.
+window.addEventListener('keydown',e=>{
+  if(!e.isTrusted||e.isComposing||e.target?.id!=='input'||e.altKey||
+     !(e.ctrlKey&&e.key.toLowerCase()==='v'||e.shiftKey&&e.key==='Insert'))return
+  const result=ipcRenderer.sendSync('captureAttachment')
+  if(!result)return
+  e.preventDefault()
+  window.dispatchEvent(new CustomEvent('sg-attachment',{detail:JSON.stringify(result)}))
+},true)

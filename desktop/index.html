@@ -5,7 +5,7 @@
 <title>SG Harness</title><link rel="stylesheet" href="desk.css"><link rel="stylesheet" href="work.css"><link rel="stylesheet" href="usage.css"><link rel="stylesheet" href="settings.css"><link rel="stylesheet" href="local.css"><link rel="stylesheet" href="context.css"><link rel="stylesheet" href="activity.css">
 <link rel="stylesheet" href="sidebar.css">
 <link rel="stylesheet" href="markdown.css">
-<link rel="stylesheet" href="math/katex.min.css"><link rel="stylesheet" href="revisions.css">
+<link rel="stylesheet" href="math/katex.min.css"><link rel="stylesheet" href="revisions.css"><link rel="stylesheet" href="commands.css">
 </head>
 <body class="starting">
 <section id="lockScreen"></section>
@@ -17,7 +17,7 @@
 <div class="row"><div class="grow"></div><button type="button" class="close">取消</button><button class="primary" id="saveName">保存</button></div>
 </form></dialog>
 <nav>
-  <div class="brand"><span class="mark"><i data-lucide="layers"></i></span>SG Harness <small>3.8.9</small></div>
+  <div class="brand"><span class="mark"><i data-lucide="layers"></i></span>SG Harness <small>3.8.10</small></div>
   <button id="new"><i data-lucide="square-pen"></i>新建会话<kbd>Ctrl N</kbd></button>
   <button id="folder"><i data-lucide="folder-open"></i>打开项目<kbd>Ctrl O</kbd></button>
   <button id="goals"><i data-lucide="target"></i>目标与委派</button>
@@ -30,7 +30,7 @@
   </div>
   <div id="chatMenu" popover></div>
   <section id="history" aria-busy="true"><div class="recentSkeleton" aria-label="正在载入最近会话" role="status"><i></i><i></i><i></i><i></i></div></section>
-  <div class="foot"><button id="releases"><i data-lucide="history"></i>更新日志<kbd id="releaseTag">v3.8.9</kbd></button>
+  <div class="foot"><button id="releases"><i data-lucide="history"></i>更新日志<kbd id="releaseTag">v3.8.10</kbd></button>
   <button id="settings"><i data-lucide="settings"></i>设置<kbd>Ctrl ,</kbd></button>
   <button id="profile"><b id="initial"></b><span id="profileName"></span><i data-lucide="chevrons-up-down"></i></button><div class="health"><b></b><span id="health">正在启动执行引擎…</span></div></div>
 </nav>
@@ -56,6 +56,8 @@
 </div>
 <section class="bottom">
 <div id="resume" hidden><span>发现未完成的检查点</span><button id="archive">归档</button><button id="continue">继续执行</button></div>
+<div id="cmdMenu" popover="manual"><div id="cmdList" role="listbox" aria-label="命令建议"></div><div id="cmdNote"></div></div>
+<div id="goalProgress" hidden><i data-lucide="target"></i><span></span><button id="goalAction">暂停</button></div>
 <div class="composer">
 <input type="file" id="attachFiles" hidden multiple>
 <div id="attachTray" hidden><div id="attached"></div><small id="shareNote">发送后由本轮模型读取，项目内不生成副本。</small></div>
@@ -65,7 +67,7 @@
   <button id="mdPreviewToggle" aria-pressed="true" aria-controls="mdPreview" title="切换实时预览"><i data-lucide="columns-2"></i>预览</button>
 </div>
 <div id="mdEditor">
-  <textarea id="input" rows="3" aria-label="消息，支持 Markdown" placeholder="描述任务，或输入 / 查看本地命令…"></textarea>
+  <textarea id="input" aria-controls="cmdList" aria-autocomplete="list" aria-expanded="false" rows="3" aria-label="消息，支持 Markdown" placeholder="描述任务，或输入 / 查看本地命令…"></textarea>
   <section id="mdPreview" aria-label="Markdown 实时预览" tabindex="0" class="markdown" hidden></section>
 </div>
 <div class="controls"><button id="attach" aria-label="添加附件" title="添加附件 · 也可拖放文件或粘贴图片"><i data-lucide="paperclip"></i></button><button id="mdToggle" title="Markdown 编辑 · Ctrl + Shift + M" aria-label="Markdown 编辑" aria-expanded="false" aria-controls="mdBar">MD</button><button id="models"><i data-lucide="cpu"></i><span id="active">选择模型</span><i data-lucide="chevron-down"></i></button>
@@ -234,6 +236,7 @@
         </div><div id="releaseList"></div></section>
     <section data-pane="models" hidden><form id="options">
 <label>连接方式<select id="provider"></select></label>
+<label id="routerChoice">执行账号<select id="routerPin"><option value="auto">自动委派</option></select></label>
 <p id="explain"></p>
 <label id="nativeField" hidden>客户端模型 ID（可选）<input id="nativeModel" autocomplete="off" maxlength="100" placeholder="留空使用客户端默认模型"></label>
 <div id="fields">
@@ -296,7 +299,8 @@
       <form id="accountForm">
         <div class="line"><label>账号别名<input id="alias" required maxlength="60"></label>
           <label>连接<select id="source"><option value="api">兼容 API</option><option value="local">本地模型</option></select></label>
-          <label>评分偏好<select id="family"><option value="codex">Codex · 实施</option><option value="antigravity-cli">Gemini · 方案</option><option value="cursor">Cursor · 小改</option></select></label></div>
+          <label>任务偏好<select id="family"><option value="balanced">均衡</option><option value="codex">实施优先</option><option value="antigravity-cli">方案优先</option><option value="cursor">小改优先</option></select></label></div>
+        <small>仅影响自动路由评分。实际模型由下方接口与模型 ID 决定，加入后可直接指定该账号。</small>
         <label>Base URL<input id="endpoint" type="url" required placeholder="https://…/v1"></label>
         <div class="line"><label>模型 ID<input id="modelName" required></label><label>每日 Token 上限 · 0 不限<input id="cap" type="number" min="0" max="1000000000" value="180000" required></label></div>
         <label>密钥仅驻留本次进程，本地可空<input type="password" id="credential" autocomplete="off"></label>

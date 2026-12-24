@@ -49,10 +49,20 @@ function fail(err){
   if(win&&!win.isDestroyed())win.webContents.send('update',{event:'fatal',data:{error:err.message}})
 }
 let accounts,library,closing=false
+const clip=require('./lib/clipboard.cjs')
+ipcMain.on('captureAttachment',e=>{
+  if(smoke||e.senderFrame!==win.webContents.mainFrame||!win.isFocused()||!accounts?.user){e.returnValue=null;return}
+  try{e.returnValue=clip.capture()}catch(err){e.returnValue={error:err.message}}
+})
+app.on('will-quit',()=>clip.clear())
 const assets=()=>library??=new (require('./lib/assets.cjs').Library)(accounts)
 async function serveAsset(op,data){
   const store=assets(),id=data.id
   switch(op){
+    case 'assetPaste':return clip.paste(store,data)
+    case 'assetCopy':
+      if(smoke)return store.get(id).name
+      return clip.copy(store,id,win,app.getPath('temp'),data.image===true)
     case 'assetBegin':return store.begin(data)
     case 'assetAppend':return store.append(data)
     case 'assetFinish':return store.finish(id)
@@ -75,6 +85,7 @@ async function serveAsset(op,data){
 }
 function stop(){
   if(busy)throw Error('请等待任务结束后再切换账户')
+  clip.clear()
   library?.close();library=null;proposed=null
   const prev=worker
   worker=null

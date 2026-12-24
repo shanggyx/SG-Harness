@@ -1,0 +1,25 @@
+#cmdMenu{position:fixed;inset:auto;margin:0;padding:6px;border:1px solid #e8ded5;border-radius:16px;background:#fff;box-shadow:0 12px 36px #442a191a,0 2px 6px #442a190d;overflow:hidden;max-width:calc(100vw - 16px)}
+#cmdMenu:popover-open{display:flex;flex-direction:column}
+#cmdList{overflow-y:auto;scrollbar-width:thin;overscroll-behavior:contain}
+#cmdList button{display:flex;align-items:center;width:100%;gap:10px;min-height:38px;padding:8px 12px;border-radius:10px;text-align:left;color:#423a35}
+#cmdList button[aria-selected=true]{background:#fcf0e8;color:#aa4019}
+#cmdList b{font:600 13px Consolas,monospace;white-space:nowrap}
+#cmdList span{font-size:12px;color:#8a7769}
+#cmdList small{font-size:12px;color:#766a61;margin-left:auto;text-align:right}
+#cmdList svg{width:16px;height:16px}
+#cmdNote{padding:8px 12px 5px;border-top:1px solid #f0ebe5;font-size:11px;color:#79695e}
+#cmdList:empty+#cmdNote{border-top:none;padding:6px 10px}
+#goalProgress{display:flex;gap:10px;align-items:center;color:#814322;background:#fff5e9;border-radius:12px;font-size:13px;padding:7px 12px;margin:0 0 10px}
+#goalProgress span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;flex:1}
+#goalAction{font-weight:600;color:#b4451c;padding:4px 8px;background:white}
+#studio details>summary{padding:6px 8px;border-radius:7px}
+#studio details[open]>summary{margin-bottom:18px}
+#studio #accountForm{display:flex;flex-direction:column;gap:17px;padding:0 8px 8px}
+#studio #accountForm .line,#studio #accountForm label{margin:0}
+#studio #accountForm small{color:#79695e;margin-top:-6px}
+#studio #accountForm .primary{align-self:flex-end}
+#studio .accountPrefs{margin:10px 0 16px;font-size:13px;color:#79695e}
+#studio .accountPrefs select{width:auto;padding:6px 9px}
+.chooseAccount{color:#b9441a}
+#ttft{cursor:help}
+.assetRow button.assetCopy{font-size:12px;padding:4px 7px;white-space:nowrap}

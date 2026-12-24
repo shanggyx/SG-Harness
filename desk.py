@@ -124,6 +124,7 @@ class Desktop(Dispatch, WorkbenchRuntime):
                        "is_error": failed, "evidence":evidence}
         if event_type in {
             "activity",
+            "goal.progress",
             "tool.result",
             "agent.step",
             "stage.end",
@@ -325,7 +326,10 @@ class Desktop(Dispatch, WorkbenchRuntime):
         if vision and data.get("provider") not in attachments.VISION | {"router"}:
             raise ValueError("此客户端未接通图片输入，请选择 Codex 或多模态 API")
         quick = data.get("provider") == "router" and data.get("autoDispatch") is True
-        chat = ((quick or data.get("provider") != "router") and not data.get("resume")
+        goal = data.get("goalRun")
+        if goal and (not quick or files or not isinstance(goal, dict)):
+            raise ValueError("持续目标仅支持 Agent Router 无附件派发")
+        chat = (not goal and (quick or data.get("provider") != "router") and not data.get("resume")
                 and not data.get("prompt", "").strip().startswith("/")
                 and (conversation_only(data.get("prompt", "").strip()) or
                      (bool(files) and attachment_question(data.get("prompt", "")))))
@@ -334,7 +338,13 @@ class Desktop(Dispatch, WorkbenchRuntime):
                 if data.get("ticket") or data.get("resume"):
                     raise ValueError("续跑和指定委派请使用原路由")
                 # Route on the new request only. Bind history after redeeming the decision.
+                goal_args = {}
+                if goal:
+                    if type(goal.get("rounds")) is not int or not 1 <= goal["rounds"] <= 1000:
+                        raise ValueError("每批迭代次数须为 1 至 1000")
+                    goal_args = dict(goal=self.board.goal(goal["id"])["id"], index=goal["index"])
                 preview = self.preview_task(dict(prompt=data["prompt"], mode=data.get("mode","auto"),
+                                                 pin=data.get("pin","auto"), **goal_args,
                                                  readonly=chat or permission == "readonly", flow="single", vision=vision))
                 data = self.redeem({"ticket": preview["ticket"]})
                 data["context"] = context
@@ -385,7 +395,10 @@ class Desktop(Dispatch, WorkbenchRuntime):
                     if bundle.partial:
                         note += " · 仅发送部分摘录，内容有截断"
                     self.emit("attachments.ready", dict(note=note))
-                status = self.dispatch(data, plan)
+                if goal:
+                    status = self.run_goal(data, goal["rounds"], plan_for)
+                else:
+                    status = self.dispatch(data, plan)
             except (RunPaused, BudgetExceededError) as exc:
                 status = "paused"
                 details["error"] = str(exc)
@@ -489,7 +502,13 @@ class Desktop(Dispatch, WorkbenchRuntime):
             return connections.login(data["provider"])
         if op == "start":
             return self.launch(data)
+        if op == "previewInfo":
+            command = tools.auto_detect_preview_command(self.active_workspace, 5173)
+            return dict(available=bool(command), workspace=str(self.active_workspace),
+                        kind="开发服务" if command and command.startswith("npm") else "静态网页")
         if op == "preview":
+            if data.get("workspace") != str(self.active_workspace):
+                raise ValueError("项目已变化，请重新启动预览")
             return self.start_preview()
         if op == "endPreview":
             return self.stop_preview()

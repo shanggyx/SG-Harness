@@ -460,6 +460,92 @@ class Studio(TestCase):
         with self.assertRaises(RuntimeError):
             connections.agy_result('{"event":"result","result":{"status":"ERROR"}}',lambda *_:None)
 
+    def test_pin_generic_and_explicit_block(self):
+        chosen = self.profile("DeepSeek", family="balanced")
+        self.profile("Other")
+        self.assertEqual(self.task(pin=chosen)["steps"][0]["id"], chosen)
+        self.pool.configure(dict(action="preference", id=chosen, family=X))
+        self.assertEqual(self.task(pin=chosen, stage="small")["steps"][0]["base"],100)
+        self.pool.configure(dict(action="toggle",id=chosen))
+        with self.assertRaisesRegex(ValueError,"DeepSeek"):
+            self.task(pin=chosen)
+        with self.assertRaisesRegex(ValueError,"已移除"):
+            self.task(pin="deleted")
+
+    def test_preview_guard(self):
+        self.assertFalse(self.app.handle("previewInfo",{})["available"])
+        (self.ws/"index.html").write_text("<b>ok</b>")
+        self.assertTrue(self.app.handle("previewInfo",{})["available"])
+        with self.assertRaisesRegex(ValueError,"项目已变化"):
+            self.app.handle("preview",dict(workspace="not-the-same-project"))
+
+    def make_cycle(self):
+        k = self.profile("Local")
+        board = self.app.board
+        goal = board.change(dict(action="create", title="Project", steps="Build app", criteria="Tests"))["goals"][0]
+        task = self.task(goal=goal["id"], index=0, pin=k)
+        return goal,task
+
+    def test_goal_carries_progress_reopens_and_checks_evidence(self):
+        g,task = self.make_cycle()
+        seen=[]
+        def answer(data,plan):
+            seen.append(data["prompt"])
+            text = "NEXT: file written" if len(seen)==1 else "GOAL_DONE: checked 3 tests"
+            self.app.emit("agent.message",dict(content=text))
+            return "completed_passed" if len(seen)==3 else "completed_unverified"
+        with patch.object(self.app, "execute", side_effect=answer):
+            self.assertEqual(self.app.run_goal(task, 50, plan_for),"paused")
+            self.assertIn("file written",seen[1])
+            self.assertFalse(g["evidence"])
+            self.app.board=Board(self.home,self.ws)
+            self.app.board.change(dict(action="resume",goal=g["id"]))
+            self.assertEqual(self.app.run_goal(task, 1, plan_for),"completed_passed")
+            self.assertIn("checked 3 tests",seen[2])
+            self.assertEqual(self.app.board.goal(g["id"])["status"],"completed")
+
+    def test_goal_stall_pause_and_interrupted_reopen(self):
+        g,task = self.make_cycle()
+        def answer(data,plan):
+            self.app.emit("agent.message",dict(content="NEXT: same step"))
+            return "completed_unverified"
+        with patch.object(self.app,"execute",side_effect=answer):
+            self.assertEqual(self.app.run_goal(task,1000,plan_for),"paused")
+        self.assertEqual(g["cycle"]["total"],2)
+        g.update(status="active")
+        g["cycle"]["state"]="running"
+        self.app.board.save()
+        restored=Board(self.home,self.ws).goal(g["id"])
+        self.assertEqual(restored["status"],"paused")
+        self.assertEqual(restored["cycle"]["total"],2)
+
+    def test_goal_long_run_and_stop(self):
+        g,task=self.make_cycle()
+        def answer(data,plan):
+            n=g["cycle"]["total"]
+            if n==125:
+                self.app._stop_event.set()
+            self.app.emit("agent.message",dict(content=f"NEXT: round {n}"))
+            return "completed_unverified"
+        with patch.object(self.app,"execute",side_effect=answer), patch.object(self.app._stop_event,"wait",return_value=False):
+            self.assertEqual(self.app.run_goal(task,1000,plan_for),"paused")
+        self.assertEqual(g["cycle"]["total"],125)
+        self.assertEqual(g["status"],"paused")
+        self.assertEqual(len(self.app.board.data["jobs"]),125)
+        self.assertEqual(self.app.board.data["jobs"][1]["handoff"],"NEXT: round 124")
+
+    def test_goal_budget_blocks_next_request(self):
+        g,task=self.make_cycle()
+        def answer(data,plan):
+            data["_debit"]=100000
+            self.app.emit("agent.message",dict(content="NEXT: first"))
+            return "completed_unverified"
+        with patch.object(self.app,"execute",side_effect=answer) as execute:
+            with self.assertRaisesRegex(ValueError,"日预算"):
+                self.app.run_goal(task,12,plan_for)
+            self.assertEqual(execute.call_count,1)
+            self.assertEqual(g["status"],"paused")
+
     def test_safe_cli_model(self):
         with patch("connections.locate", return_value=("t3.cmd", "t3")):
             with self.assertRaises(ValueError):
