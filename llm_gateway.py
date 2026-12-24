@@ -215,6 +215,7 @@ class LLMGateway:
             messages = bundle.api_messages(messages)
         input_tokens = context.count_tokens(messages) + _schema_tokens(serialized)
         if bundle:
+            input_tokens += sum(int(sum(end - start for start, end in a["ranges"]) * 25) + 1 for _, a in bundle.audio)
             input_tokens += 1600 * len(bundle.images)  # planning reserve only, actual usage comes from provider
         history = self._lengths[role, tier.model]
         limiter = _limiter(tier.model)

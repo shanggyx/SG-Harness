@@ -88,6 +88,18 @@ function renderAssets(container,items,mode='history'){
       copy(false)
     }
     if(mode==='queue'){
+      if(a.mime.startsWith('video/')){
+        const sound=localButton(a.mute?'仅画面':'含声音',()=>{
+          if(window.uploading||switchingChat)return
+          composerHistory.prepare()
+          window.queuedAssets=queuedAssets.map(x=>x===a?{...x,mute:!x.mute}:x)
+          drawQueue()
+        })
+        sound.className='trackToggle'
+        sound.setAttribute('aria-pressed',String(!a.mute))
+        sound.title=a.mute?'点击同时发送视频声音':'点击只发送画面，可使用普通视觉模型'
+        row.append(sound)
+      }
       const remove=localButton('×',()=>detachDraftAsset(a))
       remove.setAttribute('aria-label','从消息移除 '+a.name)
       remove.title='从消息移除，仍在附件库中'
@@ -136,7 +148,9 @@ function drawQueue(){
   $('attached').replaceChildren()
   $('attachTray').hidden=!queuedAssets.length
   renderAssets($('attached'),queuedAssets,'queue')
-  $('shareNote').textContent='文件 / 图片每个 ≤ 100 MB，视频每个 ≤ 1 GB · 发送图片、文档或 ZIP 摘录、视频抽帧（不含声音）'
+  const sound=queuedAssets.some(a=>a.mime.startsWith('audio/')||a.mime.startsWith('video/')&&!a.mute)
+  $('shareNote').textContent=queuedAssets.length+'/9 · 文件、图片、音频每个 ≤ 100 MB · 视频每个 ≤ 1 GB'+
+    (sound?' · 有声附件需音频模型，超过 3 分钟取首、中、尾各 1 分钟':' · 文档按长度摘录，视频发送抽帧')
   update()
   draftChanged()
 }
@@ -147,7 +161,7 @@ function resetAssets(){
 function queueAsset(...batch){
   composerHistory.prepare()
   for(const a of batch){
-    if(queuedAssets.length>=8){toast('每条消息最多 8 个附件');break}
+    if(queuedAssets.length>=9){toast('每条消息最多 9 个附件');break}
     if(!queuedAssets.some(x=>x.id===a.id))queuedAssets.push({...a})
   }
   drawQueue()
@@ -218,11 +232,28 @@ async function visualSample(a){
     if(video)el.load()
   }
 }
+async function requireSoundSupport(inputs,connection){
+  if(!inputs?.some(x=>x.audio))return
+  if(['api','local','configured'].includes(connection.provider))return
+  if(connection.provider==='router'){
+    const {rows}=await call('accounts')
+    const candidates=connection.pin&&connection.pin!=='auto'?[rows[connection.pin]]:Object.values(rows)
+    if(candidates.some(row=>row?.audio&&(!inputs.some(x=>x.sample)||row.vision!==false)))return
+  }
+  throw Error('请在「账号额度」为支持声音的 API 开启音频输入，或直连音频模型。视频也可以点击「含声音」切换为仅画面。')
+}
 async function prepareAssets(list){
+  if(list.length>9)throw Error('每条消息最多 9 个附件')
   const inputs=[]
   for(const a of list){
     const item={id:a.id}
-    if(a.mime.startsWith('video/')||a.mime.startsWith('image/')&&a.size>6*1024*1024)item.sample=await visualSample(a)
+    if(/^(audio|video)\//.test(a.mime)){
+      const {readSound}=await import('./sound.mjs')
+      const media=await readSound(a,call)
+      if(media.video)item.sample=await visualSample(a)
+      if(media.audio)item.audio=media.audio
+    }else if(a.mime.startsWith('image/')&&a.size>6*1024*1024)item.sample=await visualSample(a)
+    else if(a.mime==='application/zip'||/\.(?:zip|docx|xlsx|pptx)$/i.test(a.name))item.archive=await call('assetArchive',{id:a.id})
     else if(/\.pdf$/i.test(a.name))item.text=await readPDF(a)
     inputs.push(item)
   }
@@ -232,7 +263,7 @@ async function importAssets(files){
   if(switchingChat||!ready||window.uploading)return toast('请等待当前操作完成')
   const currentId=session.id
   const batch=Array.from(files),imported=[]
-  if(batch.length+queuedAssets.length>8)return toast('每条消息最多 8 个附件')
+  if(batch.length+queuedAssets.length>9)return toast('每条消息最多 9 个附件')
   window.uploading=true
   $('attach').disabled=true
   try{
@@ -314,7 +345,7 @@ async function refreshStorage(){
     get('attach').disabled=true
     update()
     try{
-      const list=await call('assetPaste',{token,slots:8-queuedAssets.length})
+      const list=await call('assetPaste',{token,slots:9-queuedAssets.length})
       if(owner===session)queueAsset(...list)
       else toast('已保存到附件库')
     }catch(err){failed(err)}

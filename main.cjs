@@ -80,6 +80,32 @@ async function serveAsset(op,data){
       if(!res.canceled)await store.export(id,res.filePath)
       return !res.canceled
     }
+    case 'assetRange':{
+      const a=store.get(id),{start,end}=data
+      if(!/^(audio|video)\//.test(a.mime)||![start,end].every(Number.isSafeInteger)||
+         start<0||end>a.size||start>=end||end-start>1024*1024)throw Error('无效的媒体范围')
+      return Buffer.concat([...store.read(a,start,end-1)])
+    }
+    case 'assetArchive':{
+      const a=store.get(id)
+      if(a.size>100*1024*1024||!(a.mime==='application/zip'||/\.(zip|docx|xlsx|pptx)$/i.test(a.name)))throw Error('压缩文档无效或超过 100 MB')
+      // Parse one archive at a time without storing a decrypted copy or sending the archive to the model.
+      const ext=path.extname(a.name).toLowerCase().slice(1)
+      const child=spawn(runtimePython,['-B',path.join(__dirname,'attachments.py'),['docx','xlsx','pptx'].includes(ext)?ext:'zip'],
+        {cwd:__dirname,windowsHide:true,timeout:60000,env:{...process.env,PYTHONUTF8:'1'},stdio:['pipe','pipe','ignore']})
+      const output=[]
+      child.stdout.on('data',part=>output.push(part))
+      try{
+        const finished=new Promise((resolve,reject)=>{
+          child.on('error',reject)
+          child.on('close',code=>code===0?resolve():reject(Error('文档解析超时或失败')))
+        })
+        await Promise.all([finished,require('node:stream/promises').pipeline(require('node:stream').Readable.from(store.read(a)),child.stdin)])
+        const result=JSON.parse(Buffer.concat(output).toString('utf8'))
+        if(result.error)throw Error(result.error)
+        return result
+      }catch(e){child.kill();throw Error(a.name+' · '+e.message)}
+    }
     case 'assetPdf':{
       const a=store.get(id)
       if(!/\.pdf$/i.test(a.name)||a.size>100*1024*1024)throw Error('PDF 单文件上限 100 MB')
@@ -286,23 +312,31 @@ async function serve(op,data){
     const {assetInputs=[],...task}=data
     delete task.attachmentData
     if(['api','local'].includes(task.provider)&&!task.key)task.key=secrets.lookup(accounts,task)
-    if(!Array.isArray(assetInputs)||assetInputs.length>8)throw Error('最多 8 个附件')
-    let zipBytes=0
-    if(assetInputs.length)task.attachmentData=assetInputs.map(({id,text,sample})=>{
+    if(!Array.isArray(assetInputs)||assetInputs.length>9)throw Error('最多 9 个附件')
+    if(assetInputs.length)task.attachmentData=assetInputs.map(({id,text,sample,audio,archive})=>{
       const store=assets(),a=store.get(id)
       const video=a.mime.startsWith('video/'),image=a.mime.startsWith('image/')
       if(a.size>(video?1024:100)*1024*1024)throw Error('单个文件 100 MB，视频 1 GB')
+      if(audio){
+        if(!(video||a.mime.startsWith('audio/'))||typeof audio.content!=='string'||audio.content.length>8*1024*1024||
+           !audio.content.startsWith('UklGR')||!Array.isArray(audio.ranges)||![1,3].includes(audio.ranges.length)||
+           !audio.ranges.every(r=>Array.isArray(r)&&r.length===2&&r.every(Number.isFinite)))throw Error('音轨数据异常')
+        if(!sample)return {name:a.name,audio,partial:!!audio.partial}
+      }
+      if(a.mime.startsWith('audio/'))throw Error('未提取到音频')
       if(video||image&&a.size>6*1024*1024){
         if(typeof sample!=='string'||sample.length>10*1024*1024||!sample.startsWith('/9j/'))throw Error('画面提取失败')
-        return {name:a.name+(video?'（视频抽帧，未提供音频）.jpg':'.jpg'),mime:'image/jpeg',content:sample,partial:true}
+        return {name:a.name+(video?'（视频抽帧）.jpg':'.jpg'),mime:'image/jpeg',content:sample,partial:true,audio}
+      }
+      if(a.mime==='application/zip'||/\.(?:zip|docx|xlsx|pptx)$/i.test(a.name)){
+        if(typeof archive?.text!=='string'||!archive.text.trim()||archive.text.length>40000)throw Error('压缩文档没有可读正文')
+        return {name:a.name,text:archive.text,partial:!!archive.partial}
       }
       if(/\.pdf$/i.test(a.name)){
         if(typeof text!=='string'||!text.trim()||text.length>40000)throw Error('PDF 正文不可用')
         return {name:a.name,text,partial:text.endsWith('（PDF 仅截取前段）')}
       }
-      const archive=a.mime==='application/zip'||/\.(?:zip|docx|xlsx|pptx)$/i.test(a.name)
-      if(archive&&(zipBytes+=a.size)>100*1024*1024)throw Error('单次压缩文档合计最多 100 MB，请分批发送')
-      const length=image||archive?a.size:Math.min(a.size,512*1024)
+      const length=image?a.size:Math.min(a.size,512*1024)
       return {name:a.name,mime:a.mime,partial:length<a.size,content:Buffer.concat([...store.read(a,0,length-1)]).toString('base64')}
     })
     data=task

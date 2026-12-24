@@ -280,6 +280,8 @@ class Pool:
             if d["family"] not in PROFILES:
                 raise ValueError("未知任务偏好")
             profiles[k]["family"] = d["family"]
+        elif k in profiles and op == "audio":
+            profiles[k]["audio"] = not profiles[k].get("audio", False)
         elif k in profiles and op == "vision":
             profiles[k]["vision"] = not profiles[k].get("vision", True)
         elif k in profiles and op == "limit":
@@ -461,6 +463,8 @@ class Pool:
             ranked = []
             for k, row in view["rows"].items():
                 blocked = row["blocked"]
+                if task.get("audio") and (not row.get("audio") or row["provider"] not in ("api", "local", "configured")):
+                    continue
                 if task.get("vision") and (not row.get("vision", True) or row["provider"] not in ("configured", "api", "local", "codex")):
                     continue
                 if k == exclude:
@@ -505,6 +509,8 @@ class Pool:
                         raise ValueError("指定账号已移除，请重新选择模型")
                     if account["blocked"]:
                         raise ValueError(account["name"] + " · " + account["blocked"])
+                if task.get("audio"):
+                    raise ValueError("没有可用的音频通道。请在账号额度中为支持声音的 API 开启音频输入，视频还需开启图文模式，或选择仅画面")
                 if task.get("vision"):
                     raise ValueError("没有可用的图片通道，请启用 Codex 或添加支持视觉的 API")
                 raise ValueError(

@@ -3,7 +3,7 @@ const fs=require('node:fs'),path=require('node:path'),assert=require('node:asser
 module.exports=async({run,wait,win})=>{
   await wait("ready && session && !document.body.classList.contains('opening')")
   const root=await run('workspace')
-  const submit=async text=>{await run("$('input').value="+JSON.stringify(text)+";update();$('send').click()");await wait('!running')}
+  const submit=async text=>{await run("$('input').value="+JSON.stringify(text)+";update();$('send').click()");await wait('!running && !window.uploading')}
   const pdf=path.join(root,'demo.pdf')
   fs.writeFileSync(pdf,'%PDF-1.7\n')
   await submit('帮我打开 demo.pdf')
@@ -71,5 +71,41 @@ module.exports=async({run,wait,win})=>{
     await submit('不用工具，只读取附件')
     assert(received[1]?.body.includes('AAAAAAAAA')&&received[1].body.length<80000)
     console.log('PASS router sent video frames and 100 MiB text excerpt to loopback model')
+    await run("call('accounts').then(v=>call('account',{action:'audio',id:Object.values(v.rows).find(x=>x.name==='local-test').id})).then(()=>true)")
+    // A silent PCM fixture verifies containers and transport, without using a microphone.
+    await run("(async()=>{const data=new Uint8Array(32044),v=new DataView(data.buffer);data.set(new TextEncoder().encode('RIFF....WAVEfmt '));data.set(new TextEncoder().encode('data'),36);for(const [i,n] of [[4,32036],[16,16],[20,65537],[24,16000],[28,32000],[32,1048578],[40,32000]])v.setUint32(i,n,true);await importAssets([new File([data],'silence.wav'),...Array.from({length:8},(_,i)=>new File(['part-'+i],i+'.txt'))]);await importAssets([new File(['overflow'],'extra.txt')]);return true})()")
+    assert.equal(await run("queuedAssets.length"),9)
+    assert(await run("prepareAssets(queuedAssets).then(x=>x[0].audio.content.startsWith('UklGR'))"))
+    await submit('不用工具，查看本轮声音和文件')
+    const sound=JSON.parse(received.at(-1).body).messages.at(-1).content
+    assert(Array.isArray(sound)&&sound[0].text.includes('part-7')&&!sound[0].text.includes('overflow'))
+    assert.equal(sound.at(-1).type,'input_audio')
+    assert.equal(Buffer.from(sound.at(-1).input_audio.data,'base64').length,32044)
+    console.log('PASS ninth attachment, rejected tenth and WAV audio request')
+    await run("(async()=>{const ctx=new AudioContext(),dst=ctx.createMediaStreamDestination(),c=document.createElement('canvas'),g=c.getContext('2d'),stream=c.captureStream(12);stream.addTrack(dst.stream.getAudioTracks()[0]);const rec=new MediaRecorder(stream,{mimeType:'video/webm;codecs=vp8,opus'}),parts=[];rec.ondataavailable=e=>parts.push(e.data);const stop=new Promise(r=>rec.onstop=r);const zeros=ctx.createBufferSource();zeros.buffer=ctx.createBuffer(1,ctx.sampleRate,ctx.sampleRate);zeros.loop=true;zeros.connect(dst);await ctx.resume();zeros.start();rec.start();for(let i=0;i<12;i++){g.fillStyle=i%2?'#ccc':'#999';g.fillRect(0,0,50,50);await new Promise(r=>setTimeout(r,80))}rec.stop();await stop;stream.getTracks().forEach(t=>t.stop());await ctx.close();if(parts.reduce((n,p)=>n+p.size,0)<128)throw Error('missing video packets');await importAssets([new File(parts,'sound.webm')]);return true})()")
+    assert(await run("prepareAssets(queuedAssets).then(x=>!!x[0].sample&&!!x[0].audio)"))
+    assert(await run("prepareAssets([{...queuedAssets[0],mute:true}]).then(x=>!!x[0].sample&&!x[0].audio)"))
+    await submit('不用工具，检查本轮视频和声音')
+    const movie=JSON.parse(received.at(-1).body).messages.at(-1).content
+    assert.deepEqual(movie.map(p=>p.type),['text','image_url','input_audio'])
+    console.log('PASS VP8+Opus video as one attachment, optional mute and combined image/audio request')
+    const zip=require('node:child_process').execFileSync(process.env.HARNESS_PYTHON||'python',['-B','-c',"import io,zipfile,base64; b=io.BytesIO();z=zipfile.ZipFile(b,'w');z.writestr('inside.txt','ZIP-OK');z.close();print(base64.b64encode(b.getvalue()).decode())"]).toString().trim()
+    await run("importAssets([1,2].map(i=>new File([new Uint8Array(51*1024*1024),Uint8Array.fromBase64('"+zip+"')],i+'.zip'))).then(()=>true)")
+    await submit('不用工具，查看这两个压缩包')
+    assert.equal(received.at(-1).body.split('ZIP-OK').length-1,2)
+    console.log('PASS two 51 MiB ZIP inputs in a single message')
+    const wave=await run("(async()=>{const size=32000*240,data=new Uint8Array(44+size),v=new DataView(data.buffer);data.set(new TextEncoder().encode('RIFF....WAVEfmt '));data.set(new TextEncoder().encode('data'),36);for(const [i,n] of [[4,36+size],[16,16],[20,65537],[24,16000],[28,32000],[32,1048578],[40,size]])v.setUint32(i,n,true);await importAssets([new File([data],'long.wav')]);const [{audio}]=await prepareAssets(queuedAssets);resetAssets();return [audio.ranges,Uint8Array.fromBase64(audio.content).length]})()")
+    assert.deepEqual(wave,[[[0,60],[90,150],[180,240]],5760044])
+    console.log('PASS four-minute track, three timestamped extracts')
+    let pdfBody='%PDF-1.4\n',offsets=[]
+    const stream='BT /F1 12 Tf 20 100 Td (SG-PDF-OK) Tj ET'
+    for(const body of ['<< /Type /Catalog /Pages 2 0 R >>','<< /Type /Pages /Kids [3 0 R] /Count 1 >>','<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 300] /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>','<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>','<< /Length '+stream.length+' >>\nstream\n'+stream+'\nendstream']){
+      offsets.push(pdfBody.length)
+      pdfBody+=offsets.length+' 0 obj\n'+body+'\nendobj\n'
+    }
+    const padding=100*1024*1024-pdfBody.length-512
+    const end='\nxref\n0 6\n0000000000 65535 f \n'+offsets.map(n=>String(n).padStart(10,'0')+' 00000 n \n').join('')+'trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n'+(pdfBody.length+padding+1)+'\n%%EOF\n'
+    assert(await run("(async()=>{await importAssets([new File(["+JSON.stringify(pdfBody)+",new Uint8Array("+padding+").fill(32),"+JSON.stringify(end.padEnd(512))+ "],'large.pdf')]);const [part]=await prepareAssets(queuedAssets);return part.text.includes('SG-PDF-OK')})()"))
+    console.log('PASS 100 MiB PDF text extraction')
   }finally{http.closeAllConnections();http.close()}
 }

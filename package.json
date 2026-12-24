@@ -1,7 +1,7 @@
 {
   "name": "sg-harness",
   "productName": "SG Harness",
-  "version": "3.8.17",
+  "version": "3.8.18",
   "private": true,
   "main": "main.cjs",
   "scripts": {
@@ -16,6 +16,7 @@
     "katex": "0.16.47",
     "koffi": "3.5.1",
     "lucide": "0.468.0",
+    "mediabunny": "1.66.8",
     "png-to-ico": "3.0.1",
     "pngjs": "7.0.0",
     "resedit": "3.1.1"

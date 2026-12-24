@@ -59,8 +59,8 @@ def plan_for(data):
 
 
 def public_error(exc, key=""):
-    if "data:image/" in str(exc) or (attachments.active.get() and getattr(exc, "status_code", None)):
-        return f"模型未接受附件请求（HTTP {getattr(exc, 'status_code', '—')}），请检查视觉能力、格式和额度。"
+    if "data:image/" in str(exc) or "input_audio" in str(exc) or (attachments.active.get() and getattr(exc, "status_code", None)):
+        return f"模型未接受附件请求（HTTP {getattr(exc, 'status_code', '—')}），请检查图像或音频输入能力、格式和额度。"
     msg = str(exc)[:1000]
     for secret in (key, config.API_KEY):
         if secret:
@@ -336,6 +336,9 @@ class Desktop(Dispatch, WorkbenchRuntime):
         files = data.pop("attachmentData", [])
         if files and (data.get("resume") or data.get("ticket") or data.get("prompt","").strip().startswith("/")):
             raise ValueError("附件只能随本轮普通消息发送")
+        audio = any(a.get("audio") for a in files)
+        if audio and data.get("provider") not in {"api", "local", "configured", "router"}:
+            raise ValueError("此客户端不接收声音，请选择支持音频输入的 API 或将视频切换为仅画面")
         vision = any(a.get("mime") in attachments.IMAGES for a in files)
         if vision and data.get("provider") not in attachments.VISION | {"router"}:
             raise ValueError("此客户端未接通图片输入，请选择 Codex 或多模态 API")
@@ -359,7 +362,7 @@ class Desktop(Dispatch, WorkbenchRuntime):
                     goal_args = dict(goal=self.board.goal(goal["id"])["id"], index=goal["index"])
                 preview = self.preview_task(dict(prompt=data["prompt"], mode=data.get("mode","auto"),
                                                  pin=data.get("pin","auto"), **goal_args,
-                                                 readonly=chat or permission == "readonly", flow="single", vision=vision, direct_chat=chat))
+                                                 readonly=chat or permission == "readonly", flow="single", vision=vision, audio=audio, direct_chat=chat))
                 data = self.redeem({"ticket": preview["ticket"]})
                 data["context"] = context
             else:
@@ -405,7 +408,9 @@ class Desktop(Dispatch, WorkbenchRuntime):
                     bundle = attachments.prepare(files)
                     files.clear()
                     token = attachments.active.set(bundle)
-                    note = f"已准备 {len(bundle.images)} 张图片 · {len(bundle.docs)} 份文档或压缩包"
+                    note = f"已准备 {len(bundle.images)} 张图片 · {len(bundle.audio)} 条音轨 · {len(bundle.docs)} 份文档或压缩包"
+                    for _, sound in bundle.audio:
+                        note += " · 音轨 " + "、".join(f"{a:.2f}–{b:.2f} 秒" for a, b in sound["ranges"])
                     if bundle.partial:
                         note += " · 仅发送部分摘录，内容有截断"
                     self.emit("attachments.ready", dict(note=note))

@@ -20,7 +20,7 @@
 </form></dialog>
 <nav>
 <div id="navResize" class="sideGrip" role="separator" tabindex="0" aria-orientation="vertical" aria-label="调整会话面板宽度" title="拖动调整宽度 · 双击恢复"></div>
-  <div class="brand"><span class="mark"><i data-lucide="layers"></i></span>SG Harness <small>3.8.17</small></div>
+  <div class="brand"><span class="mark"><i data-lucide="layers"></i></span>SG Harness <small>3.8.18</small></div>
   <button id="new" aria-keyshortcuts="Control+N"><i data-lucide="square-pen"></i>新建会话<kbd>Ctrl + N</kbd></button>
   <button id="folder" aria-keyshortcuts="Control+O"><i data-lucide="folder-open"></i>打开项目<kbd>Ctrl + O</kbd></button>
   <button id="goals"><i data-lucide="target"></i>目标与委派</button>
@@ -33,7 +33,7 @@
   </div>
   <div id="chatMenu" popover></div>
   <section id="history" aria-busy="true"><div class="recentSkeleton" aria-label="正在载入最近会话" role="status"><i></i><i></i><i></i><i></i></div></section>
-  <div class="foot"><button id="releases"><i data-lucide="history"></i>更新日志<kbd id="releaseTag">v3.8.17</kbd></button>
+  <div class="foot"><button id="releases"><i data-lucide="history"></i>更新日志<kbd id="releaseTag">v3.8.18</kbd></button>
   <button id="settings" aria-keyshortcuts="Control+,"><i data-lucide="settings"></i>设置<kbd>Ctrl + ,</kbd></button>
   <button id="profile"><b id="initial"></b><span id="profileName"></span><i data-lucide="chevrons-up-down"></i></button><div class="health"><b></b><span id="health">正在启动执行引擎…</span></div></div>
 </nav>
@@ -278,7 +278,7 @@
       <div class="pathHead"><h3>存储区</h3><button id="chooseStorage" class="outlined">更改存储区</button></div>
       <p id="dataPaths"></p><p id="locationNote"></p><button id="cancelStorage" hidden>取消迁移</button>
       <div class="pathHead"><h3>附件库</h3><span id="assetUsage"></span></div>
-      <p>按账户加密保存。每条消息最多 8 个文件，单个文件或图片 100 MB，视频 1 GB。视频仅发送抽帧，文档按长度摘录。移出消息后仍保留在此处。</p><div id="assetLibrary"></div>
+      <p>按账户加密保存。每条消息最多 9 个附件。单个文件、图片或音频 100 MB，视频 1 GB。视频发送抽帧及可选声音。长音轨截取开头、中间和结尾，文档按长度摘录。移出消息后仍保留在此处。</p><div id="assetLibrary"></div>
       <p>账户会话和接续历史在本机加密保存。项目源码、任务板和项目内的 .harness 仍为普通文件。</p>
     </section>
     <section data-pane="releases" hidden><div class="sg-update">

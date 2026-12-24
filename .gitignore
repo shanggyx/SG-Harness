@@ -36,3 +36,5 @@ tests/verify-project.cjs
 *.exe
 
 desktop/math/
+
+desktop/mediabunny/

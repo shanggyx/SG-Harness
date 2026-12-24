@@ -40,6 +40,7 @@ class Dispatch:
         task = {k: d.get(k) for k in ("goal", "index", "readonly", "resume")}
         task.update(
             vision=d.get("vision") is True,
+            audio=d.get("audio") is True,
             direct_chat=d.get("direct_chat") is True,
             flow=d.get("flow", "single"),
             pin=d.get("pin", "auto"),

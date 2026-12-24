@@ -47,6 +47,18 @@ class TestAttachments(unittest.TestCase):
         with self.assertRaises(ValueError):
             attachments.prepare([dict(name="clip.mp4", mime="video/mp4", content="AA==")])
 
+    def test_nine_with_audio(self):
+        pair = dict(name="v.jpg", mime="image/jpeg", content="YWJj",
+                    audio=dict(content="UklGRg==", ranges=[[0, 1]]))
+        files = [pair] + [dict(name="p.pdf", text=str(i)) for i in range(8)]
+        bundle = attachments.prepare(files)
+        with self.assertRaisesRegex(ValueError, "9"):
+            attachments.prepare(files + [pair])
+        content = bundle.api_messages([dict(role="user", content="read")])[0]["content"]
+        self.assertEqual([p["type"] for p in content], ["text", "image_url", "input_audio"])
+        self.assertEqual(content[-1]["input_audio"]["format"], "wav")
+        self.assertEqual(len(bundle.docs), 8)
+
     def test_scope(self):
         src = [dict(role="user", content="第一轮"), dict(role="user", content="第二轮")]
         payload = dict(name="x.png", mime="image/png", content="YWJj")

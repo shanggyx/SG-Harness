@@ -314,6 +314,8 @@ function renderAccounts(view){
       action(row,'移除',async()=>{if(await consent('移除 '+a.name+'？','已保存的密钥也会一并移除。','移除'))account('remove',a.id)})
       el(card,'p',a.url+' · 今日 '+a.used+' / '+(a.cap||'不限')+' tokens')
       const controls=el(card,'div','','row accountPrefs')
+      const audio=action(controls,a.audio?'音频输入已开':'开启音频输入',()=>account('audio',a.id))
+      if(audio)audio.title='仅为支持 input_audio 的模型开启。分析有声视频时还需图文模式。'
       el(controls,'span','任务偏好').title='只调整自动路由时的评分，指定账号时不会改派'
       const select=$('family').cloneNode(true)
       select.removeAttribute('id')

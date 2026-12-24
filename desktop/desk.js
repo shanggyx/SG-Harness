@@ -780,7 +780,7 @@ async function submit(prompt,resume=false,ticket=null,goalRun=null,queued=null){
     setBusy(true)
     $('route').textContent='正在准备附件…'
     $('stop').hidden=true
-    try{assetInputs=await prepareAssets(attachments)}
+    try{assetInputs=await prepareAssets(attachments);await requireSoundSupport(assetInputs,conn)}
     catch(e){failed(e);return}
     finally{window.uploading=false;setBusy(false)}
   }
@@ -845,6 +845,7 @@ async function dispatchWaiting(row,item,option){
   const provider=local?'offline':option.connection.provider
   const attachments=item.assets.length?item.assets.map(a=>({...a,submitted:true})):undefined
   const assetInputs=attachments?await prepareAssets(attachments):undefined
+  await requireSoundSupport(assetInputs,option.connection)
   const view=local?null:contextPlan(row,row.projectKey,prompt,{budget:Math.min(prefs.budget||12288,provider==='local'?4096:Infinity)})
   if(view?.blocked)throw Error('固定内容超出预算')
   if(row.queueHold||!row.waiting.includes(item)||liveRuns.has(row))return

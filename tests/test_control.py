@@ -71,6 +71,17 @@ class Studio(TestCase):
         )
         return next(reversed(self.pool.db["custom"]))
 
+    def test_audio_requires_capability(self):
+        k = self.profile("sound", remote=True)
+        with self.assertRaisesRegex(ValueError, "音频通道"):
+            self.task(audio=True)
+        self.pool.configure(dict(action="audio", id=k))
+        self.assertEqual(self.task(audio=True, vision=True)["steps"][0]["id"], k)
+        self.pool.configure(dict(action="vision", id=k))
+        with self.assertRaisesRegex(ValueError, "音频通道"):
+            self.task(audio=True, vision=True)
+        self.assertEqual(self.task(audio=True)["steps"][0]["id"], k)
+
     def test_chat_preference_and_key_restore(self):
         remote = self.profile("remote", remote=True)
         item = dict(self.pool.db["custom"][remote], routerId=remote, key="sample")
