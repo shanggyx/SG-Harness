@@ -69,7 +69,9 @@ function consent(title,text,label,destructive=false){
   const d=$('consent')
   if(d.open)return false
   d.classList.toggle('destructive',destructive)
-  d.querySelector('.seal').replaceChildren(lucide.createElement(destructive?lucide.icons.Trash2:lucide.icons.ShieldCheck))
+  d.classList.toggle('webPrompt',label==='启动预览'||label==='打开其他项目')
+  $('previewFiles').hidden=label!=='打开其他项目'
+  d.querySelector('.seal').replaceChildren(lucide.createElement(destructive?lucide.icons.Trash2:d.classList.contains('webPrompt')?lucide.icons.AppWindow:lucide.icons.ShieldCheck))
   $('question').textContent=title
   const [note,...lines]=text.split('\n')
   $('detail').textContent=note
@@ -78,7 +80,7 @@ function consent(title,text,label,destructive=false){
   $('yes').textContent=label
   d.returnValue=''
   d.showModal()
-  return new Promise(resolve=>d.onclose=()=>resolve(d.returnValue==='yes'))
+  return new Promise(resolve=>d.onclose=()=>{if(d.returnValue==='files')explorer.open();resolve(d.returnValue==='yes')})
 }
 function toast(text){
   const host=document.querySelector('dialog:modal')||document.body
@@ -314,15 +316,11 @@ function metrics(m){
     first!=null?'供应商上报的首个 Token 延迟':'没有可用的首段文本计时，不使用执行总耗时估算'
   $('cache').textContent=m?.known&&m.input?(100*m.cached/m.input).toFixed(2)+'%':'—'
 }
-function renderFiles(){
-  const list=files.filter(f=>f.path.toLowerCase().includes($('search').value.toLowerCase()))
-  $('files').replaceChildren()
-  if(!list.length)$('files').innerHTML='<div class="empty">暂无匹配文件</div>'
-  for(const f of list)button('files',f.path,()=>edit(f.path))
-}
+const explorer=setupExplorer()
 async function load(path){
   const view=await call(path?'open':'files',{path})
-  if(workspace!==view.workspace){
+  if(workspace!==view.workspace||projectKey!==view.projectKey){
+    explorer.reset()
     preview=false
     $('preview').lastChild.textContent='预览'
     $('search').value=''
@@ -337,7 +335,7 @@ async function load(path){
   $('project').textContent=workspace.split(/[\\/]/).pop()||workspace
   $('working').textContent=$('project').textContent
   $('project').title=workspace
-  renderFiles()
+  explorer.refresh()
 }
 async function edit(path){
   if(running)return
@@ -369,7 +367,6 @@ $('folder').onclick=async()=>{
 }
 $('add').onclick=()=>edit()
 $('reload').onclick=()=>load()
-$('search').oninput=renderFiles
 $('panel').onclick=()=>{
   if(sideActivity){closeActivity();$('aside').hidden=false}
   else $('aside').hidden=!$('aside').hidden
@@ -396,7 +393,7 @@ $('preview').onclick=async()=>{
     }else{
       const plan=await call('previewInfo')
       if(!plan.available){
-        if(await consent('当前项目没有网页入口','这里用于在浏览器中预览网页项目。请选择包含 index.html 或 package.json 中配置了 dev / start 脚本的目录。聊天和 Markdown 预览可照常使用。\n'+plan.workspace,'打开其他项目'))$('folder').click()
+        if(await consent('当前项目没有网页入口','网页预览需要 index.html 或配置了 dev / start 的 package.json。查看文档、代码和图片可直接打开右侧文件面板。\n'+plan.workspace,'打开其他项目'))$('folder').click()
         return
       }
       if(!await consent('启动'+plan.kind+'预览？','将在这个目录运行预览命令并打开浏览器。请确认你信任该项目。\n'+plan.workspace,'启动预览'))return
@@ -630,6 +627,7 @@ $('goalAction').onclick=()=>running?$('stop').click():$('goals').click()
 $('stop').onclick=()=>call('stop').then(()=>$('route').textContent='正在等待安全停止点…')
 function setBusy(value){
   running=value
+  $('fileEdit').disabled=value
   $('stop').hidden=!value
   for(const id of ['attach','goals','router','profile','quota','releases','mode','readonly','models','settings','preview','reload','continue','archive','folder','diff','new','add'])$(id).disabled=value
   update()

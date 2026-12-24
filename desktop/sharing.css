@@ -4,9 +4,11 @@
 #studio .goalCount.active,#studio .goalCount.completed{color:#28634e;background:#eaf5f0}
 #studio #goalList progress{margin:12px 0}
 #refInput{padding:0 4px;font-size:15px;line-height:1.65;min-height:4.95em;max-height:24vh;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;outline:none;user-select:text}
-.chatRef{display:inline-flex;align-items:center;gap:5px;padding:1px 6px;margin:0 2px;vertical-align:middle;max-width:100%;font-size:0;color:#175fa5;background:#edf5ff;border-radius:6px;cursor:pointer;user-select:all}
-.chatRef::after{content:attr(data-label);font:600 14px/1.55 "Segoe UI","Microsoft YaHei UI",sans-serif;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:min(355px,38vw)}
-.chatRef svg{width:14px;height:14px;flex:none;pointer-events:none}
+.chatRef{display:inline-flex;position:relative;padding:0 .42em 0 1.65em;margin:0 .12em;vertical-align:baseline;max-width:100%;line-height:inherit;color:#165fa4;background:#edf5ff;border-radius:6px;cursor:pointer;user-select:all}
+/* Use the title's first baseline, not the center of the icon, as the text anchor. */
+.chatRef::before{content:attr(data-label);font:inherit;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:min(355px,38vw)}
+.chatRef svg{position:absolute;left:.4em;top:50%;transform:translateY(-50%);width:.95em;height:.95em;pointer-events:none}
+.chatRef .refId{font-size:0;line-height:0;flex:none}
 .chatRef:hover,.chatRef:focus-visible{background:#dcecff;outline:1px solid #a7d0fb}
 .chatRef[aria-disabled=true]{color:#82746a;background:#f4f1ee}
 #attached .assetRow:has(img) button:first-child,.assetRow img,.replyImage{cursor:zoom-in}

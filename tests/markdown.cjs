@@ -1,6 +1,14 @@
 'use strict'
 const assert=require('node:assert/strict')
 const {markdownEdit}=require('../desktop/markdown.js')
+const {fileTree,fileKind}=require('../desktop/explorer.js')
+const files=['README.md','src/file10.py','src/file2.py','src/data/x.json','src/deep/更深/文本.txt','icons/图.png'].map(path=>({path}))
+const tree=fileTree(files)
+assert.deepEqual(tree.map(t=>t.name),['icons','src','README.md'])
+assert.deepEqual(tree[1].children.map(t=>t.name),['data','deep','file2.py','file10.py'])
+assert.equal(tree[1].children[1].children[0].children[0].file,files[4])
+assert.equal(fileKind(files[0]).kind,'document')
+assert.equal(fileKind(files[5]).kind,'picture')
 function edit(kind,value,start=0,end=value.length){
   const r=markdownEdit(value,start,end,kind)
   assert.ok(r.offset>=0&&r.offset+r.count<=r.text.length)

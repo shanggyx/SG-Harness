@@ -34,7 +34,10 @@ function linkParts(text){
     link.tabIndex=0
     link.setAttribute('role','link')
     link.dataset.ref=m[0]
-    link.append(lucide.createElement(lucide.icons.MessageCircle),m[0])
+    const raw=document.createElement('span')
+    raw.className='refId'
+    raw.textContent=m[0]
+    link.append(lucide.createElement(lucide.icons.MessageCircle),raw)
     labelReference(link)
     link.onclick=e=>{
       e.preventDefault()
@@ -131,7 +134,10 @@ function setupReferences(){
   view.oncopy=view.oncut=e=>{
     if(getSelection().isCollapsed)return
     e.preventDefault()
-    e.clipboardData.setData('text/plain',getSelection().toString())
+    // Selection.toString() serializes painted layout (including flex boxes).
+    // Range offsets instead map directly to the original ID-bearing draft.
+    capture()
+    e.clipboardData.setData('text/plain',source.value.slice(source.selectionStart,source.selectionEnd))
     if(e.type==='cut')document.execCommand('delete')
   }
   source.addEventListener('paste',e=>{

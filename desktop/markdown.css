@@ -11,10 +11,19 @@
 #mdEditor{display:grid;grid-template-columns:minmax(0,1fr);gap:12px;margin-bottom:6px}
 #mdEditor:has(#mdPreview:not([hidden])){grid-template-columns:repeat(2,minmax(0,1fr))}
 #mdBar:not([hidden])+#mdEditor{margin-bottom:12px}
+#mdBar:not([hidden])+#mdEditor:has(#mdPreview:not([hidden]))::before,
+#mdBar:not([hidden])+#mdEditor:has(#mdPreview:not([hidden]))::after{font:550 11px/18px "Segoe UI","Microsoft YaHei UI",sans-serif;color:#847a70;padding:0 5px;grid-row:1}
+#mdEditor:has(#mdPreview:not([hidden]))::before{content:'Markdown';grid-column:1}
+#mdEditor:has(#mdPreview:not([hidden]))::after{content:'实时预览';grid-column:2;padding-left:12px}
+#mdEditor:has(#mdPreview:not([hidden])){row-gap:5px}
+#mdBar:not([hidden])+#mdEditor:has(#mdPreview:not([hidden])) :is(#refInput,#input){padding:10px 5px}
+#mdEditor #mdPreview{background:#faf9f7;border:1px solid #f0ede9;border-radius:11px;padding:9px 13px}
+#mdPreview :is(h1,h2,h3){line-height:1.55}
+#mdPreview pre{background:white;border:1px solid #ebe7e1;padding:10px 12px}
 #mdBar:not([hidden])+#mdEditor :is(#input,#refInput),#mdPreview{font-size:14px;height:clamp(126px,24vh,265px);overflow:auto;scrollbar-width:thin;line-height:1.7}
 #mdBar:not([hidden])+#mdEditor :is(#input,#refInput){font-family:Consolas,"Microsoft YaHei UI",monospace;padding:5px 6px 5px 2px;tab-size:4}
 #mdPreview{user-select:text;overflow-wrap:anywhere;padding:5px 9px 5px 16px;border-left:1px solid #ece5dc;outline-offset:-2px}
-#mdPreview:empty::before{content:"实时预览";color:#968b80;font-size:13px}
+#mdPreview:empty::before{content:"输入后在这里查看排版";color:#968b80;font-size:13px}
 #mdPreview.plain{white-space:pre-wrap}
 .msg.user.markdown{min-width:0}
 .msg.user.markdown :is(pre,code,th){background:#ffffffbd}
@@ -27,5 +36,7 @@
   #mdBar{align-items:flex-start}
   #mdEditor:has(#mdPreview:not([hidden])){grid-template-columns:minmax(0,1fr)}
   #mdBar:not([hidden])+#mdEditor:has(#mdPreview:not([hidden])) :is(#input,#refInput),#mdPreview{height:15vh;max-height:135px}
-  #mdPreview{border-left:0;border-top:1px solid #ece5dc;padding:9px 5px}
+  #mdBar:not([hidden])+#mdEditor:has(#mdPreview:not([hidden]))::after{grid-row:3;grid-column:1}
+  #mdBar:not([hidden])+#mdEditor:has(#mdPreview:not([hidden])) :is(#refInput,#input){grid-row:2}
+  #mdEditor #mdPreview{grid-row:4}
 }

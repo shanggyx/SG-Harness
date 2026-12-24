@@ -7,18 +7,19 @@
 <link rel="stylesheet" href="markdown.css">
 <link rel="stylesheet" href="math/katex.min.css"><link rel="stylesheet" href="revisions.css"><link rel="stylesheet" href="commands.css">
 <link rel="stylesheet" href="sharing.css">
+<link rel="stylesheet" href="explorer.css">
 </head>
 <body class="starting">
 <section id="lockScreen"></section>
 <dialog id="profileSaved" aria-labelledby="savedTitle"><div class="seal"><i data-lucide="circle-check"></i></div><h2 id="savedTitle">账户信息已更新</h2><p>快捷登录和 Windows Hello 绑定已清除。下次登录请使用新密码。</p><form method="dialog" class="row"><div class="grow"></div><button class="primary">知道了</button></form></dialog>
-<dialog id="consent" aria-labelledby="question" aria-describedby="detail scope"><form method="dialog"><div class="seal"><i data-lucide="shield-check"></i></div><h2 id="question"></h2><p id="detail"></p><pre id="scope"></pre><div class="row"><div class="grow"></div><button value="cancel" autofocus>取消</button><button value="yes" id="yes" class="primary">确认</button></div></form></dialog>
+<dialog id="consent" aria-labelledby="question" aria-describedby="detail scope"><form method="dialog"><div class="seal"><i data-lucide="shield-check"></i></div><h2 id="question"></h2><p id="detail"></p><pre id="scope"></pre><button id="previewFiles" value="files" hidden><i data-lucide="folder-open"></i>浏览当前项目文件<i data-lucide="arrow-right"></i></button><div class="row"><div class="grow"></div><button value="cancel" autofocus>取消</button><button value="yes" id="yes" class="primary">确认</button></div></form></dialog>
 <dialog id="nameDialog" aria-labelledby="nameLabel"><form id="renameForm">
 <h2 id="nameLabel">重命名会话</h2><label>会话名称<input id="chatName" maxlength="96" required autocomplete="off"></label>
 <div id="chatCode"></div><p id="nameWarning" role="alert"></p>
 <div class="row"><div class="grow"></div><button type="button" class="close">取消</button><button class="primary" id="saveName">保存</button></div>
 </form></dialog>
 <nav>
-  <div class="brand"><span class="mark"><i data-lucide="layers"></i></span>SG Harness <small>3.8.11</small></div>
+  <div class="brand"><span class="mark"><i data-lucide="layers"></i></span>SG Harness <small>3.8.12</small></div>
   <button id="new"><i data-lucide="square-pen"></i>新建会话<kbd>Ctrl N</kbd></button>
   <button id="folder"><i data-lucide="folder-open"></i>打开项目<kbd>Ctrl O</kbd></button>
   <button id="goals"><i data-lucide="target"></i>目标与委派</button>
@@ -31,15 +32,15 @@
   </div>
   <div id="chatMenu" popover></div>
   <section id="history" aria-busy="true"><div class="recentSkeleton" aria-label="正在载入最近会话" role="status"><i></i><i></i><i></i><i></i></div></section>
-  <div class="foot"><button id="releases"><i data-lucide="history"></i>更新日志<kbd id="releaseTag">v3.8.11</kbd></button>
+  <div class="foot"><button id="releases"><i data-lucide="history"></i>更新日志<kbd id="releaseTag">v3.8.12</kbd></button>
   <button id="settings"><i data-lucide="settings"></i>设置<kbd>Ctrl ,</kbd></button>
   <button id="profile"><b id="initial"></b><span id="profileName"></span><i data-lucide="chevrons-up-down"></i></button><div class="health"><b></b><span id="health">正在启动执行引擎…</span></div></div>
 </nav>
 <main>
 <header><i data-lucide="folder"></i><strong id="project">草稿</strong><span>/</span><span id="title">新会话</span>
 <div class="grow"></div><button id="diff" title="查看 Git 变更"><i data-lucide="git-compare"></i>变更</button>
-<button id="preview" title="浏览器预览"><i data-lucide="app-window"></i>预览</button>
-<button id="panel" title="项目面板"><i data-lucide="panel-right"></i></button></header>
+<button id="preview" title="启动网页项目并在浏览器中预览"><i data-lucide="app-window"></i>预览</button>
+<button id="panel" title="项目文件" aria-label="项目文件" aria-controls="aside"><i data-lucide="panel-right"></i></button></header>
 <div class="desk">
 <article>
 <section id="feed">
@@ -50,7 +51,7 @@
     <h1 id="greeting">今天想做点什么？</h1>
     <button id="chooseFolder"><i data-lucide="folder-open"></i><span id="working">草稿</span><i data-lucide="chevron-down"></i></button>
   </div></div><div id="messages"></div></section><div id="startTools"><div class="suggest">
-  <button data-prompt="/files"><i data-lucide="files"></i>浏览项目</button>
+  <button id="browseFiles"><i data-lucide="files"></i>浏览项目</button>
   <button data-prompt="只读审查这个项目，按优先级列出潜在问题，并标出文件路径。"><i data-lucide="scan-search"></i>审查代码</button>
   <button data-prompt="帮我实现一个"><i data-lucide="blocks"></i>开发功能</button>
   </div>
@@ -93,10 +94,38 @@
   <div id="activityList"></div>
   <div class="actFoot">只显示执行端公开的摘要和动作。部分客户端仅返回最终结果。</div>
 </aside>
-<aside id="aside">
-<div class="row"><strong>项目文件</strong><div class="grow"></div><button id="add" title="新建文件"><i data-lucide="file-plus"></i></button><button id="reload" title="刷新"><i data-lucide="refresh-cw"></i></button></div>
-<input id="search" placeholder="筛选文件路径"><section id="files"></section>
-<section class="metrics"><div class="row"><strong>最近一次执行</strong><div class="grow"></div><i data-lucide="activity"></i></div>
+<aside id="aside" aria-label="项目文件" hidden>
+  <div id="fileResize" role="separator" tabindex="0" aria-orientation="vertical" aria-label="调整文件面板宽度" title="拖动调整宽度 · 双击恢复"></div>
+  <section id="fileExplorer">
+    <div class="fileBar"><i data-lucide="folders"></i><strong>项目文件</strong><span id="fileCount"></span><div class="grow"></div>
+      <button id="add" title="新建文件" aria-label="新建文件"><i data-lucide="file-plus-2"></i></button>
+      <button id="reload" title="刷新文件" aria-label="刷新文件"><i data-lucide="refresh-cw"></i></button>
+      <button id="hideFiles" title="关闭面板" aria-label="关闭面板"><i data-lucide="x"></i></button>
+    </div>
+    <label class="fileFilter"><i data-lucide="search"></i><input id="search" type="search" placeholder="搜索文件或路径" aria-label="搜索文件或路径" autocomplete="off" spellcheck="false"></label>
+    <section id="files" aria-label="项目文件树"></section>
+    <div id="fileLimit" hidden>仅列出前 400 个文件</div>
+  </section>
+  <section id="fileReader" hidden>
+    <div class="fileBar">
+      <button id="fileBack" title="返回文件列表 · Esc" aria-label="返回文件列表"><i data-lucide="arrow-left"></i></button>
+      <strong id="fileName"></strong><div class="grow"></div>
+      <button id="filePathCopy" title="复制相对路径" aria-label="复制相对路径"><i data-lucide="link-2"></i></button>
+      <button id="fileExpand" title="展开预览" aria-label="展开预览" aria-pressed="false"><i data-lucide="maximize-2"></i></button>
+      <button id="fileClose" title="关闭面板" aria-label="关闭面板"><i data-lucide="x"></i></button>
+    </div>
+    <div id="fileCrumb"></div>
+    <div id="fileTools">
+      <div id="fileFormats" hidden><button id="fileRich" aria-pressed="true">预览</button><button id="fileRaw" aria-pressed="false">源码</button></div>
+      <span id="fileType"></span><div class="grow"></div>
+      <button id="fileWrap" title="自动换行" aria-label="自动换行" aria-pressed="true"><i data-lucide="wrap-text"></i></button>
+      <button id="fileCopy" title="复制文件内容" aria-label="复制文件内容"><i data-lucide="copy"></i></button>
+      <button id="fileEdit" title="编辑文件" aria-label="编辑文件"><i data-lucide="pencil"></i></button>
+    </div>
+    <div id="fileBody" tabindex="0" aria-label="文件内容"></div>
+    <div id="fileInfo"></div>
+  </section>
+<section class="metrics"><button id="fileStats" aria-expanded="true"><i data-lucide="activity"></i>最近一次执行<div class="grow"></div><i data-lucide="chevron-up"></i></button>
 <div>验收状态<b id="status">等待任务</b></div><div>执行耗时<b id="time">—</b></div><div>首个响应<b id="ttft">—</b></div><div title="服务端已缓存输入 Token / 输入 Token，数据不全时显示 —">模型缓存命中率<b id="cache">—</b></div>
 <button id="insights">查看用量统计 <i data-lucide="arrow-up-right"></i></button>
 </section>

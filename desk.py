@@ -435,6 +435,17 @@ class Desktop(Dispatch, WorkbenchRuntime):
             return self.resolve_approval(data["id"], data["allow"] is True)
         if op == "steer":
             return self.steer(data["prompt"])
+        if op == "read":
+            # Preview is read-only and may run while the agent works.
+            p = self._resolve_ws_file(data["path"])
+            if not p.is_file() or p.stat().st_size > 512000:
+                raise ValueError("仅支持 512 KB 内的 UTF-8 文本")
+            with p.open("rb") as stream:
+                revision = str(os.fstat(stream.fileno()).st_mtime_ns)
+                raw = stream.read(512001)
+            if len(raw) > 512000 or b"\0" in raw:
+                raise ValueError("仅支持 512 KB 内的 UTF-8 文本")
+            return dict(text=raw.decode("utf8"), mtime=revision)
         if self._running:
             raise ValueError("请先等待本轮执行完成")
         if op in ("board", "goal", "accounts", "account", "routePreview"):
@@ -483,13 +494,6 @@ class Desktop(Dispatch, WorkbenchRuntime):
             with process_lock(path.with_name("run.lock")):
                 path.rename(path.with_name(f"archived-{time.time_ns()}.json"))
             return True
-        if op == "read":
-            p = self._resolve_ws_file(data["path"])
-            if p.stat().st_size > 512000 or b"\0" in p.read_bytes()[:8192]:
-                raise ValueError("仅支持 512 KB 内的 UTF-8 文本")
-            return dict(
-                text=p.read_bytes().decode("utf8"), mtime=str(p.stat().st_mtime_ns)
-            )
         if op == "save":
             p = self._resolve_ws_file(data["path"])
             revision = str(p.stat().st_mtime_ns) if p.exists() else None

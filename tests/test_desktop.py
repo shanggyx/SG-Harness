@@ -33,6 +33,18 @@ class DesktopTest(unittest.TestCase):
             self.rt.handle("save",dict(path="../b",text="oops"))
         self.assertEqual(rev,self.rt.handle("read",dict(path="a.txt"))["mtime"])
 
+    def test_preview_during_task(self):
+        (self.ws / 'note.md').write_bytes(b'hello')
+        (self.ws / 'large.txt').write_bytes(b'x' * 512001)
+        (self.ws / 'binary.txt').write_bytes(b'text\x00')
+        self.rt._running = True
+        self.assertEqual(self.rt.handle("read", {"path": "note.md"})["text"], "hello")
+        for name in ("../note.md", "large.txt", "binary.txt"):
+            with self.assertRaises(ValueError):
+                self.rt.handle("read", {"path": name})
+        with self.assertRaises(ValueError):
+            self.rt.handle("save", {"path": "new.txt", "text": "blocked"})
+
     def test_scope_end_to_end(self):
         with patch("desk.send"), patch("connections.run_cli",return_value="stub") as invoke:
             for mode,read,full in [("readonly",True,False),("default",False,False),("full",False,True)]:
