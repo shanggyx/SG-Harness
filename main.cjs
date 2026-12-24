@@ -55,9 +55,11 @@ ipcMain.on('captureAttachment',e=>{
   try{e.returnValue=clip.capture()}catch(err){e.returnValue={error:err.message}}
 })
 app.on('will-quit',()=>clip.clear())
+const pictures=new (require('./lib/project-pictures.cjs'))()
 const assets=()=>library??=new (require('./lib/assets.cjs').Library)(accounts)
 async function serveAsset(op,data){
-  const store=assets(),id=data.id
+  const id=data.id
+  const store=pictures.items.has(id)&&['assetCopy','assetExport'].includes(op)?await pictures.open(id):assets()
   switch(op){
     case 'assetPaste':return clip.paste(store,data)
     case 'assetCopy':
@@ -86,6 +88,7 @@ async function serveAsset(op,data){
 function stop(){
   if(busy)throw Error('请等待任务结束后再切换账户')
   clip.clear()
+  pictures.items.clear()
   library?.close();library=null;proposed=null
   const prev=worker
   worker=null
@@ -138,6 +141,7 @@ ipcMain.handle('desk',async(e,op,data,generation)=>{
     if(busy)throw Error('请等待任务结束')
   }
   const result=await accounts.dispatch(op,data,generation,serve,stop)
+  if(op==='open'||op==='files')pictures.refresh(result)
   if(op==='session')result.smoke=smoke&&!process.argv.includes('--quota-check')
   return result
 })
@@ -281,7 +285,10 @@ async function serve(op,data){
     protocol.handle('harness-media',async req=>{
       const match=/^harness-media:\/\/local\/(\d+)\/([a-f0-9-]{36})$/.exec(req.url)
       if(!match||!['GET','HEAD'].includes(req.method))return new Response(null,{status:404})
-      try{return await accounts.dispatch('previewAsset',{},Number(match[1]),()=>assets().response(req,match[2]),stop)}
+      try{return await accounts.dispatch('previewAsset',{},Number(match[1]),async()=>{
+        const store=pictures.items.has(match[2])?await pictures.open(match[2]):assets()
+        return store.response(req,match[2])
+      },stop)}
       catch{return new Response(null,{status:403})}
     })
     setInterval(async()=>{

@@ -78,6 +78,6 @@ async function runFolder(prompt,request,turn){
     metrics(session.stats)
     persist()
     setBusy(false)
-    $('input').focus()
+    focusComposer()
   }
 }

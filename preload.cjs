@@ -13,7 +13,7 @@ contextBridge.exposeInMainWorld('desk',{
 // Explorer's CF_HDROP and bitmap-only screenshots are not always exposed
 // through Chromium's DataTransfer. Only consume a real user paste gesture.
 window.addEventListener('keydown',e=>{
-  if(!e.isTrusted||e.isComposing||e.target?.id!=='input'||e.altKey||
+  if(!e.isTrusted||e.isComposing||!['input','refInput'].includes(e.target?.id)||e.altKey||
      !(e.ctrlKey&&e.key.toLowerCase()==='v'||e.shiftKey&&e.key==='Insert'))return
   const result=ipcRenderer.sendSync('captureAttachment')
   if(!result)return

@@ -73,6 +73,7 @@ function createChatSidebar(state){
       const index=rows.map(({items,...r})=>({...r,paged:true}))
       if(!await privateHistory.setItem('sessions',JSON.stringify(index),pages,null,row.id))return
       historyRows=rows
+      refreshReferences()
       for(const key of ['pins','order'])state[key]=state[key].filter(id=>id!==row.id)
       if(!rows.some(r=>r.workspace===row.workspace)){
         for(const key of ['projects','collapsed'])state[key]=state[key].filter(path=>path!==row.workspace)
@@ -90,6 +91,7 @@ function createChatSidebar(state){
       const button=btn(menu,id,label,()=>{menu.hidePopover();fn()},glyph)
       button.append(label)
     }
+    action('copyChat','复制会话链接','Link2',()=>copyChatLink(row))
     action('renameChat','重命名会话…','Pencil',()=>renameChat(row))
     action('pinChat',pinned?'取消置顶会话':'置顶会话',pinned?'PinOff':'Pin',()=>toggle('pins',row.id,true))
     action('pinProject',project?'取消置顶项目':'置顶所在项目',project?'FolderMinus':'FolderUp',()=>toggle('projects',row.workspace,true))

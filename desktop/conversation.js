@@ -1,17 +1,19 @@
 'use strict'
 // One display-only renderer for drafts, user messages and model responses.
+const replyPictures=[]
 const chatMarkdown = new marked.Marked({gfm:true,breaks:true,renderer:{
   checkbox({checked}){return checked?'☑ ':'☐ '},
   html(token){return token.text.replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;')},
-  image(token){return this.parser.parseInline(token.tokens||[])}
+  image(token){return '<span data-picture="'+(replyPictures.push({alt:token.text,href:token.href})-1)+'"></span>'}
 }})
 const mathParser=mathMarkdown(chatMarkdown)
-function renderMarkdown(node,text){
+function renderMarkdown(node,text,item){
+  replyPictures.length=0
   node.classList.add('markdown')
   try{
     const fragment=DOMPurify.sanitize(mathParser.parse(text),{
       ALLOWED_TAGS:['p','br','strong','em','del','ul','ol','li','h1','h2','h3','h4','h5','h6','hr','span','a','blockquote','pre','code','table','thead','tbody','tr','th','td'],
-      ALLOWED_ATTR:['href','title','start','data-eq'],ALLOW_DATA_ATTR:false,ALLOW_ARIA_ATTR:false,RETURN_DOM_FRAGMENT:true
+      ALLOWED_ATTR:['href','title','start','data-eq','data-picture'],ALLOW_DATA_ATTR:false,ALLOW_ARIA_ATTR:false,RETURN_DOM_FRAGMENT:true
     })
     for(const a of fragment.querySelectorAll('a')){
       const href=a.getAttribute('href')||''
@@ -24,6 +26,12 @@ function renderMarkdown(node,text){
     }
     for(const li of fragment.querySelectorAll('li'))if(/^[☑☐] /.test(li.textContent))li.classList.add('mdTask')
     mathParser.render(fragment)
+    if(chatToken.test(text))decorateReferences(fragment)
+    for(const target of fragment.querySelectorAll('span[data-picture]')){
+      const picture=replyPictures[Number(target.dataset.picture)]
+      target.textContent=picture?.alt||'图片'
+      if(picture&&node.classList.contains('bot')&&!item?.excluded)replyImage(target,picture,item)
+    }
     node.replaceChildren(fragment)
   }catch{node.textContent=text}
 }

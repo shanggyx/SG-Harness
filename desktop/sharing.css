@@ -1,0 +1,30 @@
+#studio #goalList .goalHeading{display:flex;align-items:center;justify-content:space-between;gap:16px;line-height:1.55}
+.goalHeading strong{min-width:0;overflow-wrap:anywhere}
+.goalCount{flex:none;font-size:12px;font-weight:600;color:#72665c;border-radius:8px;background:#f5f3f1;padding:3px 9px;font-variant-numeric:tabular-nums;white-space:pre}
+#studio .goalCount.active,#studio .goalCount.completed{color:#28634e;background:#eaf5f0}
+#studio #goalList progress{margin:12px 0}
+#refInput{padding:0 4px;font-size:15px;line-height:1.65;min-height:4.95em;max-height:24vh;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;outline:none;user-select:text}
+.chatRef{display:inline-flex;align-items:center;gap:5px;padding:1px 6px;margin:0 2px;vertical-align:middle;max-width:100%;font-size:0;color:#175fa5;background:#edf5ff;border-radius:6px;cursor:pointer;user-select:all}
+.chatRef::after{content:attr(data-label);font:600 14px/1.55 "Segoe UI","Microsoft YaHei UI",sans-serif;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:min(355px,38vw)}
+.chatRef svg{width:14px;height:14px;flex:none;pointer-events:none}
+.chatRef:hover,.chatRef:focus-visible{background:#dcecff;outline:1px solid #a7d0fb}
+.chatRef[aria-disabled=true]{color:#82746a;background:#f4f1ee}
+#attached .assetRow:has(img) button:first-child,.assetRow img,.replyImage{cursor:zoom-in}
+#attached .assetRow img,.msg .assetRow img{width:50px;height:50px}
+.msg .replyImage{display:block;margin:10px 0;max-width:100%;padding:0;overflow:hidden;border-radius:12px;border:1px solid var(--line)}
+.replyImage img{display:block;max-width:min(100%,620px);max-height:38vh;object-fit:contain}
+#assetView.imageLightbox{position:fixed;inset:0;margin:0;padding:0;max-width:none;max-height:none;width:100vw;height:100vh;color:white;overflow:hidden;box-shadow:none;border:none;border-radius:0;background:#151619eb}
+#assetView.imageLightbox[open]{display:grid;grid-template-rows:58px minmax(0,1fr) 56px}
+#assetView.imageLightbox::backdrop{background:#16191f60;backdrop-filter:blur(8px)}
+.imageLightbox>.row{padding:0 24px;cursor:zoom-out}
+.imageLightbox #assetTitle{font-size:14px;font-weight:500}
+.imageLightbox #assetSize{color:#dadbe0;font-size:12px}
+.imageLightbox #assetClose,.imageLightbox #assetSave{background:#ffffff18;color:white;border:1px solid #ffffff20;padding:8px 12px}
+.imageLightbox #assetClose:hover,.imageLightbox #assetSave:hover{background:#ffffff30}
+.imageLightbox #assetContent{display:flex;min-height:0;overflow:auto;margin:0;padding:0;border-radius:0;cursor:zoom-out;color:white;background:none}
+.imageLightbox #assetContent img{display:block;flex:none;margin:auto;max-height:100%;max-width:94vw;cursor:zoom-in;box-shadow:0 10px 40px #0004}
+.imageLightbox.original #assetContent img{max-width:none;max-height:none;cursor:zoom-out}
+#pictureMenu{position:fixed;inset:auto;margin:0;width:178px;padding:5px;box-shadow:0 8px 30px #201b172b;border:1px solid #e6ded5;border-radius:12px;background:#fff;color:#382f29}
+#pictureMenu button{width:100%;justify-content:flex-start;gap:11px;font-size:13px;padding:8px 10px}
+#pictureMenu button:hover,#pictureMenu button:focus-visible{background:#f7f2ec;outline:none}
+#pictureMenu svg{width:15px;height:15px;color:#796f67}

@@ -6,6 +6,7 @@
 <link rel="stylesheet" href="sidebar.css">
 <link rel="stylesheet" href="markdown.css">
 <link rel="stylesheet" href="math/katex.min.css"><link rel="stylesheet" href="revisions.css"><link rel="stylesheet" href="commands.css">
+<link rel="stylesheet" href="sharing.css">
 </head>
 <body class="starting">
 <section id="lockScreen"></section>
@@ -17,7 +18,7 @@
 <div class="row"><div class="grow"></div><button type="button" class="close">取消</button><button class="primary" id="saveName">保存</button></div>
 </form></dialog>
 <nav>
-  <div class="brand"><span class="mark"><i data-lucide="layers"></i></span>SG Harness <small>3.8.10</small></div>
+  <div class="brand"><span class="mark"><i data-lucide="layers"></i></span>SG Harness <small>3.8.11</small></div>
   <button id="new"><i data-lucide="square-pen"></i>新建会话<kbd>Ctrl N</kbd></button>
   <button id="folder"><i data-lucide="folder-open"></i>打开项目<kbd>Ctrl O</kbd></button>
   <button id="goals"><i data-lucide="target"></i>目标与委派</button>
@@ -30,7 +31,7 @@
   </div>
   <div id="chatMenu" popover></div>
   <section id="history" aria-busy="true"><div class="recentSkeleton" aria-label="正在载入最近会话" role="status"><i></i><i></i><i></i><i></i></div></section>
-  <div class="foot"><button id="releases"><i data-lucide="history"></i>更新日志<kbd id="releaseTag">v3.8.10</kbd></button>
+  <div class="foot"><button id="releases"><i data-lucide="history"></i>更新日志<kbd id="releaseTag">v3.8.11</kbd></button>
   <button id="settings"><i data-lucide="settings"></i>设置<kbd>Ctrl ,</kbd></button>
   <button id="profile"><b id="initial"></b><span id="profileName"></span><i data-lucide="chevrons-up-down"></i></button><div class="health"><b></b><span id="health">正在启动执行引擎…</span></div></div>
 </nav>
@@ -67,6 +68,7 @@
   <button id="mdPreviewToggle" aria-pressed="true" aria-controls="mdPreview" title="切换实时预览"><i data-lucide="columns-2"></i>预览</button>
 </div>
 <div id="mdEditor">
+  <div id="refInput" hidden contenteditable="plaintext-only" role="textbox" aria-multiline="true" aria-label="消息，包含会话引用"></div>
   <textarea id="input" aria-controls="cmdList" aria-autocomplete="list" aria-expanded="false" rows="3" aria-label="消息，支持 Markdown" placeholder="描述任务，或输入 / 查看本地命令…"></textarea>
   <section id="mdPreview" aria-label="Markdown 实时预览" tabindex="0" class="markdown" hidden></section>
 </div>

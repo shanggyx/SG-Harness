@@ -68,10 +68,11 @@ function setupMarkdownEditor(){
   }
   function followInput(){
     if(preview.hidden)return
-    const range=input.scrollHeight-input.clientHeight
-    if(range>0)preview.scrollTop=input.scrollTop/range*(preview.scrollHeight-preview.clientHeight)
+    const field=input.hidden?$("refInput"):input
+    const range=field.scrollHeight-field.clientHeight
+    if(range>0)preview.scrollTop=field.scrollTop/range*(preview.scrollHeight-preview.clientHeight)
   }
-  input.addEventListener('scroll',followInput)
+  for(const field of [input,$('refInput')])field.addEventListener('scroll',followInput)
   function refresh(){
     if(preview.hidden||previous===input.value)return
     previous=input.value
@@ -94,18 +95,19 @@ function setupMarkdownEditor(){
     if(preview.hidden){previous=undefined;preview.replaceChildren()}
     hint()
     refresh()
-    input.focus()
+    focusComposer()
   }
   function edit(kind){
-    input.focus()
+    focusComposer()
+    referenceEditor.capture()
     const x=markdownEdit(input.value,input.selectionStart,input.selectionEnd,kind)
-    input.setSelectionRange(x.start,x.end)
+    referenceEditor.select(x.start,x.end)
     // Native text insertion keeps Ctrl+Z in the same undo history as typing.
     if(!document.execCommand(x.text?'insertText':'delete',false,x.text)){
       input.setRangeText(x.text,x.start,x.end)
       input.dispatchEvent(new Event('input',{bubbles:true}))
     }
-    input.setSelectionRange(x.start+x.offset,x.start+x.offset+x.count)
+    referenceEditor.select(x.start+x.offset,x.start+x.offset+x.count)
   }
   for(const [kind,glyph,label,key] of tools){
     const b=document.createElement('button')

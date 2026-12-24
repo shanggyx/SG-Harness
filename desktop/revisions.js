@@ -47,6 +47,7 @@ async function renameChat(row){
       const index=sessionIndex(historyRows.map(x=>x===row?changed:x))
       if(!await privateHistory.setItem('sessions',index,historyRows.filter(x=>!x.paged).map(displayPage)))return
       Object.assign(row,{title,nameHash,renamed:true})
+      refreshReferences()
       if(session===row)$('title').textContent=title
       if(session.parentId===row.id&&$('backToParent'))$('backToParent').title=title
       history()
@@ -110,14 +111,14 @@ function startEdit(item,retry){
   const text=users.map(m=>m.text).join('\n')
   putDraft({text,assets:original.attachments||[],edit})
   draftChanged()
-  $('input').focus()
-  if(!retry)$('input').setSelectionRange(text.length,text.length)
+  focusComposer()
+  if(!retry)referenceEditor.select(text.length,text.length)
 }
 function cancelEdit(){
   if(!pendingEdit||switchingChat)return
   putDraft(pendingEdit.prior)
   draftChanged()
-  $('input').focus()
+  focusComposer()
 }
 function snapshot(row){
   return structuredClone({items:row.items,entries:row.journal,stats:row.stats,focus:row.focus,

@@ -23,6 +23,7 @@ function renderAssets(container,items,mode='history'){
       const img=document.createElement('img')
       img.src=mediaURL(a);img.alt='';img.loading='lazy'
       view.append(img)
+      bindPicture(view,a,mode==='queue')
     }else{
       const ext=document.createElement('b')
       ext.textContent=(a.name.includes('.')?a.name.split('.').pop():'FILE').toUpperCase().slice(0,5)
@@ -37,8 +38,7 @@ function renderAssets(container,items,mode='history'){
         const button=localButton(image?'复制图片':'复制文件',async()=>{
           button.disabled=true
           try{
-            await call('assetCopy',{id:a.id,image})
-            toast(image?'图片已复制':'已复制文件，请在 10 分钟内粘贴，退出或切换账户后失效')
+            await copyAsset(a,image)
           }catch(e){failed(e)}finally{button.disabled=false}
         })
         button.className='assetCopy'
@@ -54,7 +54,7 @@ function renderAssets(container,items,mode='history'){
       row.append(remove)
     }
     if(mode==='library'){
-      if(!a.broken)row.append(localButton('附到对话',()=>{queueAsset(a);$('config').close();$('input').focus()}))
+      if(!a.broken)row.append(localButton('附到对话',()=>{queueAsset(a);$('config').close();focusComposer()}))
       row.append(localButton('删除',async()=>{
         if(!await consent('删除本机附件？','历史消息将无法再打开此附件。已导出的副本不会被删除。\n'+a.name,'删除'))return
         try{await call('assetRemove',{id:a.id});window.queuedAssets=queuedAssets.filter(x=>x.id!==a.id);drawQueue();await refreshStorage()}
@@ -67,14 +67,18 @@ function renderAssets(container,items,mode='history'){
 }
 function previewAsset(a){
   $('assetTitle').textContent=a.name
-  $('assetSize').textContent=bytesLabel(a.size)
+  $('assetSize').textContent=a.size==null?'项目图片':bytesLabel(a.size)
   const kind=a.mime.split('/')[0]
-  const pane=$('assetContent')
+  const pane=$('assetContent'),dialog=$('assetView')
+  dialog.classList.toggle('imageLightbox',kind==='image')
+  dialog.classList.remove('original')
+  if(kind==='image')$('assetSize').textContent+='  ·  双击缩放  ·  右键更多  ·  Esc 关闭'
   pane.replaceChildren()
   if(['image','audio','video'].includes(kind)){
     const el=document.createElement(kind==='image'?'img':kind)
     el.controls=true
     el.onerror=()=>{if(el.isConnected)pane.textContent='附件不可用或格式不支持，可尝试另存为。'}
+    if(kind==='image')bindPicture(el,a,false,true)
     el.src=mediaURL(a)
     pane.append(el)
   }else pane.textContent='此格式仅支持另存为。不会自动解压或执行。'
@@ -194,7 +198,9 @@ async function refreshStorage(){
   }
   get('cancelStorage').onclick=()=>call('cancelStorage').then(refreshStorage).catch(failed)
   get('assetClose').onclick=()=>get('assetView').close()
-  get('assetView').onclose=()=>get('assetContent').replaceChildren()
+  get('assetView').onclose=()=>{
+    if(!get('assetView').open)get('assetContent').replaceChildren()
+  }
   get('attach').onclick=()=>get('attachFiles').click()
   get('attachFiles').onchange=e=>{importAssets(e.target.files);e.target.value=''}
   document.addEventListener('dragover',e=>e.preventDefault())
@@ -217,7 +223,7 @@ async function refreshStorage(){
     }catch(err){failed(err)}
     finally{window.uploading=false;get('attach').disabled=false;update()}
   })
-  get('input').addEventListener('paste',e=>{
+  for(const field of [get('input'),get('refInput')])field.addEventListener('paste',e=>{
     const data=e.clipboardData
     if(!data)return
     const files=data.files.length?Array.from(data.files):Array.from(data.items).filter(x=>x.kind==='file').map(x=>x.getAsFile()).filter(Boolean)

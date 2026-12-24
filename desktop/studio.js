@@ -146,8 +146,11 @@ function renderGoals({goals,jobs}){
     const n=g.evidence.length, id=g.id
     const status={active:'进行中',paused:'暂停',archived:'归档',completed:'已验收'}[g.status]
     const card=el($('goalList'),'div','','card')
-    el(card,'strong',g.title+'  ·  '+status+'  '+n+'/'+g.steps.length)
+    const heading=el(card,'div','','goalHeading')
+    el(heading,'strong',g.title)
+    el(heading,'span',status+'  '+n+'/'+g.steps.length,'goalCount '+g.status)
     const progress=el(card,'progress')
+    progress.setAttribute('aria-label',g.title+' · '+status)
     progress.max=g.steps.length
     progress.value=n
     el(card,'p','验收要求 · '+g.criteria)

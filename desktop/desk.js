@@ -128,7 +128,7 @@ async function switchChat(row){
     for(const node of document.querySelectorAll('main,nav>button,.foot'))node.inert=false
     $('feed').setAttribute('aria-busy','false')
     switchingChat=false
-    $('input').focus()
+    focusComposer()
     if(queuedChat){const next=queuedChat;queuedChat=null;await switchChat(next)}
   }
 }
@@ -211,7 +211,7 @@ function show(kind,text,source,attachments,target,item){
   div.className='msg '+kind
   if(kind==='bot')div.dataset.source=source||'助手'
   if(kind==='bot'&&item?.turn&&item.turn===current?.turn&&current.goal)div.dataset.goalTurn=item.turn
-  if(kind==='bot'||(kind==='user'&&!text.trimStart().startsWith('/')))renderMarkdown(div,text)
+  if(kind==='bot'||(kind==='user'&&!text.trimStart().startsWith('/')))renderMarkdown(div,text,item)
   else div.textContent=text
   if(attachments?.length)renderAssets(div,attachments)
   messageActions(div,item,text)
@@ -301,7 +301,7 @@ function reset(row,restoring=false){
   history()
   metrics(session.stats)
   update()
-  $('input').focus()
+  focusComposer()
 }
 function duration(n){return n==null?'—':n<1000?Math.round(n)+' ms':(n/1000).toFixed(2)+' s'}
 function metrics(m){
@@ -330,6 +330,7 @@ async function load(path){
   projectKey=view.projectKey
   workspace=view.workspace
   files=view.files
+  updateReplyImages()
   pending=view.pending
   $("continue").dataset.routed=view.routed?"1":""
   $('resume').hidden=!pending
@@ -530,7 +531,7 @@ $('accessMenu').addEventListener('beforetoggle',event=>{
 for(const b of document.querySelectorAll('[data-access]'))b.onclick=()=>{
   $('accessMenu').hidePopover()
   setPermission(b.dataset.access)
-  $('input').focus()
+  focusComposer()
 }
 $('draftProject').onclick=async()=>{
   if(running)return
@@ -545,9 +546,11 @@ $('continuity').onclick=()=>{
   update()
   toast(session.noHistory?'仅发送本轮消息，关闭期间的问答也不会加入后续上下文。':'已开启接续。执行模型可能来自其他供应商，将收到本会话的问答。')
 }
+const referenceEditor=setupReferences()
 const markdownEditor=setupMarkdownEditor()
 const commands=setupCommands()
 function update(){
+  referenceEditor.sync()
   markdownEditor.refresh()
   const p=conn.provider
   const turns=session&&!session.noHistory?session.journal.length:0
@@ -610,7 +613,7 @@ document.querySelectorAll('[data-prompt]').forEach(b=>b.onclick=()=>{
   $('input').value=t
   draftChanged()
   update()
-  $('input').focus()
+  focusComposer()
 })
 $('archive').onclick=async()=>{
   if(!running&&await consent('归档当前检查点？','将解除续跑锁定，已写入的文件会保留。','归档')){
@@ -746,7 +749,7 @@ async function finish(data){
   setBusy(false)
   if(current.goal)$('goalAction').textContent='查看目标'
   await load()
-  $('input').focus()
+  focusComposer()
 }
 window.desk.listen(({event,data})=>{
   if(event==='quit.request'){

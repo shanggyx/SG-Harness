@@ -17,6 +17,25 @@ const account=dir=>new Accounts(path.join(dir,'identity'),{isEncryptionAvailable
 const user={name:'Ada',password:'6WyxPsQ!'}
 const invoke=(store,op,data)=>store.dispatch(op,data,store.generation,()=>{},()=>{})
 async function run(){
+  const pictures=new (require('../lib/project-pictures.cjs'))()
+  const listing={workspace:root,projectKey:'a',files:['样例.png','../other.jpg','/root.png','test.svg','bad.jpg'].map(path=>({path}))}
+  pictures.refresh(listing)
+  assert.equal(pictures.items.size,2)
+  const sample=Buffer.from('89504e470d0a1a0a','hex')
+  const image=listing.files[0].picture
+  fs.writeFileSync(path.join(root,'样例.png'),sample)
+  fs.writeFileSync(path.join(root,'bad.jpg'),'plain text')
+  const store=await pictures.open(image)
+  assert.equal(store.get().mime,'image/png')
+  assert.deepEqual(Buffer.concat([...store.read()]),sample)
+  await store.export(image,path.join(root,'export.png'))
+  await assert.rejects(store.export(image,path.join(root,'export.png')))
+  await assert.rejects(pictures.open(listing.files[4].picture))
+  pictures.refresh(listing)
+  assert.equal(listing.files[0].picture,image)
+  pictures.refresh({...listing,projectKey:'b'})
+  await assert.rejects(pictures.open(image))
+  console.log('PASS project picture scope, signature, export and invalidation')
   const p=user.password
   assert.equal(passwordReport(p.slice(1)).level,0)
   assert.equal(passwordReport('password').level,0)
