@@ -37,11 +37,11 @@ function drawFolder(host,item){
   if(item.hint)actElement(box,'div','dirHint',item.hint)
   return box
 }
-async function runFolder(prompt,request){
-  if(!session.items.length)session.title=$('title').textContent=prompt.slice(0,34)
-  current={local:true,hiddenTurn:true,turn:crypto.randomUUID(),provider:'offline',at:Date.now()}
-  add('user',prompt)
-  $('input').value=''
+async function runFolder(prompt,request,turn){
+  delete session.draftOnly
+  if(!session.items.length&&!session.renamed)session.title=$('title').textContent=chatTitle(prompt.slice(0,34),session)
+  current={local:true,hiddenTurn:true,turn:turn||crypto.randomUUID(),provider:'offline',at:Date.now()}
+  if(!turn){add('user',prompt);$('input').value='';draftChanged()}
   setBusy(true)
   $('stop').hidden=true
   $('route').textContent='本机目录搜索 · 不调用模型'

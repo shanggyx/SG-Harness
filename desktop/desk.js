@@ -3,19 +3,25 @@ const $=id=>document.getElementById(id)
 const call=window.desk.call
 lucide.createIcons()
 const labels={router:"Agent Router · 自动委派",configured:'项目 API',api:'自定义 API',local:'本地模型',codex:'ChatGPT · Codex',agy:'Gemini · Antigravity',gemini:'Gemini CLI',cursor:'Cursor CLI',t3:'Cursor · T3 Code',github:'GitHub Copilot',pi:'Pi',opencode:'OpenCode',offline:'本地工具'}
-const states={local:'本地完成',completed_passed:'验证通过',completed_failed_acceptance:'验收失败',completed_unverified:'尚未验证',completed_needs_human:'待检查',sent:'已派发',paused:'已暂停',error:'执行失败'}
+const states={local:'本地完成',completed_passed:'验证通过',completed_failed_acceptance:'验收失败',completed_unverified:'未独立验收',completed_needs_human:'待检查',sent:'已派发',paused:'已暂停',error:'执行失败'}
 const modes={fast:'快速',balanced:'均衡',thorough:'深入'}
 const intents={build:'新建',iterate:'迭代',migration:'迁移',debug:'排错',inspect:'只读审查',explain:'解释',unclear:'待明确'}
 const api=p=>['configured','api','local'].includes(p)
 let info,workspace,projectKey,files=[],pending,conn={provider:'router'},readonly=false,permission='default',running=false,ready=false,preview=false
 let historyRows=JSON.parse(privateHistory.getItem('sessions')||'[]'),session,stream,started,timer,routeTimer,current,gateId,revision,crlf
+const knownTitles=new Set()
+for(const row of historyRows){
+  row.title=uniqueTitle(row.title,knownTitles)
+  knownTitles.add(nameKey(row.title))
+}
 const drafts={}
 const prefs=JSON.parse(privateHistory.getItem('preferences')||'[]')[0]||{}
 let turnInput=[],turnReply=''
 async function readDisplay(row){
   if(!row||row.items)return
   if(!row.paged)throw Error('缺少会话记录')
-  const page=await call('history',{name:'display-'+row.id})
+  const [page,draft]=await Promise.all(['display-','draft-'].map(prefix=>call('history',{name:prefix+row.id})))
+  hiddenData(row,'draft',JSON.parse(draft||'[]')[0])
   if(!page)throw Error('会话显示缓存不可用')
   row.items=JSON.parse(page)
 }
@@ -54,10 +60,10 @@ function saveJournal(){
   }
   return call('history',{name,value})
 }
-function planHistory(prompt=''){
+function planHistory(prompt='',row=session){
   const choice=prefs.budget||12288
   const budget=conn.provider==='local'?Math.min(choice,4096):choice
-  return contextPlan(session,projectKey,prompt,{budget})
+  return contextPlan(row,projectKey,prompt,{budget})
 }
 function consent(title,text,label,destructive=false){
   const d=$('consent')
@@ -138,7 +144,7 @@ function displayPage(row){
   return {id:row.id,items:'['+items.reverse().join(',')+']'}
 }
 function persist(){
-  if(!session.items.length)return
+  if(!session.items.length&&!session.draftOnly)return
   historyRows=[session,...historyRows.filter(r=>r.id!==session.id)]
   try{
     const changed=historyRows.filter(row=>row===session||!row.paged)
@@ -152,11 +158,12 @@ function persist(){
 }
 async function branchAt(item){
   if(running||switchingChat||!ready||window.uploading)return toast('请等待任务完成')
-  if($('input').value||queuedAssets.length)return toast('请先保存输入框里的草稿或附件')
+  if(pendingEdit)return toast('请先取消或发送编辑内容')
   if(session.projectKey!==projectKey)return toast('项目已变化，请重新打开会话')
   switchingChat=true
   try{
     const fork=forkChat(session,item,crypto.randomUUID())
+    fork.title=chatTitle(fork.title,fork)
     const rows=[fork,session,...historyRows.filter(r=>r!==session)]
     const pages=rows.filter(r=>!r.paged).map(displayPage)
     const index=rows.map(({items,...r})=>({...r,paged:true}))
@@ -194,6 +201,7 @@ function messageActions(div,item,raw){
     }catch(e){failed(e)}
   }
   if(['bot','user'].includes(item.kind)&&item.turn&&!item.old&&!item.excluded){
+    revisionButtons(actions,item,control)
     control('分支到新聊天','GitBranch').onclick=()=>branchAt(item).catch(failed)
   }
 }
@@ -255,12 +263,14 @@ function reset(row,restoring=false){
   if(session.projectKey&&session.projectKey!==projectKey){
     session.items.forEach(m=>m.excluded=true)
     session.journal=[]
+    delete session.draft
+    delete session.switches
     delete session.focus
     delete session.compactThrough
   }
   session.projectKey=projectKey
   $('title').textContent=session.title
-  window.resetAssets?.()
+  restoreDraft()
   $('messages').replaceChildren()
   $('welcome').hidden=false
   $('backToParent')?.remove()
@@ -273,7 +283,6 @@ function reset(row,restoring=false){
     back.onclick=()=>switchChat(parent)
     $('title').after(back)
   }
-  $('input').value=''
   document.body.classList.remove('opening')
   paintRecent()
   rememberView()
@@ -284,7 +293,8 @@ function reset(row,restoring=false){
 }
 function duration(n){return n==null?'—':n<1000?Math.round(n)+' ms':(n/1000).toFixed(2)+' s'}
 function metrics(m){
-  $('status').textContent=m?states[m.status]||'执行中':'等待任务'
+  const check=m&&session?.items.find(x=>x.kind==='activity'&&x.turn===m.turn)?.numeric
+  $('status').textContent=check||(m?states[m.status]||'执行中':'等待任务')
   $('time').textContent=duration(m?.ms)
   $('ttft').textContent=duration(m?.ttft)
   $('cache').textContent=m?.known&&m.input?(100*m.cached/m.input).toFixed(2)+'%':'—'
@@ -484,6 +494,7 @@ function update(){
   if(session&&session.projectKey!==projectKey)$('continuity').querySelector('span').textContent='项目已变更'
   $('active').textContent=conn.model||labels[p]
   $('models').title=labels[p]
+  $('revModel').textContent=(conn.model||labels[p])+' · 切换模型'
   $('mode').hidden=!api(p)
   $('readonly').classList.toggle('on',readonly)
   $('readonly').classList.toggle('full',permission==='full')
@@ -512,10 +523,13 @@ function update(){
     }
   },160)
 }
-$('input').oninput=update
+$('revCancel').onclick=cancelEdit
+$('revModel').onclick=()=>$('models').click()
+$('input').oninput=()=>{update();draftChanged()}
 $('mode').onchange=()=>{rememberView();update()}
 $('input').onkeydown=e=>{
   if(e.isComposing||e.keyCode===229||markdownEditor.shortcut(e))return
+  if(e.key==='Escape'&&pendingEdit){e.preventDefault();cancelEdit();return}
   if(e.key==='Enter'&&!e.shiftKey&&((!markdownEditor.open&&prefs.sendKey!=='ctrl')||e.ctrlKey)){e.preventDefault();$('send').click()}
 }
 document.onkeydown=e=>{
@@ -529,6 +543,7 @@ document.querySelectorAll('[data-prompt]').forEach(b=>b.onclick=()=>{
   const t=b.dataset.prompt
   if(t.startsWith('/'))return submit(t)
   $('input').value=t
+  draftChanged()
   update()
   $('input').focus()
 })
@@ -562,14 +577,16 @@ async function submit(prompt,resume=false,ticket=null){
       turnInput.push(prompt)
       session.items.at(-1).steer=true
       $('input').value=''
+      draftChanged()
       update()
     }
     return
   }
   if(!resume&&!ticket&&/^\/(context|compact)(?:\s|$)/.test(prompt))return handleContextCommand(prompt)
   const folder=!ticket&&!resume&&!queuedAssets.length&&folderIntent(prompt)
-  if(folder)return runFolder(prompt,folder)
-  const local=prompt.startsWith('/')&&!resume&&!ticket
+  if(pendingEdit&&(ticket||resume||!session.items.some(m=>m.turn===pendingEdit.turn)))return toast('请先取消当前编辑')
+  if(folder&&!pendingEdit)return runFolder(prompt,folder)
+  const local=!!folder||prompt.startsWith('/')&&!resume&&!ticket
   const provider=ticket?'router':conn.provider
   if(!local&&provider==='offline')return $('models').click()
   if(!local&&!ticket&&((provider==='api'&&!conn.key&&needsApiKey(conn.url))||(['api','local'].includes(provider)&&!conn.url))){
@@ -588,24 +605,35 @@ async function submit(prompt,resume=false,ticket=null){
     catch(e){failed(e);return}
     finally{window.uploading=false;setBusy(false)}
   }
-  if(!session.items.length){
-    session.title=prompt.slice(0,34)
+  if(!session.items.length&&!session.renamed){
+    session.title=chatTitle(prompt.slice(0,34),session)
     $('title').textContent=session.title
   }
-  const view=local||resume||ticket?null:planHistory(prompt)
+  const revision=pendingEdit?priorVersion(session,pendingEdit.turn):null
+  const turn=crypto.randomUUID()
+  const view=local||resume||ticket?null:planHistory(prompt,revision?{...revision,journal:revision.entries}:session)
   if(view?.blocked){openSettings('memory');return toast('固定内容超过历史预算，请调高预算或取消部分固定。')}
+  if(revision){
+    switchingChat=true
+    $('input').disabled=true
+    try{
+      if(!await createVersion(revision,turn,prompt,attachments))return
+    }finally{switchingChat=false;$('input').disabled=false}
+    if(folder)return runFolder(prompt,folder,turn)
+  }
+  delete session.draftOnly
   turnInput=[prompt]
   turnReply=''
   const context=view?.messages||[]
   current={provider,source:workerName(provider,provider==='configured'?info.model:conn.model),
-    at:Date.now(),autoDispatch:provider==='router'&&!ticket,contextTurns:session.noHistory?0:view?.total||0,historyRaw:session.noHistory?0:view?.raw||0,historyTokens:view?.used||0,compressed:view?.compressed||0,turn:crypto.randomUUID(),hiddenTurn:!!(session.noHistory||local||resume||ticket),
+    at:Date.now(),autoDispatch:provider==='router'&&!ticket,contextTurns:session.noHistory?0:view?.total||0,historyRaw:session.noHistory?0:view?.raw||0,historyTokens:view?.used||0,compressed:view?.compressed||0,turn,hiddenTurn:!!(session.noHistory||local||resume||ticket),
     calls:[],input:0,output:0,requests:0,cached:0,known:true,local,steer:!local&&api(provider)}
-  add('user',resume?'续跑 · '+prompt:original,attachments)
-  if(attachments)resetAssets()
+  if(!revision)add('user',resume?'续跑 · '+prompt:original,attachments)
+  if(attachments&&!revision)resetAssets()
   if(local)session.items.at(-1).local=true
   beginActivity(view)
   persist()
-  $('input').value=''
+  if(!revision){$('input').value='';draftChanged()}
   setBusy(true)
   $('route').textContent=local?'本地执行':labels[provider]+' · 正在处理…'
   started=performance.now()

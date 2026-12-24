@@ -277,14 +277,14 @@ document.addEventListener('submit',async e=>{
     }
     data[name]=value
   }))
-  window.privateHistory={getItem:name=>data[name],setItem(name,value,pages,branch,removeId){
-    if(!branch&&!removeId)data[name]=value
-    return call('history',{name,value,pages,branch,removeId}).then(()=>{if(branch||removeId)data[name]=value;return true},e=>{window.failed(e);return false})
+  window.privateHistory={getItem:name=>data[name],setItem(name,value,pages,branch,removeId,variant){
+    if(!branch&&!removeId&&!variant)data[name]=value
+    return call('history',{name,value,pages,branch,removeId,variant}).then(()=>{if(branch||removeId||variant)data[name]=value;return true},e=>{window.failed(e);return false})
   }}
   $('#profile').onclick=()=>openSettings('account')
   $('#profileName').textContent=sessionInfo.name
   $('#initial').textContent=Array.from(sessionInfo.name)[0].toUpperCase()
-  for(const file of ['turns.js','conversation.js','local.js','activity.js','folders.js','sidebar.js','markdown.js','desk.js','usage.js','studio.js','releases.js','context-panel.js','settings.js']){
+  for(const file of ['turns.js','formulas.js','conversation.js','revisions.js','local.js','activity.js','folders.js','sidebar.js','markdown.js','desk.js','usage.js','studio.js','releases.js','context-panel.js','settings.js']){
     const script=document.createElement('script')
     script.src=file;script.async=false
     document.body.append(script)

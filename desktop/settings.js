@@ -51,7 +51,9 @@ function compactSession(focus){
   toast(planHistory($('input').value.trim()).keptShorter?'原文比摘要更精简，本轮继续使用原文。':session.compactThrough?'已压缩早期 '+session.compactThrough+' 轮，原文保留在本机。':'已保留近期问答，当前没有更早的内容。')
 }
 function handleContextCommand(prompt){
+  if(pendingEdit)return toast('请先取消编辑，再运行上下文命令')
   $('input').value=''
+  draftChanged()
   update()
   if(prompt==='/context')return openSettings('memory')
   if(prompt.startsWith('/compact'))return compactSession(prompt.slice(8).trim()||undefined)

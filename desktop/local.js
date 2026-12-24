@@ -74,6 +74,7 @@ function drawQueue(){
   renderAssets($('attached'),queuedAssets,'queue')
   $('shareNote').textContent='发送时将图片、文档正文和 ZIP 摘录交给本轮模型 · 合计最多 24 MB · 不写入项目'
   update()
+  draftChanged()
 }
 function resetAssets(){
   window.queuedAssets=[]

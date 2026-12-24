@@ -24,7 +24,7 @@ async function test(){
   assert.equal(await call('history',{name:'display-'+pageId}),text)
   assert(!fs.readFileSync(ownerFile).includes('private-history-body'))
   await assert.rejects(call('history',{...paged,pages:[{id:pageId,items:'[]'},{id:'bad',items:'[]'}]}))
-  assert.equal(await call('history',{name:'sessions'}),index)
+  assert.equal(JSON.parse(await call('history',{name:'sessions'}))[0].title,'private-title')
   assert.equal(await call('history',{name:'display-'+pageId}),text)
   const del={name:'sessions',value:'[]',pages:[],removeId:pageId}
   const record='[{"entries":[{"assistant":"reply"}]}]'
@@ -34,8 +34,24 @@ async function test(){
   await assert.rejects(call('history',{...del,pages:[{id:'bad',items:'[]'}]}))
   assert.equal(await call('history',{name:'dialog-'+pageId}),record)
   assert.equal(await call('history',{name:'lastView'}),index)
-  assert.equal(await call('history',{name:'sessions'}),index)
+  assert.equal(JSON.parse(await call('history',{name:'sessions'}))[0].title,'private-title')
+  const key=require('node:crypto').randomUUID()
+  const version='version-'+pageId+'-'+key,draft='draft-'+pageId
+  const old=JSON.parse(await call('history',{name:'sessions'}))[0]
+  const variant={id:pageId,save:key,snapshot:'[{"text":"original-version"}]',journal:record,draft:'[{"text":"not-sent-private"}]'}
+  const rename={...paged,value:index.replace('private-title','new-title'),pages:[{id:pageId,items:text}],variant}
+  await call('history',rename)
+  const renamed=JSON.parse(await call('history',{name:'sessions'}))[0]
+  assert.equal(renamed.nameHash,await require('../desktop/revisions.js').nameCode(pageId,'new-title'))
+  assert.notEqual(old.nameHash,renamed.nameHash)
+  await assert.rejects(call('history',{...paged,value:JSON.stringify([renamed,{id:key,paged:true,title:' NEW-title '}]),pages:[]}),/重复/)
+  await assert.rejects(call('history',{...rename,variant:{...variant,save:pageId,take:key,draft:'bad'}}))
+  assert.equal(await call('history',{name:version}),variant.snapshot)
+  assert.equal(await call('history',{name:draft}),variant.draft)
+  assert(!fs.readFileSync(ownerFile).includes('not-sent-private'))
   await call('history',del)
+  assert.equal(await call('history',{name:version}),null)
+  assert.equal(await call('history',{name:draft}),null)
   assert.equal(await call('history',{name:'lastView'}),null)
   assert.equal(await call('history',{name:'dialog-'+pageId}),null)
   await assert.rejects(call('history',del))

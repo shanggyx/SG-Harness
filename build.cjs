@@ -3,7 +3,14 @@ const releases=require('./desktop/releases.js')
 if(releases[0]?.version!==require('./package.json').version||releases.some(r=>!r.title||!r.version||!r.features?.length||!r.fixes?.length))throw Error('请先补全 desktop/releases.js 中的版本、功能与修复')
 const dep=name=>require.resolve(name)
 const icons=path.dirname(dep('lucide/package.json'))
+function mathAssets(base){
+  const src=path.dirname(dep('katex/package.json')),out=path.join(base,'math')
+  fs.mkdirSync(out,{recursive:true})
+  for(const file of ['katex.min.js','katex.min.css','fonts'])fs.cpSync(path.join(src,'dist',file),path.join(out,file),{recursive:true})
+  fs.copyFileSync(path.join(src,'LICENSE'),path.join(out,'LICENSE'))
+}
 if(process.argv.includes('--icons')){
+  mathAssets(path.join(__dirname,'desktop'))
   fs.copyFileSync(path.join(icons,'dist/umd/lucide.min.js'),path.join(__dirname,'desktop/lucide.min.js'))
   fs.copyFileSync(path.join(icons,'LICENSE'),path.join(__dirname,'desktop/LICENSE'))
   process.exit(0)
@@ -25,6 +32,7 @@ for(const file of files){
 for(const f of ['dist/umd/lucide.min.js','LICENSE']){
   fs.copyFileSync(path.join(icons,f),path.join(dest,'desktop',path.basename(f)))
 }
+mathAssets(path.join(dest,'desktop'))
 for(const name of ['koffi','@koromix/koffi-win32-x64']){
   const own=path.resolve(__dirname,'node_modules',name)
   fs.cpSync(own,path.join(dest,'node_modules',name),{recursive:true})

@@ -17,6 +17,12 @@ function markdownEdit(value,start,end,kind){
     const pad=kind==='inline'&&(body.startsWith(tick)||body.endsWith(tick))?' ':''
     return change(mark+pad+body+pad+mark,n+pad.length,body.length)
   }
+  if(kind==='math'||kind==='display'){
+    const body=selected||'\\frac{a}{b}'
+    const left=kind==='math'?'$':(start&&value[start-1]!=='\n'?'\n':'')+'$$\n'
+    const right=kind==='math'?'$':'\n$$'+(end<value.length&&value[end]!=='\n'?'\n':'')
+    return change(left+body+right,left.length,body.length)
+  }
   if(kind==='link'){
     const label=selected||'链接文字'
     if(/^https?:\/\/\S+$/i.test(selected))return change('[链接文字]('+selected+')',1,4)
@@ -53,7 +59,7 @@ function setupMarkdownEditor(){
   const tools=[
     ['heading','Heading2','标题'],['bold','Bold','加粗','B'],['italic','Italic','斜体','I'],['strike','Strikethrough','删除线'],
     ['bullet','List','无序列表'],['number','ListOrdered','有序列表'],['task','ListChecks','任务清单'],['quote','Quote','引用'],
-    ['inline','Code','行内代码','E'],['block','SquareCode','代码块'],['link','Link','链接','K'],['table','Table2','表格']
+    ['inline','Code','行内代码','E'],['block','SquareCode','代码块'],['link','Link','链接','K'],['table','Table2','表格'],['math','Sigma','行内公式 $…$'],['display','SquareFunction','独立公式 $$…$$']
   ]
   function hint(){
     $('sendHint').textContent=!bar.hidden?'Enter 换行 · Ctrl + Enter 发送':

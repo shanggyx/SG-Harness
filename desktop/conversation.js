@@ -5,12 +5,13 @@ const chatMarkdown = new marked.Marked({gfm:true,breaks:true,renderer:{
   html(token){return token.text.replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;')},
   image(token){return this.parser.parseInline(token.tokens||[])}
 }})
+const mathParser=mathMarkdown(chatMarkdown)
 function renderMarkdown(node,text){
   node.classList.add('markdown')
   try{
-    const fragment=DOMPurify.sanitize(chatMarkdown.parse(text),{
-      ALLOWED_TAGS:['p','br','strong','em','del','ul','ol','li','h1','h2','h3','h4','h5','h6','hr','a','blockquote','pre','code','table','thead','tbody','tr','th','td'],
-      ALLOWED_ATTR:['href','title','start'],ALLOW_DATA_ATTR:false,ALLOW_ARIA_ATTR:false,RETURN_DOM_FRAGMENT:true
+    const fragment=DOMPurify.sanitize(mathParser.parse(text),{
+      ALLOWED_TAGS:['p','br','strong','em','del','ul','ol','li','h1','h2','h3','h4','h5','h6','hr','span','a','blockquote','pre','code','table','thead','tbody','tr','th','td'],
+      ALLOWED_ATTR:['href','title','start','data-eq'],ALLOW_DATA_ATTR:false,ALLOW_ARIA_ATTR:false,RETURN_DOM_FRAGMENT:true
     })
     for(const a of fragment.querySelectorAll('a')){
       const href=a.getAttribute('href')||''
@@ -22,6 +23,7 @@ function renderMarkdown(node,text){
       })
     }
     for(const li of fragment.querySelectorAll('li'))if(/^[☑☐] /.test(li.textContent))li.classList.add('mdTask')
+    mathParser.render(fragment)
     node.replaceChildren(fragment)
   }catch{node.textContent=text}
 }

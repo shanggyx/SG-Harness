@@ -212,6 +212,7 @@ function forkChat(parent,item,id){
   const journal=structuredClone(source.slice(0,end))
   const complete=item.kind==='bot'&&item.finalReply
   const items=structuredClone(parent.items.slice(0,index+1).filter(m=>m.turn!==item.turn||complete||m.kind!=='activity'))
+  for(const m of items)delete m.choice
   if(!item.hiddenTurn&&!item.local){
     if(complete&&current)journal.push(structuredClone(current))
     else{

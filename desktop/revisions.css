@@ -1,0 +1,26 @@
+#revBar{display:flex;align-items:center;gap:10px;border-radius:12px;padding:9px 12px;margin:-5px -5px 14px;background:#fcf1e7;color:#8c3919}
+#revBar span{flex:1;min-width:0}
+#revBar b,#revBar small{display:block}
+#revBar b{font-size:13px}
+#revBar small{font-size:11px;color:#835e48}
+#revModel{font-size:12px;background:#fff9;border:1px solid #ebd5c5;max-width:48%;padding:5px 9px;overflow:hidden;display:block;text-overflow:ellipsis}
+#revCancel{padding:5px}
+#nameDialog{max-width:94vw;width:420px}
+#nameDialog input{width:100%;margin-top:6px}
+#chatCode{font:12px Consolas,monospace;color:#836c60;margin:12px 0;user-select:text}
+#nameWarning{color:#ad3422}
+#draftState{color:#967059;flex-shrink:0}
+#draftState:empty{display:none}
+#route{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+#sendHint{flex-shrink:0}
+.messageActions{align-items:center;white-space:nowrap}
+.messageActions[data-version]{opacity:1;pointer-events:auto}
+.revCount{font:12px "Segoe UI";color:#80766b}
+.msg:not(:hover) .messageActions[data-version]:not(:focus-within) button:not([aria-label$="个版本"]){opacity:0;pointer-events:none}
+.markdown .mathBlock{display:block;overflow-x:auto;max-width:100%;padding:3px 0;scrollbar-width:thin}
+.markdown .mathBlock .katex-display{margin:.45em 0}
+.markdown .katex{font-size:1.12em;white-space:nowrap}
+.markdown .mathInvalid{font: .94em Consolas,monospace;white-space:pre-wrap}
+.markdown .mathBlock .katex-display>.katex{min-width:fit-content}
+#mdTools button{padding-inline:6px}
+@container (max-width:640px){#mdTools{flex-wrap:wrap}}

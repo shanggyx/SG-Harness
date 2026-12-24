@@ -91,7 +91,7 @@ p,.empty,.hint,#editor span{color:var(--soft);font-size:13px;margin:6px 0 20px}
 .markdown li+li{margin-top:.25em}
 .markdown :is(h1,h2,h3,h4,h5,h6){margin:.9em 0 .35em;font-weight:650;font-size:1.06em}
 .markdown h1{font-size:1.32em}.markdown h2{font-size:1.16em}
-.markdown :first-child{margin-top:0}
+.markdown>:first-child{margin-top:0}
 .markdown strong{font-weight:700}
 .markdown blockquote{padding:0 13px;margin:.75em 0;border-left:3px solid #dfab8e;color:#6c615b}
 .markdown code{font: .93em/1.6 Consolas,"Microsoft YaHei UI",monospace;background:#f4f2ee;border-radius:5px;padding:1px 4px}

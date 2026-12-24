@@ -34,3 +34,5 @@ tests/asset-probe.cjs
 tests/verify-project.cjs
 *.zip
 *.exe
+
+desktop/math/

@@ -5,13 +5,19 @@
 <title>SG Harness</title><link rel="stylesheet" href="desk.css"><link rel="stylesheet" href="work.css"><link rel="stylesheet" href="usage.css"><link rel="stylesheet" href="settings.css"><link rel="stylesheet" href="local.css"><link rel="stylesheet" href="context.css"><link rel="stylesheet" href="activity.css">
 <link rel="stylesheet" href="sidebar.css">
 <link rel="stylesheet" href="markdown.css">
+<link rel="stylesheet" href="math/katex.min.css"><link rel="stylesheet" href="revisions.css">
 </head>
 <body class="starting">
 <section id="lockScreen"></section>
 <dialog id="profileSaved" aria-labelledby="savedTitle"><div class="seal"><i data-lucide="circle-check"></i></div><h2 id="savedTitle">账户信息已更新</h2><p>快捷登录和 Windows Hello 绑定已清除。下次登录请使用新密码。</p><form method="dialog" class="row"><div class="grow"></div><button class="primary">知道了</button></form></dialog>
 <dialog id="consent" aria-labelledby="question" aria-describedby="detail scope"><form method="dialog"><div class="seal"><i data-lucide="shield-check"></i></div><h2 id="question"></h2><p id="detail"></p><pre id="scope"></pre><div class="row"><div class="grow"></div><button value="cancel" autofocus>取消</button><button value="yes" id="yes" class="primary">确认</button></div></form></dialog>
+<dialog id="nameDialog" aria-labelledby="nameLabel"><form id="renameForm">
+<h2 id="nameLabel">重命名会话</h2><label>会话名称<input id="chatName" maxlength="96" required autocomplete="off"></label>
+<div id="chatCode"></div><p id="nameWarning" role="alert"></p>
+<div class="row"><div class="grow"></div><button type="button" class="close">取消</button><button class="primary" id="saveName">保存</button></div>
+</form></dialog>
 <nav>
-  <div class="brand"><span class="mark"><i data-lucide="layers"></i></span>SG Harness <small>3.8.8</small></div>
+  <div class="brand"><span class="mark"><i data-lucide="layers"></i></span>SG Harness <small>3.8.9</small></div>
   <button id="new"><i data-lucide="square-pen"></i>新建会话<kbd>Ctrl N</kbd></button>
   <button id="folder"><i data-lucide="folder-open"></i>打开项目<kbd>Ctrl O</kbd></button>
   <button id="goals"><i data-lucide="target"></i>目标与委派</button>
@@ -24,7 +30,7 @@
   </div>
   <div id="chatMenu" popover></div>
   <section id="history" aria-busy="true"><div class="recentSkeleton" aria-label="正在载入最近会话" role="status"><i></i><i></i><i></i><i></i></div></section>
-  <div class="foot"><button id="releases"><i data-lucide="history"></i>更新日志<kbd id="releaseTag">v3.8.8</kbd></button>
+  <div class="foot"><button id="releases"><i data-lucide="history"></i>更新日志<kbd id="releaseTag">v3.8.9</kbd></button>
   <button id="settings"><i data-lucide="settings"></i>设置<kbd>Ctrl ,</kbd></button>
   <button id="profile"><b id="initial"></b><span id="profileName"></span><i data-lucide="chevrons-up-down"></i></button><div class="health"><b></b><span id="health">正在启动执行引擎…</span></div></div>
 </nav>
@@ -53,6 +59,7 @@
 <div class="composer">
 <input type="file" id="attachFiles" hidden multiple>
 <div id="attachTray" hidden><div id="attached"></div><small id="shareNote">发送后由本轮模型读取，项目内不生成副本。</small></div>
+<div id="revBar" hidden><span><b id="revTitle"></b><small>发送后保留原分支，项目文件不会回滚</small></span><button id="revModel" title="切换模型"></button><button id="revCancel" title="取消并恢复草稿"><i data-lucide="x"></i></button></div>
 <div id="mdBar" hidden>
   <div id="mdTools" role="group" aria-label="Markdown 格式"></div>
   <button id="mdPreviewToggle" aria-pressed="true" aria-controls="mdPreview" title="切换实时预览"><i data-lucide="columns-2"></i>预览</button>
@@ -69,7 +76,7 @@
 <div class="grow"></div><button id="stop" hidden title="停止"><i data-lucide="square"></i></button>
 <button id="send" title="发送任务" disabled><i data-lucide="arrow-up"></i></button></div>
 </div>
-<div class="hint"><span id="route">本地工具无需模型</span><span id="sendHint">Enter 发送 · Shift Enter 换行</span></div>
+<div class="hint"><span id="route">本地工具无需模型</span><span id="draftState" role="status"></span><span id="sendHint">Enter 发送 · Shift Enter 换行</span></div>
 </section>
 <section id="overview"><div class="row"><strong>可用额度</strong><div class="grow"></div><button id="quotaLink">管理账号<i data-lucide="arrow-up-right"></i></button></div><div id="meters"></div></section></article>
 <aside id="activityPanel" hidden aria-label="执行过程">
@@ -302,6 +309,6 @@
   </section>
 </dialog>
 <div id="toast" hidden></div>
-<script src="vendor/marked.umd.js"></script><script src="vendor/purify.min.js"></script><script src="lucide.min.js"></script><script src="vendor/zxcvbn.js"></script><script src="password.js"></script><script src="identity.js"></script>
+<script src="math/katex.min.js"></script><script src="vendor/marked.umd.js"></script><script src="vendor/purify.min.js"></script><script src="lucide.min.js"></script><script src="vendor/zxcvbn.js"></script><script src="password.js"></script><script src="identity.js"></script>
 </body></html>
 

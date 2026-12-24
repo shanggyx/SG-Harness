@@ -114,7 +114,20 @@ function actRows(host,log){
   host.replaceChildren(frag)
   if(atEnd)host.scrollTop=host.scrollHeight
 }
+function verifyActivity(log){
+  if(log.status!=='completed_unverified')return
+  const question=session.items.find(m=>m.turn===log.turn&&m.kind==='user')
+  const answer=session.items.findLast(m=>m.turn===log.turn&&m.kind==='bot')
+  const check=question&&answer&&checkIntegral(question.text,answer.text)
+  if(!check)return
+  const result=log.rows.at(-1)
+  if(!result||result.key==='local-number')return
+  Object.assign(result,check,{key:'local-number',source:'SG Harness · 本机数值计算',state:check.title==='数值核对一致'?'ok':'info'})
+  for(const stage of log.rows)if(stage.title.startsWith('阶段结束'))stage.detail=stage.detail.replace(/^尚未验证/,'已收到模型回复')
+  log.numeric=check.title
+}
 function actStatus(log){
+  if(log.numeric)return log.numeric
   if(log===liveActivity)return log.rows.at(-1)?.title||'正在连接'
   return log.status==='completed_unverified'?'已返回':states[log.status]||'上次执行中断'
 }
@@ -162,6 +175,7 @@ function openActivity(log){
   actRefresh(log)
 }
 function drawActivity(host,log){
+  verifyActivity(log)
   const root=actElement(host,'section','actBox')
   const bar=actElement(root,'div','actBar')
   const toggle=actElement(bar,'button','actToggle')
@@ -239,6 +253,7 @@ function endActivity(data){
   actRecord(states[data.status]||'执行结束',data.status==='sent'?'请在目标客户端继续查看':data.status==='completed_unverified'?'收到回复，未执行独立验收':'',
     ['error','completed_failed_acceptance'].includes(data.status)?'error':data.status==='completed_passed'?'ok':'info')
   liveActivity=null
+  verifyActivity(log)
   actRefresh(log)
 }
 function recordActivity(event,d){
@@ -250,7 +265,7 @@ function recordActivity(event,d){
     log.source=workerName(d.provider,d.model)
     actRecord('已委派 · '+(d.label||d.name||'执行'),log.source+(d.readonly?' · 只读':''))
   }
-  if(event==='stage.end')actRecord('阶段结束 · '+(d.label||'执行'),(states[d.status]||'结束')+' · '+actTime(d.ms),d.status==='error'?'error':'info')
+  if(event==='stage.end')actRecord('阶段结束 · '+(d.label||'执行'),(d.status==='completed_unverified'?'已收到模型回复':states[d.status]||'结束')+' · '+actTime(d.ms),d.status==='error'?'error':'info')
   if(event==='child.start')actRecord('只读子任务 · '+d.role,d.task,'live','child:'+d.agent)
   if(event==='child.end')actRecord('子任务'+(d.status==='returned'?'已返回':'未完成')+' · '+(d.agent||'').replace(/^sub_/,''),(d.tokens!=null?d.tokens+' Token · ':'')+(current.primaryChild?'返回主对话':actExcerpt(d.summary)),d.status==='returned'?'ok':'error','child:'+d.agent)
   if(event==='phase.changed')actRecord('第 '+d.round+' 轮 · '+(activityPhases[d.phase]||d.phase))

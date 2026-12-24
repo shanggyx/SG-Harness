@@ -62,7 +62,7 @@ function createChatSidebar(state){
     if(!historyRows.includes(row))return
     const active=session===row
     const draft=active&&($('input').value||queuedAssets.length)
-    const message='将从会话、项目和置顶区永久删除这段聊天及其上下文，无法撤销。项目文件、独立分支、附件和用量记录会保留。'+
+    const message='将从会话、项目和置顶区永久删除这段聊天的所有版本、草稿和上下文，无法撤销。项目文件、独立分支、附件和用量记录会保留。'+
       (draft?'当前未发送的草稿也会清空。':'')
     if(!await consent('删除这条会话？',message+'\n'+row.title+'\n'+row.workspace,'永久删除',true))return
     if(running||switchingChat||!historyRows.includes(row)||active!==(session===row))return toast('会话状态已变化，请重试')
@@ -90,6 +90,7 @@ function createChatSidebar(state){
       const button=btn(menu,id,label,()=>{menu.hidePopover();fn()},glyph)
       button.append(label)
     }
+    action('renameChat','重命名会话…','Pencil',()=>renameChat(row))
     action('pinChat',pinned?'取消置顶会话':'置顶会话',pinned?'PinOff':'Pin',()=>toggle('pins',row.id,true))
     action('pinProject',project?'取消置顶项目':'置顶所在项目',project?'FolderMinus':'FolderUp',()=>toggle('projects',row.workspace,true))
     action('removeChat','删除会话…','Trash2',()=>remove(row))
@@ -126,7 +127,7 @@ function createChatSidebar(state){
       for(const [i,row] of rows.entries()){
         const line=el(group,'div','chatRow')
         const open=btn(line,'openChat',row.title,()=>switchChat(row))
-        open.textContent=row.title.replace(/\*\*(.+?)\*\*/g,'$1')
+        open.textContent=(row.draftOnly?'草稿 · ':'')+row.title.replace(/\*\*(.+?)\*\*/g,'$1')
         open.title=row.title+'\n'+row.workspace+'\n拖动排序 · Alt + ↑ / ↓'
         open.dataset.id=row.id
         if(session?.id===row.id)open.setAttribute('aria-current','true')
