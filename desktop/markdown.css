@@ -1,0 +1,31 @@
+.composer{container-type:inline-size}
+#mdToggle{flex:none;border:1px solid #e4dfd9;letter-spacing:.2px;font:650 11px/1.2 "Segoe UI",sans-serif;border-radius:6px;padding:4px 5px;margin-right:3px}
+#mdToggle[aria-expanded=true],#mdPreviewToggle[aria-pressed=true]{background:#fff0e5;color:#ac421c;border-color:#f0cbb6}
+#mdBar{display:flex;align-items:center;gap:10px;border-bottom:1px solid #eee8e1;padding:0 0 9px;margin:-5px 0 12px;color:#665d56}
+#mdTools{display:flex;align-items:center;gap:2px;min-width:0;overflow:auto;scrollbar-width:thin}
+#mdBar button{padding:6px 7px;gap:5px;border-radius:7px;font-size:12px;outline-offset:-2px}
+#mdBar svg{width:16px;height:16px}
+#mdTools :is([data-format=bullet],[data-format=inline]){margin-left:8px}
+#mdTools button:hover{background:#f5eee8;color:#b84d24}
+#mdPreviewToggle{margin-left:auto;flex:none}
+#mdEditor{display:grid;grid-template-columns:minmax(0,1fr);gap:12px;margin-bottom:6px}
+#mdEditor:has(#mdPreview:not([hidden])){grid-template-columns:repeat(2,minmax(0,1fr))}
+#mdBar:not([hidden])+#mdEditor{margin-bottom:12px}
+#mdBar:not([hidden])+#mdEditor #input,#mdPreview{font-size:14px;height:clamp(126px,24vh,265px);overflow:auto;scrollbar-width:thin;line-height:1.7}
+#mdBar:not([hidden])+#mdEditor #input{font-family:Consolas,"Microsoft YaHei UI",monospace;padding:5px 6px 5px 2px;tab-size:4}
+#mdPreview{user-select:text;overflow-wrap:anywhere;padding:5px 9px 5px 16px;border-left:1px solid #ece5dc;outline-offset:-2px}
+#mdPreview:empty::before{content:"实时预览";color:#968b80;font-size:13px}
+#mdPreview.plain{white-space:pre-wrap}
+.msg.user.markdown{min-width:0}
+.msg.user.markdown :is(pre,code,th){background:#ffffffbd}
+.msg.user.markdown pre code{background:none}
+.markdown>:has(+.messageActions),.markdown>p:last-of-type:last-child{margin-bottom:0}
+.markdown li.mdTask{list-style:none;margin-left:-1.45em}
+.markdown pre{user-select:text}
+@container (max-width:590px){
+  #mdTools{flex-wrap:wrap}
+  #mdBar{align-items:flex-start}
+  #mdEditor:has(#mdPreview:not([hidden])){grid-template-columns:minmax(0,1fr)}
+  #mdBar:not([hidden])+#mdEditor:has(#mdPreview:not([hidden])) #input,#mdPreview{height:15vh;max-height:135px}
+  #mdPreview{border-left:0;border-top:1px solid #ece5dc;padding:9px 5px}
+}

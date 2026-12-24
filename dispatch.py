@@ -5,7 +5,7 @@ import re
 from uuid import uuid4
 
 from checkpoint import RunCheckpoint, RunPaused, TERMINAL_STATUSES
-from control import Board, Pool, required
+from control import Board, Pool
 from routerlab.strategy import role_prompt
 from telemetry import BudgetExceededError
 
@@ -92,9 +92,13 @@ class Dispatch:
             task["prompt"] = self.board.prompt(task["goal"], task["index"])
             task["subject"] = self.board.goal(task["goal"])["steps"][task["index"]]
         else:
-            task["prompt"] = required(d["prompt"], 50000)
-            if task["prompt"].startswith("/"):
+            # Validate routing input without discarding Markdown indentation.
+            prompt = d["prompt"]
+            if not prompt.strip() or len(prompt)>50000:
+                raise ValueError("内容长度须为 1 至 50000 字符")
+            if prompt.lstrip().startswith("/"):
                 raise ValueError("本地命令请在主窗口直接运行")
+            task["prompt"] = prompt
         if not task["resume"]:
             from router import route_task
 

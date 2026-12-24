@@ -1,10 +1,12 @@
 'use strict'
-// Markdown is only for model output. Never render executable markup, remote media or forms.
+// One display-only renderer for drafts, user messages and model responses.
 const chatMarkdown = new marked.Marked({gfm:true,breaks:true,renderer:{
+  checkbox({checked}){return checked?'☑ ':'☐ '},
   html(token){return token.text.replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;')},
   image(token){return this.parser.parseInline(token.tokens||[])}
 }})
-function renderAnswer(node,text){
+function renderMarkdown(node,text){
+  node.classList.add('markdown')
   try{
     const fragment=DOMPurify.sanitize(chatMarkdown.parse(text),{
       ALLOWED_TAGS:['p','br','strong','em','del','ul','ol','li','h1','h2','h3','h4','h5','h6','hr','a','blockquote','pre','code','table','thead','tbody','tr','th','td'],
@@ -19,6 +21,7 @@ function renderAnswer(node,text){
         if(ev.isTrusted)call('openLink',{href}).catch(failed)
       })
     }
+    for(const li of fragment.querySelectorAll('li'))if(/^[☑☐] /.test(li.textContent))li.classList.add('mdTask')
     node.replaceChildren(fragment)
   }catch{node.textContent=text}
 }

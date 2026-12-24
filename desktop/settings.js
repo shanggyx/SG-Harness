@@ -2,7 +2,7 @@
 function rememberPrefs(){
   privateHistory.setItem('preferences',JSON.stringify([prefs]))
   document.body.style.setProperty('--chat-size',(prefs.fontSize||15)+'px')
-  $('sendHint').textContent=(prefs.sendKey==='ctrl'?'Ctrl + Enter':'Enter')+' 发送 · Shift Enter 换行'
+  markdownEditor.hint()
 }
 function rememberFocus(){
   session.focus=$('memFocus').value.trim().slice(0,640)

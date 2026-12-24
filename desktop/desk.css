@@ -84,24 +84,24 @@ p,.empty,.hint,#editor span{color:var(--soft);font-size:13px;margin:6px 0 20px}
 #messages:empty{display:none}
 .msg{white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.85;margin:14px 0 22px;user-select:text}
 .msg.user{background:#f4f4f2;border-radius:16px 16px 3px 16px;max-width:84%;width:fit-content;margin-left:auto;padding:11px 17px}
-.msg.bot{white-space:normal;line-height:1.75}
-.msg.bot p{margin:0 0 .65em;color:inherit;line-height:inherit;font-size:inherit}
-.msg.bot>:last-child,.msg.bot li>p:last-child{margin-bottom:0}
-.msg.bot ul,.msg.bot ol{margin:.35em 0 .8em;padding-left:1.6em}
-.msg.bot li+li{margin-top:.25em}
-.msg.bot :is(h1,h2,h3,h4,h5,h6){margin:.9em 0 .35em;font-weight:650;font-size:1.06em}
-.msg.bot h1{font-size:1.32em}.msg.bot h2{font-size:1.16em}
-.msg.bot :first-child{margin-top:0}
-.msg.bot strong{font-weight:700}
-.msg.bot blockquote{padding:0 13px;margin:.75em 0;border-left:3px solid #dfab8e;color:#6c615b}
-.msg.bot code{font: .93em/1.6 Consolas,"Microsoft YaHei UI",monospace;background:#f4f2ee;border-radius:5px;padding:1px 4px}
-.msg.bot pre{white-space:pre;overflow:auto;max-width:100%;margin:.65em 0 1em}
-.msg.bot pre code{background:none;padding:0}
-.msg.bot table{display:block;width:fit-content;max-width:100%;overflow:auto;border-collapse:collapse;margin:.75em 0}
-.msg.bot th,.msg.bot td{padding:6px 11px;border:1px solid #e8e3dc;white-space:nowrap;text-align:left}
-.msg.bot th{background:#faf8f6}
-.msg.bot hr{border:0;border-top:1px solid #e5e3e0}
-.msg.bot a{color:#ac481d;text-decoration:underline;text-underline-offset:3px}
+.markdown{white-space:normal;line-height:1.75}
+.markdown p{margin:0 0 .65em;color:inherit;line-height:inherit;font-size:inherit}
+.markdown>:last-child,.markdown li>p:last-child{margin-bottom:0}
+.markdown ul,.markdown ol{margin:.35em 0 .8em;padding-left:1.6em}
+.markdown li+li{margin-top:.25em}
+.markdown :is(h1,h2,h3,h4,h5,h6){margin:.9em 0 .35em;font-weight:650;font-size:1.06em}
+.markdown h1{font-size:1.32em}.markdown h2{font-size:1.16em}
+.markdown :first-child{margin-top:0}
+.markdown strong{font-weight:700}
+.markdown blockquote{padding:0 13px;margin:.75em 0;border-left:3px solid #dfab8e;color:#6c615b}
+.markdown code{font: .93em/1.6 Consolas,"Microsoft YaHei UI",monospace;background:#f4f2ee;border-radius:5px;padding:1px 4px}
+.markdown pre{white-space:pre;overflow:auto;max-width:100%;margin:.65em 0 1em}
+.markdown pre code{background:none;padding:0}
+.markdown table{display:block;width:fit-content;max-width:100%;overflow:auto;border-collapse:collapse;margin:.75em 0}
+.markdown th,.markdown td{padding:6px 11px;border:1px solid #e8e3dc;white-space:nowrap;text-align:left}
+.markdown th{background:#faf8f6}
+.markdown hr{border:0;border-top:1px solid #e5e3e0}
+.markdown a{color:#ac481d;text-decoration:underline;text-underline-offset:3px}
 .msg.bot:before{content:attr(data-source);display:block;font-weight:650;font-size:14px;color:var(--accent);margin-bottom:6px}
 .msg.note,.msg.error{font-size:12px;margin:5px 0;color:#80858a}
 .msg.error{color:#b74322}

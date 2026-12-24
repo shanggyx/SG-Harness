@@ -1,7 +1,7 @@
 {
   "name": "sg-harness",
   "productName": "SG Harness",
-  "version": "3.8.7",
+  "version": "3.8.8",
   "private": true,
   "main": "main.cjs",
   "scripts": {
@@ -9,7 +9,7 @@
     "build": "node build.cjs",
     "smoke": "node build.cjs --icons && electron . --smoke",
     "installer": "node installer.cjs",
-    "test": "node tests/update.cjs && node tests/folders.cjs && node tests/identity.cjs && node tests/storage.cjs && node tests/local.cjs && node tests/continuity.cjs && node tests/context-panel.cjs && node tests/sidebar.cjs"
+    "test": "node tests/update.cjs && node tests/folders.cjs && node tests/identity.cjs && node tests/storage.cjs && node tests/local.cjs && node tests/continuity.cjs && node tests/context-panel.cjs && node tests/sidebar.cjs && node tests/markdown.cjs"
   },
   "devDependencies": {
     "electron": "44.0.0",

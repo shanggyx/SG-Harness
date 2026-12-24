@@ -4,13 +4,14 @@
 <meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'none'; img-src 'self' harness-media:; media-src harness-media:; object-src 'none'; base-uri 'none'">
 <title>SG Harness</title><link rel="stylesheet" href="desk.css"><link rel="stylesheet" href="work.css"><link rel="stylesheet" href="usage.css"><link rel="stylesheet" href="settings.css"><link rel="stylesheet" href="local.css"><link rel="stylesheet" href="context.css"><link rel="stylesheet" href="activity.css">
 <link rel="stylesheet" href="sidebar.css">
+<link rel="stylesheet" href="markdown.css">
 </head>
 <body class="starting">
 <section id="lockScreen"></section>
 <dialog id="profileSaved" aria-labelledby="savedTitle"><div class="seal"><i data-lucide="circle-check"></i></div><h2 id="savedTitle">账户信息已更新</h2><p>快捷登录和 Windows Hello 绑定已清除。下次登录请使用新密码。</p><form method="dialog" class="row"><div class="grow"></div><button class="primary">知道了</button></form></dialog>
 <dialog id="consent" aria-labelledby="question" aria-describedby="detail scope"><form method="dialog"><div class="seal"><i data-lucide="shield-check"></i></div><h2 id="question"></h2><p id="detail"></p><pre id="scope"></pre><div class="row"><div class="grow"></div><button value="cancel" autofocus>取消</button><button value="yes" id="yes" class="primary">确认</button></div></form></dialog>
 <nav>
-  <div class="brand"><span class="mark"><i data-lucide="layers"></i></span>SG Harness <small>3.8.7</small></div>
+  <div class="brand"><span class="mark"><i data-lucide="layers"></i></span>SG Harness <small>3.8.8</small></div>
   <button id="new"><i data-lucide="square-pen"></i>新建会话<kbd>Ctrl N</kbd></button>
   <button id="folder"><i data-lucide="folder-open"></i>打开项目<kbd>Ctrl O</kbd></button>
   <button id="goals"><i data-lucide="target"></i>目标与委派</button>
@@ -23,7 +24,7 @@
   </div>
   <div id="chatMenu" popover></div>
   <section id="history" aria-busy="true"><div class="recentSkeleton" aria-label="正在载入最近会话" role="status"><i></i><i></i><i></i><i></i></div></section>
-  <div class="foot"><button id="releases"><i data-lucide="history"></i>更新日志<kbd id="releaseTag">v3.8.7</kbd></button>
+  <div class="foot"><button id="releases"><i data-lucide="history"></i>更新日志<kbd id="releaseTag">v3.8.8</kbd></button>
   <button id="settings"><i data-lucide="settings"></i>设置<kbd>Ctrl ,</kbd></button>
   <button id="profile"><b id="initial"></b><span id="profileName"></span><i data-lucide="chevrons-up-down"></i></button><div class="health"><b></b><span id="health">正在启动执行引擎…</span></div></div>
 </nav>
@@ -52,8 +53,15 @@
 <div class="composer">
 <input type="file" id="attachFiles" hidden multiple>
 <div id="attachTray" hidden><div id="attached"></div><small id="shareNote">发送后由本轮模型读取，项目内不生成副本。</small></div>
-<textarea id="input" rows="3" placeholder="描述任务，或输入 / 查看本地命令…"></textarea>
-<div class="controls"><button id="attach" aria-label="添加附件" title="添加附件 · 也可拖放文件或粘贴图片"><i data-lucide="paperclip"></i></button><button id="models"><i data-lucide="cpu"></i><span id="active">选择模型</span><i data-lucide="chevron-down"></i></button>
+<div id="mdBar" hidden>
+  <div id="mdTools" role="group" aria-label="Markdown 格式"></div>
+  <button id="mdPreviewToggle" aria-pressed="true" aria-controls="mdPreview" title="切换实时预览"><i data-lucide="columns-2"></i>预览</button>
+</div>
+<div id="mdEditor">
+  <textarea id="input" rows="3" aria-label="消息，支持 Markdown" placeholder="描述任务，或输入 / 查看本地命令…"></textarea>
+  <section id="mdPreview" aria-label="Markdown 实时预览" tabindex="0" class="markdown" hidden></section>
+</div>
+<div class="controls"><button id="attach" aria-label="添加附件" title="添加附件 · 也可拖放文件或粘贴图片"><i data-lucide="paperclip"></i></button><button id="mdToggle" title="Markdown 编辑 · Ctrl + Shift + M" aria-label="Markdown 编辑" aria-expanded="false" aria-controls="mdBar">MD</button><button id="models"><i data-lucide="cpu"></i><span id="active">选择模型</span><i data-lucide="chevron-down"></i></button>
 <select id="mode" title="API 执行模式"><option value="auto">自动路由</option><option value="fast">快速</option><option value="balanced">均衡</option><option value="thorough">深入</option></select>
 <button id="readonly" aria-haspopup="menu" aria-expanded="false" aria-controls="accessMenu" popovertarget="accessMenu"><i data-lucide="shield-check"></i><span id="accessLabel">默认权限</span><i data-lucide="chevron-down"></i></button>
 <button id="continuity" aria-pressed="true" title="开启后将本会话的问答发给本轮执行模型，切换供应商也会接续。关闭后仅发送本轮，关闭期间的问答不参与后续接续。"><i data-lucide="messages-square"></i><span>接续对话</span></button>
@@ -145,7 +153,7 @@
     <div id="prefsScroll">
     <section data-pane="general">
       <h3>编辑与显示</h3>
-      <div class="prefLine"><div><b>发送消息</b><p>Shift + Enter 始终换行</p></div><select id="sendKey" aria-label="发送快捷键"><option value="enter">Enter</option><option value="ctrl">Ctrl + Enter</option></select></div>
+      <div class="prefLine"><div><b>发送消息</b><p>Shift + Enter 始终换行。展开 Markdown 编辑时用 Ctrl + Enter 发送</p></div><select id="sendKey" aria-label="发送快捷键"><option value="enter">Enter</option><option value="ctrl">Ctrl + Enter</option></select></div>
       <div class="prefLine"><div><b>对话字号</b><p>调整提问和回复的文字大小</p></div><select id="fontSize" aria-label="对话字号"><option value="13">小 · 13</option><option value="15">标准 · 15</option><option value="17">大 · 17</option></select></div>
       <h3>工作区</h3>
       <div class="prefLine"><div><b>新会话默认接续</b><p>同一会话切换模型时允许发送历史问答</p></div><input type="checkbox" role="switch" id="defaultCarry" aria-label="新会话默认接续"></div>

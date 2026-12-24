@@ -1,0 +1,22 @@
+'use strict'
+const assert=require('node:assert/strict')
+const {markdownEdit}=require('../desktop/markdown.js')
+function edit(kind,value,start=0,end=value.length){
+  const r=markdownEdit(value,start,end,kind)
+  assert.ok(r.offset>=0&&r.offset+r.count<=r.text.length)
+  return value.slice(0,r.start)+r.text+value.slice(r.end)
+}
+assert.equal(edit('bold','🚀中文',2,4),'🚀**中文**')
+assert.equal(edit('bold','**中文**',2,4),'中文')
+assert.equal(edit('italic','hello'),'*hello*')
+assert.equal(edit('strike','Done'),'~~Done~~')
+assert.equal(edit('link','https://example.com'),'[链接文字](https://example.com)')
+assert.equal(edit('quote','\ntext',0,0),'> \ntext')
+assert.equal(edit('heading','标题\n描述',1,1),'## 标题\n描述')
+assert.equal(edit('bullet','a\nb\nc',0,4),'- a\n- b\nc')
+assert.equal(edit('number','a\nb'),'1. a\n2. b')
+assert.equal(edit('task','- [ ] a\n- [ ] b'),'a\nb')
+assert.equal(edit('block','a\x60\x60\x60b'),'\x60\x60\x60\x60\na\x60\x60\x60b\n\x60\x60\x60\x60')
+assert.equal(edit('inline','a\x60b'),'\x60\x60a\x60b\x60\x60')
+assert.ok(edit('table','x|y').includes('x\\|y'))
+console.log('PASS Markdown selections, Unicode, line boundaries, table escapes and nested fences')

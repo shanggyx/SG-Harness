@@ -201,10 +201,9 @@ function show(kind,text,source,attachments,target,item){
   $('welcome').hidden=true
   const div=document.createElement('div')
   div.className='msg '+kind
-  if(kind==='bot'){
-    div.dataset.source=source||'助手'
-    renderAnswer(div,text)
-  }else div.textContent=text
+  if(kind==='bot')div.dataset.source=source||'助手'
+  if(kind==='bot'||(kind==='user'&&!text.trimStart().startsWith('/')))renderMarkdown(div,text)
+  else div.textContent=text
   if(attachments?.length)renderAssets(div,attachments)
   messageActions(div,item,text)
   const host=target||$('messages')
@@ -214,7 +213,7 @@ function show(kind,text,source,attachments,target,item){
 }
 function add(kind,text,attachments){
   const source=kind==='bot'?current?.source:undefined
-  session.items.push({kind,attachments,text:String(text).slice(-40000),source,turn:current?.turn,hiddenTurn:current?.hiddenTurn})
+  session.items.push({kind,attachments,text:String(text).slice(kind==='user'?-50000:-40000),source,turn:current?.turn,hiddenTurn:current?.hiddenTurn})
   while(session.items.length>80)session.items.shift()
   return show(kind,text,source,attachments,null,session.items.at(-1))
 }
@@ -473,7 +472,9 @@ $('continuity').onclick=()=>{
   update()
   toast(session.noHistory?'仅发送本轮消息，关闭期间的问答也不会加入后续上下文。':'已开启接续。执行模型可能来自其他供应商，将收到本会话的问答。')
 }
+const markdownEditor=setupMarkdownEditor()
 function update(){
+  markdownEditor.refresh()
   const p=conn.provider
   const turns=session&&!session.noHistory?session.journal.length:0
   $('continuity').disabled=$('contextGauge').disabled=running||!ready
@@ -514,7 +515,8 @@ function update(){
 $('input').oninput=update
 $('mode').onchange=()=>{rememberView();update()}
 $('input').onkeydown=e=>{
-  if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing&&(prefs.sendKey!=='ctrl'||e.ctrlKey)){e.preventDefault();$('send').click()}
+  if(e.isComposing||e.keyCode===229||markdownEditor.shortcut(e))return
+  if(e.key==='Enter'&&!e.shiftKey&&((!markdownEditor.open&&prefs.sendKey!=='ctrl')||e.ctrlKey)){e.preventDefault();$('send').click()}
 }
 document.onkeydown=e=>{
   if(ready&&!switchingChat&&e.ctrlKey&&!document.querySelector('dialog[open]')){
@@ -537,7 +539,10 @@ $('archive').onclick=async()=>{
   }
 }
 $('continue').onclick=()=>$('continue').dataset.routed?openRouter({resume:true}):submit(pending,true)
-$('send').onclick=()=>submit($('input').value.trim())
+$('send').onclick=()=>{
+  const raw=$('input').value,trimmed=raw.trim()
+  return submit(!trimmed||trimmed.startsWith('/')?trimmed:raw)
+}
 $('stop').onclick=()=>call('stop').then(()=>$('route').textContent='正在等待安全停止点…')
 function setBusy(value){
   running=value
@@ -673,7 +678,7 @@ window.desk.listen(({event,data})=>{
       const target=stream
       target.frame=requestAnimationFrame(()=>{
         target.frame=null
-        if(target.isConnected)renderAnswer(target,target.raw)
+        if(target.isConnected)renderMarkdown(target,target.raw)
       })
     }
     $('feed').scrollTop=$('feed').scrollHeight
