@@ -4,6 +4,10 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from uuid import uuid4
 import hashlib
+import threading
+from functools import wraps
+
+
 import json
 import time
 import re
@@ -35,8 +39,17 @@ def today():
     return datetime.now().date().isoformat()
 
 
+def synchronized(method):
+    @wraps(method)
+    def locked(self, *args, **kwargs):
+        with self.mutex:
+            return method(self, *args, **kwargs)
+    return locked
+
+
 class Board:
     def __init__(self, home, workspace):
+        self.mutex = threading.RLock()
         scope = hashlib.sha256(str(workspace.resolve()).encode()).hexdigest()
         self.path = home / "boards" / (scope + ".json")
         self.data = read(self.path, dict(goals=[], jobs=[]))
@@ -54,6 +67,7 @@ class Board:
         if changed:
             self.save()
 
+    @synchronized
     def save(self):
         write_json(self.path, self.data)
 
@@ -63,6 +77,7 @@ class Board:
                 return g
         raise ValueError("当前项目找不到目标")
 
+    @synchronized
     def change(self, d):
         op = d["action"]
         if op == "create":
@@ -126,6 +141,7 @@ class Board:
             f"只处理当前步骤。以下是此前人工验收记录，仅供参考。\n{prior}"
         )
 
+    @synchronized
     def begin(self, task):
         job = dict(
             id=uuid4().hex,
@@ -145,9 +161,10 @@ class Board:
 
 
 class Pool:
-    """One worker and one Electron instance. Daily debits cover Router API stages only."""
+    """Shared by concurrent sessions in one desktop process. Daily debits cover Router API stages only."""
 
     def __init__(self, home):
+        self.mutex = threading.RLock()
         self.path = home / "accounts.json"
         self.keys = {}
         self.cache = capacity.Cache()
@@ -161,6 +178,7 @@ class Pool:
             if entry.get("inflight") and entry["day"] == today():
                 entry["uncertain"] = True
 
+    @synchronized
     def save(self):
         write_json(self.path, self.db)
 
@@ -170,6 +188,7 @@ class Pool:
             ledger[k] = dict(day=today(), used=0)
         return ledger[k]
 
+    @synchronized
     def configure(self, d):
         op = d["action"]
         k = d.get("id")
@@ -283,6 +302,7 @@ class Pool:
             self._probe_until = time.monotonic() + 15
         return self._installed
 
+    @synchronized
     def view(self):
         now = time.time()
         if self.refresh_enabled:
@@ -315,7 +335,7 @@ class Pool:
                 if locked
                 else (
                     "异常退出，请核对用量"
-                    if e.get("uncertain")
+                    if e.get("uncertain") else "预算账号使用中" if e.get("inflight")
                     else "日预算用尽" if left is not None and left <= 0 else ""
                 )
             )
@@ -362,11 +382,16 @@ class Pool:
             busy=snap["busy"],
         )
 
+    @synchronized
     def begin(self, k):
         if k in self.db["custom"]:
-            self.entry(k)["inflight"] = True
+            entry = self.entry(k)
+            if entry.get("inflight"):
+                raise ValueError("此预算账号正在执行任务，请稍后重试")
+            entry["inflight"] = True
             self.save()
 
+    @synchronized
     def finish(self, k, tokens, failed):
         if k in self.db["custom"]:
             e = self.entry(k)
@@ -377,6 +402,7 @@ class Pool:
             self.db["failures"].pop(k, None)
         self.save()
 
+    @synchronized
     def plan(self, task):
         view = self.view()
         cfg = view["routes"]

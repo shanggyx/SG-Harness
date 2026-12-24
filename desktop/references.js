@@ -125,6 +125,30 @@ function setupReferences(){
   view.onkeydown=e=>{
     if(e.target!==view||e.isComposing||e.keyCode===229)return
     capture()
+    if(e.key==='Backspace'||e.key==='Delete'){
+      let start=source.selectionStart,end=source.selectionEnd
+      const collapsed=start===end
+      let remove=false
+      for(const match of source.value.matchAll(new RegExp(chatToken,'gi'))){
+        const a=match.index,b=a+match[0].length
+        if(collapsed?(e.key==='Backspace'?start===b:start===a):(start<b&&end>a)){
+          start=Math.min(start,a)
+          end=Math.max(end,b)
+          remove=true
+          if(collapsed)break
+        }
+      }
+      if(remove){
+        e.preventDefault()
+        composerHistory.transaction(()=>{
+          source.setRangeText('',start,end,'start')
+          source.dispatchEvent(new Event('input',{bubbles:true}))
+          focusComposer()
+          select(start,start)
+        })
+        return
+      }
+    }
     source.onkeydown(e)
     if(e.key==='Enter'&&!e.defaultPrevented&&!e.isComposing&&e.keyCode!==229){
       e.preventDefault()

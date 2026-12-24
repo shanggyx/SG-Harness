@@ -15,7 +15,6 @@ from dataclasses import replace
 import json
 import logging
 import time
-from openai import OpenAI
 
 import config
 import context
@@ -35,6 +34,7 @@ _client: OpenAI | None = None
 def get_client() -> OpenAI:
     global _client
     if _client is None:
+        from openai import OpenAI
         _client = OpenAI(
             api_key=config.API_KEY,
             base_url=config.BASE_URL,

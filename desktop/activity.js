@@ -114,10 +114,10 @@ function actRows(host,log){
   host.replaceChildren(frag)
   if(atEnd)host.scrollTop=host.scrollHeight
 }
-function verifyActivity(log){
+function verifyActivity(log,sessionRow=session){
   if(log.status!=='completed_unverified')return
-  const question=session.items.find(m=>m.turn===log.turn&&m.kind==='user')
-  const answer=session.items.findLast(m=>m.turn===log.turn&&m.kind==='bot')
+  const question=sessionRow.items.find(m=>m.turn===log.turn&&m.kind==='user')
+  const answer=sessionRow.items.findLast(m=>m.turn===log.turn&&m.kind==='bot')
   const check=question&&answer&&checkIntegral(question.text,answer.text)
   if(!check)return
   const result=log.rows.at(-1)
@@ -204,8 +204,8 @@ function drawActivity(host,log){
   activityNodes.set(log,{root,title,time,status,count,name,entries})
   actRefresh(log)
 }
-function actRecord(title,detail='',state='info',key='',evidence){
-  const log=liveActivity
+function actRecord(...args){return appendActivity(liveActivity,...args)}
+function appendActivity(log,title,detail='',state='info',key='',evidence){
   if(!log)return
   const at=Math.max(0,Date.now()-log.start)
   const row={source:actText(log.source,110),title:actText(title,86),detail:actText(detail,420),state,at}
@@ -234,30 +234,35 @@ function actRecord(title,detail='',state='info',key='',evidence){
   if(previous&&previous===inspectedRow)inspectActivity(log,previous)
   actRefresh(log)
 }
-function beginActivity(view){
+function beginActivity(view,row=session,currentRun=current){
+  const current=currentRun
   if(current.local)return
-  const log=liveActivity={kind:'activity',turn:current.turn,start:Date.now(),source:current.source,rows:[],tokens:0,partial:false}
-  session.items.push(log)
-  while(session.items.length>80)session.items.shift()
+  const log={kind:'activity',turn:current.turn,start:Date.now(),source:current.source,rows:[],tokens:0,partial:false}
+  row.items.push(log)
+  while(row.items.length>80)row.items.shift()
+  if(row===session){
+  liveActivity=log
   drawActivity($('messages'),log)
   if(sideActivity)openActivity(log)
-  actRecord(current.provider==='router'?'正在选择执行模型':'正在连接模型',view?.used?'带入历史约 '+view.used.toLocaleString('en-US')+' Token'+(view.compressed?' · 已压缩':''):'仅当前任务')
-  $('feed').scrollTop=$('feed').scrollHeight
+  }
+  appendActivity(log,current.provider==='router'?'正在选择执行模型':'正在连接模型',view?.used?'带入历史约 '+view.used.toLocaleString('en-US')+' Token'+(view.compressed?' · 已压缩':''):'仅当前任务')
+  if(row===session)$('feed').scrollTop=$('feed').scrollHeight
+  return log
 }
-function endActivity(data){
-  if(!liveActivity)return
-  const log=liveActivity
+function endActivity(data,log=liveActivity,row=session){
+  if(!log)return
   log.ms=data.ms??Date.now()-log.start
   log.status=data.status
   for(const row of log.rows)if(row.state==='live'){row.state='unknown';row.detail+=(row.detail?' · ':'')+'未收到结束事件'}
-  actRecord(states[data.status]||'执行结束',data.status==='sent'?'请在目标客户端继续查看':data.status==='completed_unverified'?'收到回复，未执行独立验收':'',
+  appendActivity(log,states[data.status]||'执行结束',data.status==='sent'?'请在目标客户端继续查看':data.status==='completed_unverified'?'收到回复，未执行独立验收':'',
     ['error','completed_failed_acceptance'].includes(data.status)?'error':data.status==='completed_passed'?'ok':'info')
-  liveActivity=null
-  verifyActivity(log)
+  if(log===liveActivity)liveActivity=null
+  verifyActivity(log,row)
   actRefresh(log)
 }
-function recordActivity(event,d){
-  const log=liveActivity
+function recordActivity(event,d,log=liveActivity,currentRun=current){
+  const current=currentRun
+  const actRecord=(...args)=>appendActivity(log,...args)
   if(!log)return
   const agent=d.agent?.startsWith('sub_')?d.agent.slice(4)+' · ':''
   if(event==='activity')actRecord(d.title,d.detail,d.state||'info',d.key?'cli'+(current.stages||0)+':'+d.key:'',d.evidence)

@@ -32,11 +32,11 @@
 .chatSignals .needsInput{padding:2px 6px;border-radius:8px;background:#dfedfe;color:#1869b3;font-size:11px}
 @keyframes queueSpin{to{transform:rotate(360deg)}}
 @media(prefers-reduced-motion:reduce){.chatSignals .working{animation:none}}
-#chatPeek{position:fixed;inset:0 0 0 226px;background:white;z-index:20;display:flex;flex-direction:column}
-#chatPeek header{padding-right:155px}
-#peekBody{flex:1;overflow:auto;padding:12px max(5%,(100% - 820px)/2)}
-#peekBody .peekAnswer{padding:10px 0}
-#peekBody .peekAnswer::before{content:'历史回复';display:block;font-size:12px;color:#a84220}
-@media(max-width:1160px){#chatPeek{left:196px}}
 @container(max-width:620px){.controls{gap:2px}.controls button,.controls select{padding-inline:5px}#active{max-width:95px}}
 @container(max-width:450px){.controls{flex-wrap:wrap}#active{max-width:76px}}
+
+[data-pane=notes] label{display:flex;align-items:center;gap:10px;margin:20px 0 9px;font-weight:600}
+[data-pane=notes] small,#notesStatus{font-size:12px;color:#817366;font-weight:400;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+[data-pane=notes] textarea{width:100%;resize:vertical;min-height:74px;max-height:220px;padding:12px 14px;border:1px solid #e7dfd6;background:#fcfaf8;border-radius:12px;line-height:1.7;font:inherit}
+[data-pane=notes] textarea:focus{outline:2px solid #f6dfce;border-color:#d77449}
+[data-pane=notes] p{color:#807469;line-height:1.7;font-size:12px}

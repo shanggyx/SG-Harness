@@ -58,7 +58,7 @@ function createChatSidebar(state){
   $('projectMode').onclick=()=>{state.grouped=true;commit(true)}
   $('resetOrder').onclick=()=>{state.order=[];commit(true);toast('已恢复最近优先')}
   async function remove(row){
-    if(!ready||running||switchingChat||window.uploading)return toast('请等待当前操作完成')
+    if(!ready||liveRuns.has(row)||outbox.dispatching(row)||switchingChat||window.uploading)return toast('请等待当前操作完成')
     if(!historyRows.includes(row))return
     const active=session===row
     const draft=active&&($('input').value||queuedAssets.length)
@@ -66,7 +66,7 @@ function createChatSidebar(state){
       (row.waiting?.length?'同时删除 '+row.waiting.length+' 条待发或定时消息。':'')+
       (draft?'当前未发送的草稿也会清空。':'')
     if(!await consent('删除这条会话？',message+'\n'+row.title+'\n'+row.workspace,'永久删除',true))return
-    if(running||switchingChat||!historyRows.includes(row)||active!==(session===row))return toast('会话状态已变化，请重试')
+    if(liveRuns.has(row)||outbox.dispatching(row)||switchingChat||!historyRows.includes(row)||active!==(session===row))return toast('会话状态已变化，请重试')
     switchingChat=true
     try{
       const rows=historyRows.filter(r=>r!==row)
@@ -133,6 +133,8 @@ function createChatSidebar(state){
         const open=btn(line,'openChat',row.title,()=>switchChat(row))
         open.textContent=(row.draftOnly?'草稿 · ':'')+row.title.replace(/\*\*(.+?)\*\*/g,'$1')
         open.title=row.title+'\n'+row.workspace+'\n拖动排序 · Alt + ↑ / ↓'
+        const at=row.updatedAt||row.items?.findLast(m=>m.at)?.at||row.stats?.at
+        if(at)open.title+='\n最近活动 · '+new Date(at).toLocaleString('zh-CN',{hour12:false})
         open.dataset.id=row.id
         outbox.mark(line,row)
         if(session?.id===row.id)open.setAttribute('aria-current','true')

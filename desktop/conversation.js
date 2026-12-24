@@ -41,9 +41,10 @@ function needsApiKey(url){
   try{return !['127.0.0.1','localhost','[::1]'].includes(new URL(url).hostname)}
   catch{return true}
 }
-function safeSelection(){
+function safeSelection(option=selectionForChat()){
+  const {connection:conn,mode,permission}=option
   const {provider,model,url}=conn
-  const selection={provider,mode:$('mode').value,permission}
+  const selection={provider,mode,permission}
   if(provider==='router'&&conn.pin)selection.pin=conn.pin
   if(model)selection.model=model
   if(url){

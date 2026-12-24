@@ -40,11 +40,12 @@ if(!smoke){
     process.exit(1)
   }
 }
-let worker,win,n=0,dead=false,busy=false
+let worker,win,n=0,dead=false,busy=0
 const alerts=require('./lib/alerts.cjs').alerts(require('electron'),()=>win,smoke)
 const pending=new Map()
 function fail(err){
   dead=true
+  busy=0
   for(const item of pending.values())item.reject(err)
   pending.clear()
   if(win&&!win.isDestroyed())win.webContents.send('update',{event:'fatal',data:{error:err.message}})
@@ -123,7 +124,7 @@ function boot(){
     let msg
     try{msg=JSON.parse(line)}catch{return}
     if(msg.event){
-      if(msg.event==='done')busy=false
+      if(msg.event==='done')busy=Math.max(0,busy-1)
       if(win&&!win.isDestroyed())win.webContents.send('update',msg)
       return
     }
@@ -254,7 +255,7 @@ async function serve(op,data){
   }
   if(dead)throw Error('无法启动 Python，请检查环境')
   if(op==='start'){
-    if(busy)throw Error('正在执行其他任务')
+    if(busy>=20)throw Error('等待任务过多')
     const {assetInputs=[],...task}=data
     delete task.attachmentData
     if(!Array.isArray(assetInputs)||assetInputs.length>8)throw Error('最多 8 个附件')
@@ -270,13 +271,13 @@ async function serve(op,data){
       return {name:a.name,mime:a.mime,content:Buffer.concat([...store.read(a)]).toString('base64')}
     })
     data=task
-    busy=true
+    busy++
   }
   return new Promise((resolve,reject)=>{
     const id=++n
     pending.set(id,{resolve,reject})
     worker.stdin.write(JSON.stringify({id,op,data})+'\n')
-  }).catch(err=>{if(op==='start')busy=false;throw err})
+  }).catch(err=>{if(op==='start')busy=Math.max(0,busy-1);throw err})
 }
 {
   app.on('second-instance',()=>{if(win){win.restore();win.focus()}})
@@ -284,7 +285,7 @@ async function serve(op,data){
     const identity=path.join(home,'identity')
     fs.mkdirSync(identity,{recursive:true})
     accounts=new (require('./lib/accounts.cjs').Accounts)(identity,safeStorage,Date.now,()=>require('./lib/hello.cjs').verifyHello(win))
-    await accounts.restoreOnOpen()
+    const restoring=accounts.restoreOnOpen()
     protocol.handle('harness-media',async req=>{
       const match=/^harness-media:\/\/local\/(\d+)\/([a-f0-9-]{36})$/.exec(req.url)
       if(!match||!['GET','HEAD'].includes(req.method))return new Response(null,{status:404})
@@ -321,6 +322,7 @@ async function serve(op,data){
       setTimeout(()=>app.exit(2),240000).unref()
     }
     if(smoke)await win.webContents.session.clearStorageData({storages:['localstorage']})
+    await restoring
     await win.loadFile('desktop/index.html')
     if(smoke){
       try{

@@ -4,6 +4,8 @@ const commandOptions=[
   ['/context','查看上下文与保留内容','','Layers'],
   ['/compact','压缩早期对话','[保留重点]','Minimize2'],
   ['/files','浏览工作区文件','[目录]','Files'],
+  ['/memory','管理个人偏好与项目记忆','','NotebookPen'],
+  ['/docker','临时容器 · 不挂载项目，留空查看镜像','[本地镜像 命令]','Container'],
   ['/read','读取文件','相对路径','FileText'],
   ['/find','搜索项目文本','关键词','Search'],
   ['/locate','定位函数或类','符号名','ScanSearch'],

@@ -66,7 +66,7 @@
   <div class="row"><h3 id="queueTitle">编辑待发消息</h3><div class="grow"></div><button type="button" class="close" aria-label="关闭"><i data-lucide="x"></i></button></div>
   <textarea id="queueText" rows="5" maxlength="50000" aria-label="待发送内容"></textarea>
   <label>定时发送 <input type="datetime-local" id="queueDate"></label>
-  <small>使用本机时间。到点时应用和原会话需保持打开，忙碌时顺延。重启或切换会话后需确认继续。</small>
+  <small>使用本机时间。应用运行期间可后台发送，忙碌时顺延。重启后需确认继续。</small>
   <div class="row"><div class="grow"></div><button class="primary" id="queueSave">保存</button></div>
 </form></dialog>
 <div class="composer">
@@ -191,6 +191,7 @@
     <button data-page="general"><i data-lucide="sliders-horizontal"></i>通用</button>
     <button data-page="models"><i data-lucide="cpu"></i>模型与连接</button>
     <button data-page="memory"><i data-lucide="layers"></i>上下文</button>
+    <button data-page="notes"><i data-lucide="notebook-pen"></i>记忆与偏好</button>
     <button data-page="account"><i data-lucide="circle-user-round"></i>本机账户</button>
     <button data-page="storage"><i data-lucide="hard-drive"></i>本机存储</button>
     <div class="grow"></div>
@@ -209,6 +210,15 @@
       <div class="prefLine"><div><b>新会话默认接续</b><p>同一会话切换模型时允许发送历史问答</p></div><input type="checkbox" role="switch" id="defaultCarry" aria-label="新会话默认接续"></div>
       <button class="prefLine prefLink" data-go="memory"><div><b>上下文与自动压缩</b><p id="briefBudget"></p></div><i data-lucide="chevron-right"></i></button>
       <button class="prefLine prefLink" data-go="models"><div><b>当前连接</b><p id="briefModel"></p></div><i data-lucide="chevron-right"></i></button>
+    </section>
+    <section data-pane="notes" hidden>
+      <div class="prefLine"><div><b>在新任务中使用以下记忆</b><p>开启后随请求发送给所选模型。仅本轮模式不携带，已有任务和队列不变。</p></div><input type="checkbox" role="switch" id="notesEnabled" aria-label="启用桌面记忆"></div>
+      <label for="personalNote">个人偏好 <small>本机账户 · 跨项目</small></label>
+      <textarea rows="4" maxlength="1000" id="personalNote" placeholder="例如，用中文解释，代码示例优先使用 Python"></textarea>
+      <label for="projectNote">项目记忆 <small id="notesProject"></small></label>
+      <textarea rows="6" maxlength="2200" id="projectNote" placeholder="例如，使用 pnpm，提交前运行 pnpm test，保留旧接口"></textarea>
+      <p>这里的内容由你手动维护，保存在本机账户加密存档。清空对应文本并保存即可删除。请勿填写密钥。此开关仅控制以上两项，不改变项目规则文件或执行端自己的记忆。</p>
+      <div class="row"><span id="notesStatus" role="status"></span><div class="grow"></div><button type="button" class="primary" id="saveNotes">保存记忆</button></div>
     </section>
     <section data-pane="memory" hidden>
       <div class="ctxHero">
@@ -294,7 +304,7 @@
 <div id="assetContent"></div><div class="row"><small id="assetSize"></small><div class="grow"></div><button id="assetSave" class="primary">另存为</button></div></dialog>
 <dialog id="editor"><div class="row"><input id="filename" placeholder="相对路径，例如 src/main.py"><button class="close"><i data-lucide="x"></i></button></div>
 <textarea id="code" spellcheck="false"></textarea><div class="row"><span>UTF-8</span><div class="grow"></div><button id="save" class="primary">保存文件</button></div></dialog>
-<dialog id="gate"><h2 id="reason"></h2><pre id="command"></pre><div class="row"><button id="deny">拒绝</button><div class="grow"></div><button id="allow" class="primary">仅允许这一次</button></div></dialog>
+<dialog id="gate"><h2 id="reason"></h2><pre id="command"></pre><div class="row"><button id="deny">拒绝</button><button id="later" title="切回此会话继续审批，超时自动拒绝">稍后处理</button><div class="grow"></div><button id="allow" class="primary">仅允许这一次</button></div></dialog>
 <dialog id="entry"><form method="dialog"><label id="entryLabel"></label><textarea id="entryText" rows="4" maxlength="1500"></textarea><div class="row"><button value="cancel">取消</button><div class="grow"></div><button class="primary" value="ok">确认</button></div></form></dialog>
 <dialog id="studio">
   <div class="row tabs"><button id="goalTab">项目目标</button><button id="taskTab">任务记录</button><button id="routeTab">路由派发</button><button id="accountTab">账号额度</button><div class="grow"></div><button class="close"><i data-lucide="x"></i></button></div>
@@ -353,7 +363,6 @@
     <p>原生额度由客户端提供，可能与实际登录账号不同。API 日预算只统计本机 Router 调用，按本地日期重置，缺失用量时按预留上限估计。直接连接独立计量。</p>
   </section>
 </dialog>
-<section id="chatPeek" hidden><header><strong id="peekTitle"></strong><span>只读预览</span><div class="grow"></div><button id="closePeek">返回执行会话</button></header><div id="peekBody"></div></section>
 <div id="toast" hidden></div>
 <script src="math/katex.min.js"></script><script src="vendor/marked.umd.js"></script><script src="vendor/purify.min.js"></script><script src="lucide.min.js"></script><script src="vendor/zxcvbn.js"></script><script src="password.js"></script><script src="identity.js"></script>
 </body></html>

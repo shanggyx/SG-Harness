@@ -8,7 +8,7 @@ const modes={fast:'快速',balanced:'均衡',thorough:'深入'}
 const intents={build:'新建',iterate:'迭代',migration:'迁移',debug:'排错',inspect:'只读审查',explain:'解释',unclear:'待明确'}
 const api=p=>['configured','api','local'].includes(p)
 let info,workspace,projectKey,files=[],pending,conn={provider:'router'},readonly=false,permission='default',running=false,ready=false,preview=false
-let historyRows=JSON.parse(privateHistory.getItem('sessions')||'[]'),session,stream,started,timer,routeTimer,current,gateId,revision,crlf
+let historyRows=JSON.parse(privateHistory.getItem('sessions')||'[]'),session,stream,routeTimer,current,gateId,revision,crlf
 const knownTitles=new Set()
 for(const row of historyRows){
   row.title=uniqueTitle(row.title,knownTitles)
@@ -16,7 +16,35 @@ for(const row of historyRows){
 }
 const drafts={}
 const prefs=JSON.parse(privateHistory.getItem('preferences')||'[]')[0]||{}
-let turnInput=[],turnReply=''
+// Runtime-only state, never serialize a connection key into history.
+const liveRuns=new Map(), selections=new WeakMap()
+function selectionForChat(){
+  return {connection:{...conn},mode:$('mode').value,permission,readonly}
+}
+function canLeave(){
+  return !switchingChat&&!window.uploading&&(!running||liveRuns.has(session))&&!$('gate').open
+}
+function attachRun(){
+  const run=liveRuns.get(session)
+  current=run?.stats
+  liveActivity=run?.log
+  stream=null
+  running=!!run
+  const option=selections.get(session)
+  if(option&&session.projectKey===projectKey){
+    conn={...option.connection};permission=option.permission;readonly=option.readonly
+    $('mode').value=option.mode
+  }
+}
+function renderRun(){
+  const run=liveRuns.get(session)
+  setBusy(!!run)
+  if(!run)return
+  if(run.partial)showStream(run)
+  if(run.gate)showApproval(run)
+  $('route').textContent=run.label
+  metrics(run.stats)
+}
 async function readDisplay(row){
   if(!row||row.items)return
   if(!row.paged)throw Error('缺少会话记录')
@@ -47,16 +75,16 @@ async function readJournal(row){
 function turnRun({at,source,calls,partial,historyTokens,historyRaw,compressed,contextTurns,ms,provider,executor}){
   return {at,source,calls,partial,historyTokens,historyRaw,compressed,contextTurns,ms,provider,executor}
 }
-function saveJournal(){
-  if(!session.journal)return
-  const name='dialog-'+session.id
-  let value=JSON.stringify([{key:session.projectKey,entries:session.journal}])
-  while(value.length>14500000&&session.journal.length>2){
-    const drop=session.journal.findIndex((t,i)=>i>0&&i<session.journal.length-1&&t.keep!=='pin')
+function saveJournal(row=session){
+  if(!row.journal)return
+  const name='dialog-'+row.id
+  let value=JSON.stringify([{key:row.projectKey,entries:row.journal}])
+  while(value.length>14500000&&row.journal.length>2){
+    const drop=row.journal.findIndex((t,i)=>i>0&&i<row.journal.length-1&&t.keep!=='pin')
     if(drop<0)throw Error('会话存档已满，请开启新会话')
-    session.journal.splice(drop,1)
-    if(session.compactThrough>drop)session.compactThrough--
-    value=JSON.stringify([{key:session.projectKey,entries:session.journal}])
+    row.journal.splice(drop,1)
+    if(row.compactThrough>drop)row.compactThrough--
+    value=JSON.stringify([{key:row.projectKey,entries:row.journal}])
   }
   return call('history',{name,value})
 }
@@ -102,10 +130,10 @@ function button(parent,label,action,css=''){
 let switchingChat=false,queuedChat
 const history=createChatSidebar(prefs.sidebar??={})
 async function switchChat(row){
-  if(running)return outbox.preview(row).catch(failed)
-  if(outbox.peek)outbox.closePeek()
+  if(!switchingChat&&!canLeave())return toast('请先完成当前操作')
   if(!ready||switchingChat){queuedChat=row;return}
-  if(row===session||!historyRows.includes(row))return
+  if(row===session){const run=liveRuns.get(row);if(run?.gate)showApproval(run);return}
+  if(!historyRows.includes(row))return
   switchingChat=true
   const loading=setTimeout(()=>document.body.classList.add('switchWait'),85)
   const previous=workspace
@@ -131,6 +159,7 @@ async function switchChat(row){
     for(const node of document.querySelectorAll('main,nav>button,.foot'))node.inert=false
     $('feed').setAttribute('aria-busy','false')
     switchingChat=false
+    update()
     focusComposer()
     if(queuedChat){const next=queuedChat;queuedChat=null;await switchChat(next)}
   }
@@ -146,11 +175,13 @@ function displayPage(row){
   }
   return {id:row.id,items:'['+items.reverse().join(',')+']'}
 }
-function persist(){
-  if(!session.items.length&&!session.draftOnly)return
-  historyRows=[session,...historyRows.filter(r=>r.id!==session.id)]
+function persist(owner=session){
+  if(!owner.items.length&&!owner.draftOnly)return
+  const newest=owner.items.findLast(m=>m.at||m.start)
+  owner.updatedAt=newest?.at||newest?.start||owner.stats?.at||owner.updatedAt
+  historyRows=[owner,...historyRows.filter(r=>r.id!==owner.id)]
   try{
-    const changed=historyRows.filter(row=>row===session||!row.paged)
+    const changed=historyRows.filter(row=>row===owner||!row.paged)
     const pages=changed.map(displayPage)
     const index=historyRows.map(({items,...row})=>({...row,paged:true}))
     privateHistory.setItem('sessions',JSON.stringify(index),pages).then(ok=>{
@@ -179,13 +210,18 @@ async function branchAt(item){
   }finally{switchingChat=false}
 }
 function messageTime(parent,item){
-  // Older displays recorded only a run start. Never turn a reload into a new message time.
   const turn=item.turn
-  const fallback=!item.at&&turn&&!item.steer&&(
-    session.journal?.find(t=>t.turn===turn)?.run?.at||
-    session.items.find(t=>t.kind==='activity'&&t.turn===turn)?.start)
-  const at=item.at||fallback
-  if(!Number.isFinite(at))return
+  const log=turn&&session.items.find(m=>m.kind==='activity'&&m.turn===turn)
+  const record=turn&&(session.journal?.find(t=>t.turn===turn)?.run||
+    (session.stats?.turn===turn?session.stats:null))
+  const fallback=!item.at&&(record?.at||log?.start)
+  const elapsed=record?.ms??log?.ms
+  const ended=fallback&&item.kind==='bot'&&Number.isFinite(elapsed)
+  const at=item.at||(ended?fallback+elapsed:fallback)
+  if(!Number.isFinite(at)){
+    actElement(parent,'span','messageTime','时间未记录').title='旧版没有保存这条消息的时间'
+    return
+  }
   const date=new Date(at)
   if(!Number.isFinite(date.getTime()))return
   const sameDay=date.toDateString()===new Date().toDateString()
@@ -193,8 +229,8 @@ function messageTime(parent,item){
   const clock=date.toLocaleTimeString('zh-CN',{hour:'2-digit',minute:'2-digit',hour12:false})
   const stamp=actElement(parent,'time','messageTime')
   stamp.dateTime=date.toISOString()
-  stamp.textContent=(fallback?'任务 ':'')+(sameDay?'':date.toLocaleDateString('zh-CN')+' ')+clock
-  stamp.title=(fallback?'旧消息 · 任务开始于 ':item.kind==='user'?'发送于 ':'收到于 ')+full
+  stamp.textContent=(fallback?(ended?'任务结束 ':'任务开始 '):'')+(sameDay?'':date.toLocaleDateString('zh-CN')+' ')+clock
+  stamp.title=(fallback?(ended?'旧消息 · 任务结束于约 ':'旧消息 · 任务开始于 '):item.kind==='user'?'发送于 ':'收到于 ')+full
   stamp.setAttribute('aria-label',stamp.title)
 }
 function messageActions(div,item,raw){
@@ -242,20 +278,21 @@ function show(kind,text,source,attachments,target,item){
   if(!target)$('feed').scrollTop=$('feed').scrollHeight
   return div
 }
-function add(kind,text,attachments){
+function add(kind,text,attachments,row=session,stats=current){
+  const current=stats
   const source=kind==='bot'?current?.source:undefined
   if(current?.goal&&kind==='bot'){
     // Keep the original prompt and timeline in the bounded display page.
     // Previous iterations have their own board jobs and handoff summaries.
-    const recent=session.items.filter(m=>m.turn===current.turn&&m.kind==='bot')
+    const recent=row.items.filter(m=>m.turn===current.turn&&m.kind==='bot')
     if(recent.length>=2){
-      session.items.splice(session.items.indexOf(recent[0]),1)
-      $('messages').querySelector('[data-goal-turn="'+current.turn+'"]')?.remove()
+      row.items.splice(row.items.indexOf(recent[0]),1)
+      if(row===session)$('messages').querySelector('[data-goal-turn="'+current.turn+'"]')?.remove()
     }
   }
-  session.items.push({kind,at:Date.now(),attachments,text:String(text).slice(kind==='user'?-50000:-40000),source,turn:current?.turn,hiddenTurn:current?.hiddenTurn})
-  while(session.items.length>80)session.items.shift()
-  return show(kind,text,source,attachments,null,session.items.at(-1))
+  row.items.push({kind,at:Date.now(),attachments,text:String(text).slice(kind==='user'?-50000:-40000),source,turn:current?.turn,hiddenTurn:current?.hiddenTurn})
+  while(row.items.length>80)row.items.shift()
+  if(row===session)return show(kind,text,source,attachments,null,row.items.at(-1))
 }
 // Parse visible Markdown first. Keep the full chat in the journal and prepend
 // earlier display batches without losing the scroll anchor.
@@ -288,7 +325,7 @@ function paintRecent(){
   prepend()
 }
 function reset(row,restoring=false){
-  outbox.closePeek()
+  if(session&&(!restoring||session===row))selections.set(session,selectionForChat())
   closeActivity()
   commands.close()
   $('goalProgress').hidden=true
@@ -296,6 +333,7 @@ function reset(row,restoring=false){
   session=row||{id:crypto.randomUUID(),workspace,title:'新会话',items:[],noHistory:prefs.defaultCarry===false}
   if(!session.journal)Object.defineProperty(session,'journal',{value:eligibleTurns(session),writable:true,configurable:true})
   if(session.projectKey&&session.projectKey!==projectKey){
+    selections.delete(session)
     session.items.forEach(m=>m.excluded=true)
     session.journal=[]
     delete session.draft
@@ -305,6 +343,7 @@ function reset(row,restoring=false){
   }
   session.projectKey=projectKey
   $('title').textContent=session.title
+  attachRun()
   restoreDraft()
   $('messages').replaceChildren()
   $('welcome').hidden=false
@@ -324,7 +363,7 @@ function reset(row,restoring=false){
   rememberView()
   history()
   metrics(session.stats)
-  update()
+  renderRun()
   focusComposer()
 }
 function duration(n){return n==null?'—':n<1000?Math.round(n)+' ms':(n/1000).toFixed(2)+' s'}
@@ -339,8 +378,9 @@ function metrics(m){
   $('cache').textContent=m?.known&&m.input?(100*m.cached/m.input).toFixed(2)+'%':'—'
 }
 const explorer=setupExplorer()
-async function load(path){
+async function load(path,owner){
   const view=await call(path?'open':'files',{path})
+  if(owner&&(switchingChat||owner!==session||view.workspace!==owner.workspace))return
   if(workspace!==view.workspace||projectKey!==view.projectKey){
     explorer.reset()
     preview=false
@@ -381,11 +421,14 @@ $('save').onclick=async()=>{
   await load()
   toast('已保存 '+path)
 }
-$('new').onclick=()=>{if(ready&&!running&&!switchingChat)reset()}
+$('new').onclick=()=>{if(ready&&canLeave())reset()}
 $('folder').onclick=async()=>{
-  if(!ready||running||switchingChat)return
-  const path=await call('pick',{defaultPath:prefs.defaultWorkspace})
-  if(path){await load(path);reset()}
+  if(!ready||!canLeave())return
+  switchingChat=true
+  try{
+    const path=await call('pick',{defaultPath:prefs.defaultWorkspace})
+    if(path){await load(path);reset()}
+  }catch(e){failed(e)}finally{switchingChat=false;update()}
 }
 $('add').onclick=()=>edit()
 $('reload').onclick=()=>load()
@@ -668,7 +711,7 @@ function setBusy(value){
   $('fileEdit').disabled=value
   $('stop').hidden=!value
   outbox.busy()
-  for(const id of ['goals','router','profile','quota','releases','mode','readonly','models','settings','preview','reload','continue','archive','folder','diff','new','add'])$(id).disabled=value
+  for(const id of ['goals','router','profile','quota','releases','mode','readonly','models','settings','preview','reload','continue','archive','diff','add'])$(id).disabled=value
   update()
 }
 async function submit(prompt,resume=false,ticket=null,goalRun=null,queued=null){
@@ -678,6 +721,9 @@ async function submit(prompt,resume=false,ticket=null,goalRun=null,queued=null){
   if(!queued&&!ticket&&!resume&&!goalRun&&(running||outbox.queued&&!pendingEdit)&&!(current?.goal&&running&&prompt==='/goal pause'))return outbox.enqueue(prompt)
   if(!prompt&&assets.length)prompt='请只分析本轮附件，概括主要内容和关键发现，不使用工具。'
   if(!prompt)return
+  if(!ticket&&!resume&&prompt==='/memory'){
+    clearSentDraft();update();return openSettings('notes')
+  }
   if(assets.length&&(ticket||resume||prompt.startsWith('/')))return toast('附件请随普通消息单独发送，或先移除附件')
   if(session.projectKey!==projectKey)return toast('项目目录已变化，请重新打开项目。')
   if(!ticket&&!resume&&/^\/goal(?:\s|$)/.test(prompt))return goalCommand(prompt)
@@ -728,73 +774,122 @@ async function submit(prompt,resume=false,ticket=null,goalRun=null,queued=null){
     }finally{switchingChat=false;$('input').disabled=false}
     if(folder)return runFolder(prompt,folder,turn)
   }
-  delete session.draftOnly
-  turnInput=[prompt]
-  turnReply=''
-  const context=view?.messages||[]
-  current={provider,goal:goalRun?.id,source:workerName(provider,provider==='configured'?info.model:conn.model),
-    at:Date.now(),autoDispatch:provider==='router'&&!ticket&&!conn.pin,contextTurns:session.noHistory?0:view?.total||0,historyRaw:session.noHistory?0:view?.raw||0,historyTokens:view?.used||0,compressed:view?.compressed||0,turn,hiddenTurn:!!(session.noHistory||local||resume||ticket),
-    calls:[],input:0,output:0,requests:0,cached:0,known:true,local,steer:!local&&!goalRun&&(api(provider)||provider==='router')}
-  if(!revision)add('user',resume?'续跑 · '+prompt:original,attachments)
-  if(queued)outbox.remove(queued)
-  if(attachments&&!revision&&!queued)resetAssets()
-  if(local)session.items.at(-1).local=true
-  $('goalProgress').hidden=true
-  beginActivity(view)
-  persist()
-  if(!revision&&!queued)clearSentDraft()
-  setBusy(true)
-  $('route').textContent=local?'本地执行':labels[provider]+' · 正在处理…'
-  started=performance.now()
-  timer=setInterval(()=>{current.ms=performance.now()-started;metrics(current);actRefresh(liveActivity,true)},250)
-  try{
-    await call('start',ticket?{provider:'router',ticket}:{
-      ...(local?{provider:'offline'}:goalRun?{provider:'router',pin:conn.pin||'auto',goalRun}:conn),prompt,context,readonly,assetInputs,
-      autoDispatch:!local&&provider==='router',permission:(local||goalRun)&&permission==='full'?'default':permission,
-      mode:$('mode').value,resume
-    })
-  }catch(e){finish({error:e.message,status:'error'})}
+  return launchTurn(session,{prompt,turn,view,assetInputs,attachments,revision,queued,local,provider,resume,ticket,goalRun},selectionForChat())
 }
-async function finish(data){
-  endActivity(data)
-  clearInterval(timer)
-  if(stream){stream.remove();stream=null}
-  if(data.error)add('error',data.error)
-  if(!current.hiddenTurn&&(current.goal&&data.status==='paused'||['completed_passed','completed_unverified','completed_failed_acceptance','completed_needs_human'].includes(data.status))){
-    const reply=session.items.findLast(m=>m.turn===current.turn&&m.kind==='bot')
-    if(reply&&reply.text.trim()&&session.projectKey===projectKey){
+async function launchTurn(row,task,option){
+  const {prompt,turn,view,assetInputs,attachments,revision,queued,local,provider,resume,ticket,goalRun}=task
+  const {connection,mode,permission,readonly}=option
+  if(liveRuns.has(row))throw Error('该会话正在执行')
+  delete row.draftOnly
+  const stats={provider,goal:goalRun?.id,source:workerName(provider,provider==='configured'?info.model:connection.model),
+    at:Date.now(),autoDispatch:provider==='router'&&!ticket&&!connection.pin,contextTurns:row.noHistory?0:view?.total||0,historyRaw:row.noHistory?0:view?.raw||0,historyTokens:view?.used||0,compressed:view?.compressed||0,turn,hiddenTurn:!!(row.noHistory||local||resume||ticket),
+    calls:[],input:0,output:0,requests:0,cached:0,known:true,local,steer:!local&&!goalRun&&(api(provider)||provider==='router')}
+  const run={row,stats,inputs:[prompt],reply:'',partial:'',started:performance.now(),label:local?'本地执行':labels[provider]+' · 正在处理…'}
+  liveRuns.set(row,run)
+  selections.set(row,option)
+  if(row===session)current=stats
+  if(!revision)add('user',resume?'续跑 · '+prompt:prompt,attachments,row,stats)
+  if(queued)outbox.remove(queued,row)
+  if(local)row.items.at(-1).local=true
+  run.log=beginActivity(view,row,stats)||null
+  if(row===session){
+    if(attachments&&!revision&&!queued)resetAssets()
+    $('goalProgress').hidden=true
+    if(!revision&&!queued)clearSentDraft()
+    setBusy(true)
+    $('route').textContent=run.label
+  }
+  persist(row)
+  run.timer=setInterval(()=>{
+    stats.ms=performance.now()-run.started
+    if(row===session){metrics(stats);actRefresh(run.log,true)}
+  },250)
+  try{
+    const data=ticket?{provider:'router',ticket}:{
+      ...(local?{provider:'offline'}:goalRun?{provider:'router',pin:connection.pin||'auto',goalRun}:connection),prompt,context:view?.messages||[],readonly,assetInputs,
+      autoDispatch:!local&&provider==='router',permission:(local||goalRun)&&permission==='full'?'default':permission,mode,resume}
+    const savedNotes=local||resume?'':queued?queued.savedNotes||'':notesFor(row)
+    if(savedNotes)appendActivity(run.log,'已带入记忆与偏好',savedNotes.length+' 字符')
+    await call('start',{...data,savedNotes,sessionId:row.id,workspace:row.workspace,projectKey:row.projectKey})
+  }catch(e){await finish({error:e.message,status:'error'},run)}
+}
+async function dispatchWaiting(row,item,option){
+  const prompt=item.text||'请只分析本轮附件，概括主要内容和关键发现，不使用工具。'
+  const local=prompt.startsWith('/')
+  const provider=local?'offline':option.connection.provider
+  const attachments=item.assets.length?item.assets.map(a=>({...a,submitted:true})):undefined
+  const assetInputs=attachments?await prepareAssets(attachments):undefined
+  const view=local?null:contextPlan(row,row.projectKey,prompt,{budget:Math.min(prefs.budget||12288,provider==='local'?4096:Infinity)})
+  if(view?.blocked)throw Error('固定内容超出预算')
+  if(row.queueHold||!row.waiting.includes(item)||liveRuns.has(row))return
+  return launchTurn(row,{prompt,turn:crypto.randomUUID(),view,assetInputs,attachments,queued:item,local,provider},option)
+}
+async function finish(data,run){
+  const {row,stats,log}=run
+  if(run.finishing||liveRuns.get(row)!==run)return
+  run.finishing=true
+  clearInterval(run.timer)
+  endActivity(data,log,row)
+  if(row===session){stream?.remove();stream=null;if(run.gate)$('gate').close()}
+  if(data.error)add('error',data.error,null,row,stats)
+  if(!stats.hiddenTurn&&(stats.goal&&data.status==='paused'||['completed_passed','completed_unverified','completed_failed_acceptance','completed_needs_human'].includes(data.status))){
+    const reply=row.items.findLast(m=>m.turn===stats.turn&&m.kind==='bot')
+    if(reply&&reply.text.trim()){
       reply.finalReply=true
-      session.journal.push({user:turnInput.join('\n'),assistant:turnReply||reply.text,turn:current.turn,run:turnRun({...current,ms:data.ms??current.ms})})
-      try{await saveJournal()}catch(e){failed(e)}
+      row.journal.push({user:run.inputs.join('\n'),assistant:run.reply||reply.text,turn:stats.turn,run:turnRun({...stats,ms:data.ms??stats.ms})})
+      try{await saveJournal(row)}catch(e){row.queueHold='保存记录失败';failed(e)}
     }
   }
-  session.stats={...current,ms:data.ms,status:data.status}
-  if(!current.local){
-    session.stats.ms??=Math.round(performance.now()-started)
+  row.stats={...stats,ms:data.ms??Math.round(performance.now()-run.started),status:data.status}
+  if(!stats.local){
     const runs=JSON.parse(privateHistory.getItem('runs')||'[]')
-    privateHistory.setItem('runs',JSON.stringify([...runs,session.stats].slice(-200)))
+    privateHistory.setItem('runs',JSON.stringify([...runs,row.stats].slice(-200)))
   }
-  metrics(session.stats)
-  await outbox.finish(data)
-  persist()
-  if(current.goal)$('goalAction').textContent='查看目标'
-  try{await load()}catch(e){
-    if(session.waiting?.length)session.queueHold='刷新项目失败，请检查后继续'
-    failed(e)
-  }finally{setBusy(false)}
-  if(!outbox.peek&&!document.querySelector('dialog[open]'))focusComposer()
-  outbox.pump()
+  await outbox.finish(data,run)
+  persist(row)
+  if(row.workspace===workspace&&!switchingChat){
+    try{await load(undefined,session)}catch(e){
+      if(row.waiting?.length)row.queueHold='刷新项目失败，请检查后继续'
+      failed(e)
+    }
+  }
+  liveRuns.delete(row)
+  if(row===session){
+    liveActivity=null
+    metrics(row.stats)
+    if(stats.goal)$('goalAction').textContent='查看目标'
+    setBusy(false)
+    if(!switchingChat&&!document.querySelector('dialog[open]'))focusComposer()
+  }else history()
+  outbox.pump(row)
 }
-window.desk.listen(({event,data})=>{
+function showApproval(run){
+  gateId=run.gate.id
+  $('reason').textContent='确认操作 · '+run.gate.reason
+  $('command').textContent=run.gate.command
+  if(!$('gate').open)$('gate').showModal()
+}
+function showStream(run){
+  stream??=show('bot','',run.stats.source)
+  stream.raw=run.partial
+  if(!stream.frame){
+    const target=stream
+    target.frame=requestAnimationFrame(()=>{
+      target.frame=null
+      if(target.isConnected)renderMarkdown(target,target.raw)
+    })
+  }
+  $('feed').scrollTop=$('feed').scrollHeight
+}
+window.desk.listen(({event,data,sessionId})=>{
   if(event==='notice.open')return outbox.open(data.id)
   if(event==='smoke.notice')return
-  if(event==='agent.steered')outbox.accepted(data.message)
   if(event==='quit.request'){
     consent('结束正在执行的任务？','退出会中断当前工作。未保存的内容可能丢失。','结束并退出').then(yes=>{if(yes)call('quit')})
     return
   }
   if(event==='fatal'){
-    if(liveActivity){endActivity({status:'error'});clearInterval(timer);persist();setBusy(false)}
+    for(const run of liveRuns.values())finish({status:'error',error:data.error},run)
     ready=false
     $('health').textContent=data.error
     $('health').parentNode.classList.remove('ok')
@@ -806,8 +901,21 @@ window.desk.listen(({event,data})=>{
     $('updateStatus').textContent=data.percent===100?'正在核验安装包…':'下载进度 '+data.percent+'%'
     return
   }
-  recordActivity(event,data)
-  if(event==='done')return finish(data)
+  const row=sessionId?historyRows.find(r=>r.id===sessionId):session
+  const run=liveRuns.get(row)
+  if(!run||run.finishing)return
+  const active=row===session,current=run.stats
+  if(event==='agent.steered')outbox.accepted(data.message,run)
+  recordActivity(event,data,run.log,current)
+  if(event==='done')return finish(data,run)
+  if(event==='session.waiting'||event==='session.started'){
+    run.waiting=event==='session.waiting'
+    run.label=run.waiting?data.reason:'正在执行'
+    if(run.waiting)appendActivity(run.log,data.reason,'其他会话正在使用同一项目或执行名额')
+    if(active)$('route').textContent=run.label
+    history()
+    return
+  }
   if(event==='stage.start'&&['t3','cursor'].includes(data.provider)){current.known=false;current.partial=true}
   if(event==='stage.start'){
     current.source=workerName(data.provider,data.model)
@@ -817,11 +925,11 @@ window.desk.listen(({event,data})=>{
   }
   if(!current.primaryChild&&data.agent?.startsWith('sub_')&&['agent.message','agent.delta'].includes(event))return
   if(!current.local&&current.firstReply==null&&['agent.delta','agent.message'].includes(event)&&data.content?.trim()){
-    current.firstReply=Math.max(0,Math.round(performance.now()-started))
+    current.firstReply=Math.max(0,Math.round(performance.now()-run.started))
     current.firstStream=event==='agent.delta'
-    metrics(current)
+    if(active)metrics(current)
   }
-  if(event==='goal.progress'){
+  if(event==='goal.progress'&&active){
     if(data.state==='running'&&data.batch>1&&data.summary){
       actRecord('上轮交接',data.summary)
       if(data.batch%5===0)persist()
@@ -832,25 +940,20 @@ window.desk.listen(({event,data})=>{
     if(data.state==='running')$('route').textContent=data.note
   }
   if(event==='agent.delta'){
-    stream??=show('bot','',current.source)
-    stream.raw=(stream.raw||'')+data.content
-    if(!stream.frame){
-      const target=stream
-      target.frame=requestAnimationFrame(()=>{
-        target.frame=null
-        if(target.isConnected)renderMarkdown(target,target.raw)
-      })
-    }
-    $('feed').scrollTop=$('feed').scrollHeight
+    run.partial+=data.content
+    if(active)showStream(run)
   }
   if(event==='agent.message'){
-    stream?.remove()
-    stream=null
+    if(active){stream?.remove();stream=null}
+    run.partial=''
     if(data.model)current.source=workerName(current.executor||current.provider,data.model)
-    turnReply=String(data.content||'')
-    add(current.local?'tool':'bot',data.content)
+    run.reply=String(data.content||'')
+    add(current.local?'tool':'bot',data.content,null,row,current)
   }
-  if(event==='phase.changed')$('route').textContent='第 '+data.round+' 轮 · '+data.phase+' · 新消息将排队'
+  if(event==='phase.changed'){
+    run.label='第 '+data.round+' 轮 · '+data.phase+' · 新消息将排队'
+    if(active)$('route').textContent=run.label
+  }
   if(event==='model.unreported'){
     current.partial=true
     current.calls.push({source:workerName(current.executor||current.provider,data.model),failed:true})
@@ -867,16 +970,19 @@ window.desk.listen(({event,data})=>{
     current.ttft??=data.ttft
   }
   if(event==='approval.requested'){
-    outbox.approval(true)
-    gateId=data.id
-    $('reason').textContent='确认操作 · '+data.reason
-    $('command').textContent=data.command
-    $('gate').showModal()
+    run.gate=data
+    outbox.approval(true,row)
+    if(active)showApproval(run)
   }
-  if(event==='approval.resolved'){outbox.approval(false);$('gate').close()}
+  if(event==='approval.resolved'){
+    run.gate=null
+    outbox.approval(false,row)
+    if(active)$('gate').close()
+  }
 })
-$('allow').onclick=()=>call('approve',{id:gateId,allow:true})
-$('deny').onclick=()=>call('approve',{id:gateId,allow:false})
+$('allow').onclick=()=>call('approve',{sessionId:session.id,id:gateId,allow:true})
+$('deny').onclick=()=>call('approve',{sessionId:session.id,id:gateId,allow:false})
+$('later').onclick=()=>$('gate').close()
 $('gate').oncancel=e=>{e.preventDefault();$('deny').click()}
 async function init(){
   history()

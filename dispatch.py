@@ -305,9 +305,11 @@ class Dispatch:
                 self.board.save()
                 self.last_answer = ""
                 start = time.perf_counter()
+                reserved = False
                 try:
                     if routed:
                         self.pool.begin(k)
+                        reserved = True
                     status = self.execute(data, plan)
                 except (RunPaused, BudgetExceededError):
                     status = "paused"
@@ -316,7 +318,7 @@ class Dispatch:
                     self.stage.update(
                         status=status, ms=round(1000 * (time.perf_counter() - start))
                     )
-                    if routed:
+                    if reserved:
                         self.pool.finish(
                             k,
                             data.get("_debit", 0),

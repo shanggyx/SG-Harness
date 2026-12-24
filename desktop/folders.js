@@ -48,7 +48,7 @@ async function runFolder(prompt,request,turn){
   $('route').textContent='本机目录搜索 · 不调用模型'
   const loading=drawFolder($('messages'),{message:'正在本机查找「'+request.query+'」…'})
   $('feed').scrollTop=$('feed').scrollHeight
-  const item={kind:'folder',hiddenTurn:true,turn:current.turn,paths:[],message:'',text:''}
+  const item={kind:'folder',at:Date.now(),hiddenTurn:true,turn:current.turn,paths:[],message:'',text:''}
   let status='local'
   try{
     const r=await call('findDirectory',{query:request.query,projects:[workspace,...historyRows.map(x=>x.workspace)]})

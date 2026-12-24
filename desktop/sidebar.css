@@ -14,7 +14,9 @@
 #history .openChat[aria-current=true]{color:#b33f13;font-weight:550}
 #history .openChat[draggable=true]:active{cursor:grabbing}
 #history :is(.chatMore,.projectPin){width:25px;height:25px;display:grid;place-items:center;opacity:0;padding:0;flex:none;margin-right:4px;border-radius:7px}
-#history .chatMore{position:absolute;right:0;pointer-events:none}
+#history .chatMore{position:absolute;inset:50% 5px auto auto;transform:translateY(-50%);margin:0;display:flex;justify-content:center;align-items:center;pointer-events:none}
+#history .chatRow .chatMore>svg{margin:0;display:block;flex:none}
+#history .openChat{white-space:nowrap}
 #history .chatRow:is(:hover,:focus-within) .openChat{padding-right:32px}
 #history :is(.chatRow,.projectHead):is(:hover,:focus-within) :is(.chatMore,.projectPin){opacity:1;pointer-events:auto}
 #history :is(.chatMore,.projectPin):hover{background:#ffffffa8}

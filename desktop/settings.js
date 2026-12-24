@@ -22,6 +22,13 @@ function switchPage(page){
   clearAccount()
   if(page==='account')accountPage().catch(failed)
   if(page==='storage')refreshStorage().catch(failed)
+  if(page==='notes'){
+    $('notesProject').textContent=workspace
+    $('notesEnabled').checked=!!prefs.notesEnabled
+    $('personalNote').value=prefs.personalNote||''
+    $('projectNote').value=prefs.projectNotes?.[projectKey]||''
+    $('notesStatus').textContent=''
+  }
   if(page==='memory')updateHistoryPanel()
 }
 function openSettings(page){
@@ -162,3 +169,22 @@ async function autoCheckBuild(){
   setTimeout(autoCheckBuild,success?12*3600000:30*60000)
 }
 if(!profile.smoke)setTimeout(autoCheckBuild,12000)
+
+function notesFor(row){
+  if(!prefs.notesEnabled||row.noHistory)return ''
+  return [prefs.personalNote&&'个人偏好 · '+prefs.personalNote,
+    prefs.projectNotes?.[row.projectKey]&&'项目记忆 · '+prefs.projectNotes[row.projectKey]].filter(Boolean).join('\n')
+}
+$('saveNotes').onclick=async()=>{
+  const enabled=$('notesEnabled').checked,personalNote=$('personalNote').value.trim()
+  const projectNotes={...prefs.projectNotes},note=$('projectNote').value.trim()
+  if(note)projectNotes[projectKey]=note
+  else delete projectNotes[projectKey]
+  const patch={notesEnabled:enabled,personalNote,projectNotes}
+  $('saveNotes').disabled=true
+  try{
+    const ok=await privateHistory.setItem('preferences',JSON.stringify([{...prefs,...patch}]))
+    if(ok)Object.assign(prefs,patch)
+    $('notesStatus').textContent=ok?(enabled?'已保存 · 后续新任务生效':'已保存 · 暂不使用'):'保存失败，请重试'
+  }finally{$('saveNotes').disabled=false}
+}

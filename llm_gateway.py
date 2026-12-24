@@ -13,7 +13,6 @@ import threading
 import time
 from types import SimpleNamespace
 
-from openai import OpenAI
 
 import config
 import attachments
@@ -73,6 +72,11 @@ def _schema_tokens(serialized: str) -> int:
     return context.message_tokens({"content": serialized}) if serialized else 0
 
 
+def _sdk_client(client):
+    from openai import OpenAI
+    return isinstance(client, OpenAI)
+
+
 class OpenAIChatAdapter:
     def __init__(self, client):
         self.client = client
@@ -90,7 +94,7 @@ class OpenAIChatAdapter:
             request.update(tools=schemas, tool_choice="auto")
         if tier.reasoning_effort:
             request["reasoning_effort"] = tier.reasoning_effort
-        if not isinstance(self.client, OpenAI) or not config.STREAM_LLM:
+        if not _sdk_client(self.client) or not config.STREAM_LLM:
             response = self.client.chat.completions.create(**request)
             choice = response.choices[0]
             usage, reasoning = _usage(response)
@@ -250,7 +254,7 @@ class LLMGateway:
                 return response
             except BaseException as exc:
                 status = getattr(exc, "status_code", None)
-                if started and status not in (400, 401, 403, 404, 422, 429) and isinstance(self.adapter.client, OpenAI):
+                if started and status not in (400, 401, 403, 404, 422, 429) and _sdk_client(self.adapter.client):
                     settled_usage = None
                 ctx = active_run.get()
                 if started and ctx and ctx.settings.get("DESKTOP") and ctx.on_event:

@@ -10,7 +10,6 @@ import tempfile
 import time
 from urllib.parse import urlsplit
 
-from openai import OpenAI
 import config
 import tools
 
@@ -97,6 +96,7 @@ def login(name):
 
 
 def endpoint(data):
+    from openai import OpenAI
     kind = data["provider"]
     if kind == "configured":
         url, key, model = config.BASE_URL, config.API_KEY, config.MODEL

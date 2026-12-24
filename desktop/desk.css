@@ -188,7 +188,9 @@ pre{max-height:55vh;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere}
 .msg.user .messageMeta{left:auto;right:0;flex-direction:row-reverse}
 .msg.tool .messageMeta{position:sticky;top:auto;bottom:0;background:#f7f7f6;width:fit-content}
 .msg.tool:has(>.messageMeta){margin-bottom:14px}
-.messageTime{color:#867d75;line-height:24px;cursor:default}
+.messageTime{color:#867d75;line-height:24px;cursor:default;opacity:0;transition:opacity .12s}
+.msg:hover .messageTime,.msg:focus-within .messageTime{opacity:1}
+@media(hover:none){.messageTime{opacity:1}}
 .messageVersions{gap:2px}
 .messageVersions button:disabled{opacity:.38}
 .messageVersions small{font-size:12px;line-height:1}

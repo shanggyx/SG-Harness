@@ -3,13 +3,19 @@
 // or automatically replay a task across a login, project or permission change.
 function setupOutbox(){
   const tray=$('outbox'),dialog=$('queueDialog')
-  let injecting,interrupt,dispatching,stopping=false,awaiting=false,owner,peek,lastCount=-1
+  let lastCount=-1
+  const states=new WeakMap()
+  const state=(row=session)=>{
+    if(!states.has(row))states.set(row,{})
+    return states.get(row)
+  }
+  for(const row of historyRows)if(row.waiting?.length)row.queueHold='已恢复待发消息，请确认后继续'
   const list=row=>row?.waiting||[]
-  const next=()=>list(session).find(m=>!m.when||m.when<=Date.now())
-  const inView=row=>row===session&&!peek&&document.hasFocus()&&!document.hidden&&!document.querySelector('dialog[open]')
+  const next=(row=session)=>list(row).find(m=>!m.when||m.when<=Date.now())
+  const inView=row=>row===session&&document.hasFocus()&&!document.hidden&&!document.querySelector('dialog[open]')
   const notice=(row,kind)=>{
     if(kind!=='read'&&prefs.desktopAlerts===false)return
-    call('deskNotice',{id:row.id,kind,covered:row!==session||!!peek||!!document.querySelector('dialog[open]')}).catch(failed)
+    call('deskNotice',{id:row.id,kind,covered:row!==session||!!document.querySelector('dialog[open]')}).catch(failed)
   }
   function badge(){
     const count=historyRows.filter(r=>r.unread).length
@@ -24,8 +30,8 @@ function setupOutbox(){
     call('deskNotice',{kind:'badge',icon:count?canvas.toDataURL():null}).catch(()=>{})
   }
   function mark(line,row){
-    const active=running&&row===session
-    const paused=active&&awaiting
+    const active=liveRuns.get(row)
+    const paused=active?.gate
     const area=actElement(line,'span','chatSignals')
     function icon(key,label){
       const part=actElement(area,'span',key)
@@ -34,6 +40,7 @@ function setupOutbox(){
     }
     if(list(row).some(m=>m.when))icon('timed','有定时消息').append(lucide.createElement(lucide.icons.Clock))
     if(paused)icon('needsInput','等待操作审批').textContent='需确认'
+    else if(active?.waiting)icon('queued',active.label).append(lucide.createElement(lucide.icons.Hourglass))
     else if(active)icon('working','执行中')
     else if(row.unread)icon('unread','有新回复')
     else if(list(row).some(m=>!m.when))icon('queued','有待发消息').append(lucide.createElement(lucide.icons.ListOrdered))
@@ -46,64 +53,29 @@ function setupOutbox(){
       persist()
       badge()
       notice(session,'read')
-    }else if(awaiting)notice(session,'read')
+    }else if(liveRuns.get(session)?.gate)notice(session,'read')
   }
-  function closePeek(){
-    peek=null
-    $('chatPeek').hidden=true
-    $('peekBody').replaceChildren()
-    document.querySelector('main').inert=false
-    seen()
-  }
-  async function preview(row){
-    if(row===session){closePeek();return}
-    peek=row
-    try{await readDisplay(row)}catch(e){if(peek===row)closePeek();throw e}
-    if(peek!==row)return
-    const body=$('peekBody')
-    body.replaceChildren()
-    $('peekTitle').textContent=row.title
-    for(const m of row.items){
-      if(!m.text||!['user','bot','tool'].includes(m.kind))continue
-      const el=actElement(body,'div','msg '+(m.kind==='user'?'user':'peekAnswer'))
-      if(m.kind==='tool')el.textContent=m.text
-      else renderMarkdown(el,m.text)
-    }
-    if(!body.childElementCount)body.textContent='这个会话暂无文字消息'
-    $('chatPeek').hidden=false
-    document.querySelector('main').inert=true
-    body.scrollTop=body.scrollHeight
-  }
-  $('closePeek').onclick=closePeek
-  document.addEventListener('keydown',e=>{if(e.key==='Escape'&&peek&&!document.querySelector('dialog[open]'))closePeek()})
   window.addEventListener('focus',seen)
   document.addEventListener('visibilitychange',seen)
   document.addEventListener('close',()=>{seen();pump()},true)
   function open(id){
     const row=historyRows.find(r=>r.id===id)
     if(!row)return
-    closePeek()
     if(row!==session)return switchChat(row)
     seen()
     $('feed').scrollTop=$('feed').scrollHeight
     if(!document.querySelector('dialog[open]'))focusComposer()
   }
-  function change(){
-    persist()
-    render()
-    update()
+  function change(row=session){
+    persist(row)
+    if(row===session){render();update()}
   }
-  function hold(reason){
-    if(!list(session).length)return
-    session.queueHold=reason
-    change()
+  function hold(reason,row=session){
+    if(!list(row).length)return
+    row.queueHold=reason
+    change(row)
   }
   function restore(){
-    if(owner!==session){
-      if(owner&&list(owner).length)owner.queueHold='请确认后继续'
-      owner=session
-      if(list(session).length)session.queueHold='已恢复待发消息，请确认后继续'
-    }
     badge()
     render()
     seen()
@@ -114,13 +86,14 @@ function setupOutbox(){
   function enqueue(text,when=0){
     if(!ready||switchingChat||pendingEdit||window.uploading||!session)return
     if(!text.trim()&&!queuedAssets.length)return toast('请输入消息或添加附件')
-    if(/^\/(?:context|compact|goal)(?:\s|$)/.test(text.trimStart())||folderIntent(text))return toast('会话管理和打开目录请在任务结束后直接操作')
+    if(/^\/(?:context|compact|goal|memory)(?:\s|$)/.test(text.trimStart())||folderIntent(text))return toast('会话管理和打开目录请在任务结束后直接操作')
     if(queuedAssets.length&&text.trimStart().startsWith('/'))return toast('本地命令不能附带文件')
     if(list(session).length>=24||text.length>50000)return toast('每个会话最多排队 24 条，单条最多 50,000 字')
-    const item={id:crypto.randomUUID(),text,when,at:Date.now(),assets:queuedAssets.slice(),projectKey,selection:selection()}
+    const item={id:crypto.randomUUID(),text,when,at:Date.now(),assets:queuedAssets.slice(),projectKey,selection:selection(),savedNotes:notesFor(session)}
     if(!list(session).length)delete session.queueHold
     session.waiting??=[]
     session.waiting.push(item)
+    selections.set(session,selectionForChat())
     if(!session.items.length){
       session.draftOnly=true
       if(!session.renamed)session.title=$('title').textContent=chatTitle(text.slice(0,34)||'定时消息',session)
@@ -132,10 +105,10 @@ function setupOutbox(){
     focusComposer()
     pump()
   }
-  function remove(item){
-    session.waiting=list(session).filter(m=>m!==item)
-    if(!session.waiting.length)delete session.queueHold
-    change()
+  function remove(item,row=session){
+    row.waiting=list(row).filter(m=>m!==item)
+    if(!row.waiting.length)delete row.queueHold
+    change(row)
   }
   function edit(item){
     if(switchingChat||window.uploading||pendingEdit||!ready)return
@@ -155,7 +128,7 @@ function setupOutbox(){
       const text=field.value
       if(item){
         if(!text.trim()&&!item.assets.length)return toast('请输入消息')
-        if(/^\/(?:context|compact|goal)(?:\s|$)/.test(text.trimStart())||folderIntent(text)||item.assets.length&&text.trimStart().startsWith('/'))return toast('请直接发送此类命令')
+        if(/^\/(?:context|compact|goal|memory)(?:\s|$)/.test(text.trimStart())||folderIntent(text)||item.assets.length&&text.trimStart().startsWith('/'))return toast('请直接发送此类命令')
         Object.assign(item,{text,when})
         delete item.warned
         change()
@@ -172,43 +145,46 @@ function setupOutbox(){
     change()
   }
   async function guide(item){
-    if(injecting||dispatching||!running||stopping||item.assets.length||item.text.trimStart().startsWith('/'))return
+    const row=session,q=state(row)
+    if(q.injecting||q.dispatching||!running||q.stopping||item.assets.length||item.text.trimStart().startsWith('/'))return
     if(item.projectKey!==projectKey||JSON.stringify(item.selection)!==JSON.stringify(selection()))return hold('项目或连接已变化，请确认')
-    injecting=item
+    q.injecting=item
     first(item)
     try{
-      const sent=await call('steer',{prompt:item.text})
-      if(!sent&&injecting===item)injecting=null
-    }catch(e){if(injecting===item)injecting=null;failed(e)}
+      const sent=await call('steer',{sessionId:row.id,prompt:item.text})
+      if(!sent&&q.injecting===item)q.injecting=null
+    }catch(e){if(q.injecting===item)q.injecting=null;failed(e)}
     render()
   }
-  function accepted(message){
-    const item=injecting
+  function accepted(message,run){
+    const {row}=run,q=state(row),item=q.injecting
     if(!item||item.text.trim()!==message)return
-    injecting=null
-    add('user',item.text)
-    session.items.at(-1).steer=true
-    turnInput.push(item.text)
-    remove(item)
+    q.injecting=null
+    add('user',item.text,null,row,run.stats)
+    row.items.at(-1).steer=true
+    run.inputs.push(item.text)
+    remove(item,row)
   }
   async function force(item){
     const turn=current?.turn
-    if(!await consent('立即插队？','将请求当前任务在安全点停止，再执行这条消息。已有文件修改会保留。若本次停止生成检查点，将归档它，不能直接续跑。其他检查点仍需手动处理。','停止、归档并插队'))return
-    if(!list(session).includes(item)||!running||turn!==current?.turn||stopping)return
+    if(!await consent('立即插队？','只停止本会话的当前任务。保留已修改的文件，归档本次停止产生的检查点，归档后无法直接续跑。','停止并插队'))return
+    if(!list(session).includes(item)||!running||turn!==current?.turn||state().stopping)return
     if(item.projectKey!==projectKey||JSON.stringify(item.selection)!==JSON.stringify(selection()))return hold('项目或连接已变化，请确认')
     first(item)
-    interrupt=item
+    state().interrupt=item
     delete session.queueHold
     await stop()
   }
   async function stop(){
-    stopping=true
-    if(!interrupt)hold('已停止当前任务')
+    const row=session,q=state(row)
+    q.stopping=true
+    if(!q.interrupt)hold('已停止当前任务')
     render()
-    try{if(await call('stop')&&stopping)$('route').textContent='正在等待安全停止点…'}
-    catch(e){stopping=false;interrupt=null;hold('停止失败');failed(e)}
+    try{if(await call('stop',{sessionId:row.id,interrupt:!!q.interrupt})&&q.stopping&&row===session)$('route').textContent='正在等待安全停止点…'}
+    catch(e){q.stopping=false;q.interrupt=null;hold('停止失败',row);failed(e)}
   }
   function render(){
+    const {injecting,stopping,dispatching}=state()
     tray.replaceChildren()
     const rows=list(session)
     tray.hidden=!rows.length
@@ -224,9 +200,10 @@ function setupOutbox(){
       if(rows.some(m=>JSON.stringify(m.selection)!==JSON.stringify(selection()))){
         const ownerId=session.id,choice=selection()
         if(!await consent('继续发送待发消息？','待发内容将使用当前连接和权限。\n'+$('active').textContent+' · '+$('accessLabel').textContent,'确认继续')||ownerId!==session.id||JSON.stringify(choice)!==JSON.stringify(selection()))return
-        for(const m of rows)m.selection=selection()
+        for(const m of rows){m.selection=selection();m.savedNotes=notesFor(session)}
       }
       delete session.queueHold
+      selections.set(session,selectionForChat())
       change()
       pump()
     }
@@ -251,7 +228,7 @@ function setupOutbox(){
         return b
       }
       if(item===injecting)actElement(line,'small','','等待接收')
-      else if(running&&current?.steer&&!item.assets.length&&!item.text.trimStart().startsWith('/')&&!item.when&&!injecting){
+      else if(running&&!liveRuns.get(session)?.waiting&&current?.steer&&!item.assets.length&&!item.text.trimStart().startsWith('/')&&!item.when&&!injecting){
         action('引导当前任务，若本轮未接收则优先排队','CornerUpLeft',()=>guide(item),'引导')
       }
       if(i||item.when)action('插队到最前，下一条发送','ArrowUpToLine',()=>{first(item);pump()},'插队')
@@ -261,62 +238,60 @@ function setupOutbox(){
     }
   }
   function busy(){
-    if(!running){awaiting=false;stopping=false}
     render()
     history()
   }
-  function approval(on){
-    awaiting=on
+  function approval(on,row){
     history()
-    if(on&&!inView(session))notice(session,'review')
+    if(on&&!inView(row))notice(row,'review')
   }
-  async function finish({status,preempted}){
-    const forced=interrupt
-    interrupt=null;injecting=null;stopping=false;awaiting=false
+  async function finish({status,preempted},run){
+    const {row}=run,q=state(row),forced=q.interrupt
+    q.interrupt=null;q.injecting=null;q.stopping=false
     const ok=['completed_passed','completed_unverified','local'].includes(status)
-    if(forced&&preempted&&status==='paused'){
-      try{await call('archive',{preempted})}
-      catch(e){hold('检查点已改变，请检查后继续');failed(e)}
-    }
-    if(!ok&&(!forced||status!=='paused')&&list(session).length)session.queueHold='上一任务未完成，请检查后继续'
-    if(!inView(session)&&!current?.local&&!(forced&&status==='paused'&&!session.queueHold)){
-      session.unread=true
-      notice(session,ok?'reply':'paused')
+    if(forced&&preempted&&status==='paused')hold('检查点已改变，请检查后继续',row)
+    if(!ok&&(!forced||status!=='paused')&&list(row).length)row.queueHold='上一任务未完成，请检查后继续'
+    if(!inView(row)&&!run.stats.local&&!(forced&&status==='paused'&&!row.queueHold)){
+      row.unread=true
+      notice(row,ok?'reply':'paused')
     }
     badge()
-    render()
+    if(row===session)render()
   }
-  async function pump(){
-    if(!ready||running||dispatching||!session||session.queueHold||switchingChat||pendingEdit||window.uploading||openingGoal||document.querySelector('dialog[open]'))return
-    const row=session,item=next()
-    if(!item)return
-    if(pending)return hold('有未结束的检查点，请先续跑或归档')
-    if(item.projectKey!==projectKey||session.projectKey!==projectKey)return hold('项目已更换')
-    if(JSON.stringify(item.selection)!==JSON.stringify(selection()))return hold('连接或权限已变化，请确认')
-    dispatching=item
-    render()
+  async function pump(row=session){
+    if(!ready||!row||liveRuns.has(row)||row.queueHold||switchingChat)return
+    const item=next(row),q=state(row),active=row===session
+    if(!item||q.dispatching||active&&(running||pendingEdit||window.uploading||openingGoal||document.querySelector('dialog[open]')))return
+    if(active&&pending)return hold('有未结束的检查点，请先续跑或归档')
+    if(item.projectKey!==row.projectKey||active&&row.projectKey!==projectKey)return hold('项目已更换',row)
+    const option=active?selectionForChat():selections.get(row)
+    if(!option||JSON.stringify(item.selection)!==JSON.stringify({...safeSelection(option),noHistory:!!row.noHistory}))return hold('连接或权限已变化，请确认',row)
+    q.dispatching=item
+    if(active)render()
     try{
-      await submit(item.text,false,null,null,item)
+      if(active)await submit(item.text,false,null,null,item)
+      else await dispatchWaiting(row,item,option)
     }catch(e){failed(e)}
     finally{
-      dispatching=null
-      if(session===row&&list(row).includes(item))hold('未能发送，请检查连接和任务设置')
-      render()
+      q.dispatching=null
+      if(list(row).includes(item))hold('未能发送，请检查连接和任务设置',row)
+      if(row===session)render()
     }
   }
   function tick(){
     if(!ready)return
     for(const row of historyRows){
+      if(!list(row).length)continue
       for(const item of list(row)){
-        if(item.when&&item.when<=Date.now()&&!item.warned&&row!==session){
+        if(item.when&&item.when<=Date.now()&&!item.warned&&row.queueHold){
           item.warned=true
           notice(row,'due')
         }
       }
+      pump(row)
     }
-    pump()
   }
   setInterval(tick,1500)
-  return {mark,restore,enqueue,stop,finish,busy,approval,open,pump,accepted,remove,preview,closePeek,badge,
-    get peek(){return peek},get queued(){return !!next()},get dispatching(){return dispatching}}
+  return {mark,restore,enqueue,stop,finish,busy,approval,open,pump,accepted,remove,badge,
+    get queued(){return !!next()},dispatching:row=>!!state(row).dispatching}
 }
