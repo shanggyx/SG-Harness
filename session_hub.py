@@ -127,7 +127,7 @@ class SessionHub:
                 if sid in self.waiting:
                     self.send(sessionId=sid, event='session.waiting', data={'reason': '等待项目释放' if self.busy(ws, child.shared) else '等待并发空位'})
                 return True
-            if op in ('preview','endPreview','save','archive','goal') and self.busy(self.desk.active_workspace):
+            if op in ('preview','endPreview','save','createEntry','archive','goal') and self.busy(self.desk.active_workspace):
                 raise ValueError('此项目正在执行任务，请等待后再操作')
             if op == 'account' and (self.active or self.waiting):
                 raise ValueError('请在任务结束后修改路由账号')

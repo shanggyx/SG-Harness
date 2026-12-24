@@ -204,3 +204,6 @@ pre{max-height:55vh;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere}
 .messageMeta button svg{width:14px;height:14px}
 #backToParent{margin-left:8px;padding:4px 8px;color:#a84623;background:#fff1e7;font-size:12px;app-region:no-drag}
 #backToParent svg{width:14px;height:14px}
+
+.opening.previewHistory #threadSkeleton{display:none}
+.opening.previewHistory #feed #messages{display:block!important}

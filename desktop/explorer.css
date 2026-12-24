@@ -114,3 +114,12 @@ body:has(#aside.resizing){cursor:ew-resize;user-select:none}
 #consent.webPrompt #scope{padding:12px 14px;background:#f8f6f3;color:#63564b;border:1px solid #f1ede7;margin:0 0 18px}
 #previewFiles{width:100%;margin:-7px 0 18px;font-size:13px;color:#a6421d;background:#fff5ed}
 #previewFiles svg:last-child{margin-left:auto}
+
+#files .treeFolder[aria-current=true]{color:#913911;background:#f9eee6}
+.treeCreate{display:flex;align-items:center;gap:5px;padding:2px 6px;color:#b0542b}
+.treeCreate svg{flex:none}
+.treeCreate input{width:100%;min-width:0;margin:0;border:1px solid #d06538;padding:4px 7px;border-radius:5px;font-size:13px}
+#fileMenu{position:fixed;inset:auto;margin:0;padding:5px;border:1px solid var(--line);border-radius:12px;box-shadow:0 8px 24px #3624161c}
+#fileMenu button{justify-content:flex-start;width:100%;font-size:13px}
+.fileBar{padding-inline:8px}
+.fileBar button{padding:5px}

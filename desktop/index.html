@@ -20,7 +20,7 @@
 </form></dialog>
 <nav>
 <div id="navResize" class="sideGrip" role="separator" tabindex="0" aria-orientation="vertical" aria-label="调整会话面板宽度" title="拖动调整宽度 · 双击恢复"></div>
-  <div class="brand"><span class="mark"><i data-lucide="layers"></i></span>SG Harness <small>3.8.18</small></div>
+  <div class="brand"><span class="mark"><i data-lucide="layers"></i></span>SG Harness <small>3.8.19</small></div>
   <button id="new" aria-keyshortcuts="Control+N"><i data-lucide="square-pen"></i>新建会话<kbd>Ctrl + N</kbd></button>
   <button id="folder" aria-keyshortcuts="Control+O"><i data-lucide="folder-open"></i>打开项目<kbd>Ctrl + O</kbd></button>
   <button id="goals"><i data-lucide="target"></i>目标与委派</button>
@@ -33,7 +33,7 @@
   </div>
   <div id="chatMenu" popover></div>
   <section id="history" aria-busy="true"><div class="recentSkeleton" aria-label="正在载入最近会话" role="status"><i></i><i></i><i></i><i></i></div></section>
-  <div class="foot"><button id="releases"><i data-lucide="history"></i>更新日志<kbd id="releaseTag">v3.8.18</kbd></button>
+  <div class="foot"><button id="releases"><i data-lucide="history"></i>更新日志<kbd id="releaseTag">v3.8.19</kbd></button>
   <button id="settings" aria-keyshortcuts="Control+,"><i data-lucide="settings"></i>设置<kbd>Ctrl + ,</kbd></button>
   <button id="profile"><b id="initial"></b><span id="profileName"></span><i data-lucide="chevrons-up-down"></i></button><div class="health"><b></b><span id="health">正在启动执行引擎…</span></div></div>
 </nav>
@@ -72,6 +72,7 @@
 </form></dialog>
 <div class="composer">
 <input type="file" id="attachFiles" hidden multiple>
+<div id="transferBar" hidden><span id="transferName"></span><progress id="transferProgress" max="100"></progress><button id="pauseAsset">暂停</button></div>
 <div id="attachTray" hidden><div id="attached"></div><small id="shareNote">发送后由本轮模型读取，项目内不生成副本。</small></div>
 <div id="revBar" hidden><span><b id="revTitle"></b><small>发送后保留原分支，项目文件不会回滚</small></span><button id="revModel" title="切换模型"></button><button id="revCancel" title="取消并恢复草稿"><i data-lucide="x"></i></button></div>
 <div id="mdBar" hidden>
@@ -110,18 +111,21 @@
   <section id="fileExplorer">
     <div class="fileBar"><i data-lucide="folders"></i><strong>项目文件</strong><span id="fileCount"></span><div class="grow"></div>
       <button id="add" title="新建文件" aria-label="新建文件"><i data-lucide="file-plus-2"></i></button>
+      <button id="addFolder" title="新建文件夹" aria-label="新建文件夹"><i data-lucide="folder-plus"></i></button>
       <button id="reload" title="刷新文件" aria-label="刷新文件"><i data-lucide="refresh-cw"></i></button>
       <button id="hideFiles" title="关闭面板" aria-label="关闭面板"><i data-lucide="x"></i></button>
     </div>
     <label class="fileFilter"><i data-lucide="search"></i><input id="search" type="search" placeholder="搜索文件或路径" aria-label="搜索文件或路径" autocomplete="off" spellcheck="false"></label>
+    <div id="fileMenu" popover></div>
     <section id="files" aria-label="项目文件树"></section>
-    <div id="fileLimit" hidden>仅列出前 400 个文件</div>
+    <div id="fileLimit" hidden>已列出前 400 个文件及最近新建的项目文件</div>
   </section>
   <section id="fileReader" hidden>
     <div class="fileBar">
       <button id="fileBack" title="返回文件列表 · Esc" aria-label="返回文件列表"><i data-lucide="arrow-left"></i></button>
       <strong id="fileName"></strong><div class="grow"></div>
       <button id="filePathCopy" title="复制相对路径" aria-label="复制相对路径"><i data-lucide="link-2"></i></button>
+      <button id="fileAbsolute" title="复制绝对路径" aria-label="复制绝对路径"><i data-lucide="copy"></i></button>
       <button id="fileExpand" title="展开预览" aria-label="展开预览" aria-pressed="false"><i data-lucide="maximize-2"></i></button>
       <button id="fileClose" title="关闭面板" aria-label="关闭面板"><i data-lucide="x"></i></button>
     </div>
@@ -278,13 +282,13 @@
       <div class="pathHead"><h3>存储区</h3><button id="chooseStorage" class="outlined">更改存储区</button></div>
       <p id="dataPaths"></p><p id="locationNote"></p><button id="cancelStorage" hidden>取消迁移</button>
       <div class="pathHead"><h3>附件库</h3><span id="assetUsage"></span></div>
-      <p>按账户加密保存。每条消息最多 9 个附件。单个文件、图片或音频 100 MB，视频 1 GB。视频发送抽帧及可选声音。长音轨截取开头、中间和结尾，文档按长度摘录。移出消息后仍保留在此处。</p><div id="assetLibrary"></div>
+      <p>按账户加密保存。每条消息最多 9 个附件。单个文件、图片或音频 100 MB，视频 1 GB。视频发送抽帧及可选声音。长音轨截取开头、中间和结尾，文档按长度摘录。移出消息后仍保留在此处。</p><div id="pausedAssets"></div><div id="assetLibrary"></div>
       <p>账户会话和接续历史在本机加密保存。项目源码、任务板和项目内的 .harness 仍为普通文件。</p>
     </section>
     <section data-pane="releases" hidden><div class="sg-update">
           <div class="row"><i data-lucide="cloud-download"></i><strong class="grow">应用更新</strong><button id="checkUpdate" class="outlined">检查更新</button></div>
           <p id="updateStatus" role="status">通过 GitHub Releases 获取稳定版本</p>
-          <progress id="updateProgress" max="100" hidden></progress>
+          <progress id="updateProgress" max="100" hidden></progress><button id="pauseUpdate" hidden>暂停下载</button>
           <div class="row"><label class="grow"><input id="autoUpdate" role="switch" type="checkbox" checked> 自动检查更新</label><button id="fullUpdate" hidden>完整安装</button><button id="installUpdate" class="primary" hidden>下载并安装</button></div>
         </div><div id="releaseList"></div></section>
     <section data-pane="models" hidden><form id="options">

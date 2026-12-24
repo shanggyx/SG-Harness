@@ -259,6 +259,48 @@ async function prepareAssets(list){
   }
   return inputs
 }
+let pauseRequested=false
+document.getElementById('pauseAsset').onclick=()=>{pauseRequested=true;$('pauseAsset').disabled=true}
+async function importOne(file){
+  const meta={name:file.name,size:file.size},block=1024*1024
+  let {id,offset}=await call('assetTransfer',meta)
+  const status=(action,n)=>{
+    $('transferProgress').value=100*n/Math.max(1,file.size)
+    $('transferName').textContent=action+' · '+bytesLabel(n)+' / '+bytesLabel(file.size)+' · '+file.name
+  }
+  try{
+    for(let i=0;i<offset;i+=block){
+      if(pauseRequested)break
+      status('核对断点',i)
+      const buf=await file.slice(i,i+block).arrayBuffer()
+      const hash=new Uint8Array(await crypto.subtle.digest('SHA-256',buf)).toHex()
+      if(!await call('assetMatch',{id,offset:i,hash})){
+        await call('assetAbort',{id})
+        id=await call('assetBegin',meta)
+        offset=0
+        toast('原文件已变化，重新导入')
+        break
+      }
+    }
+    if(offset&&!pauseRequested)toast('断点已核对，从 '+bytesLabel(offset)+' 继续')
+    while(true){
+      if(pauseRequested){
+        const saved=await call('assetPause',{id})
+        toast(saved?'已暂停，重新选择原文件可继续导入':'已取消导入')
+        return null
+      }
+      if(offset>=file.size)break
+      const bytes=new Uint8Array(await file.slice(offset,offset+block).arrayBuffer())
+      await call('assetAppend',{id,offset,bytes})
+      offset+=bytes.length
+      status('加密保存',offset)
+    }
+    return await call('assetFinish',{id})
+  }catch(e){
+    if(await call('assetPause',{id}))throw Error('导入中断，已保留完整分块。重新选择原文件可继续。')
+    throw e
+  }
+}
 async function importAssets(files){
   if(switchingChat||!ready||window.uploading)return toast('请等待当前操作完成')
   const currentId=session.id
@@ -266,24 +308,20 @@ async function importAssets(files){
   if(batch.length+queuedAssets.length>9)return toast('每条消息最多 9 个附件')
   window.uploading=true
   $('attach').disabled=true
+  pauseRequested=false
+  $('transferProgress').value=0
+  $('pauseAsset').disabled=$('transferBar').hidden=false
   try{
     for(const file of batch){
-      const id=await call('assetBegin',{name:file.name,size:file.size})
-      try{
-        const block=1024*1024
-        for(let offset=0;offset<file.size;offset+=block){
-          const bytes=new Uint8Array(await file.slice(offset,offset+block).arrayBuffer())
-          await call('assetAppend',{id,offset,bytes})
-          $('route').textContent='加密保存 '+file.name+' · '+((offset+bytes.length)*100/file.size).toFixed(2)+'%'
-        }
-        const a=await call('assetFinish',{id})
-        imported.push(a)
-      }catch(e){await call('assetAbort',{id});throw e}
+      const a=await importOne(file)
+      if(!a)break
+      imported.push(a)
     }
   }catch(e){failed(e)}
   finally{
     window.uploading=false
     $('attach').disabled=false
+    $('transferBar').hidden=true
     if(imported.length&&currentId===session.id)queueAsset(...imported)
     else if(imported.length)toast('已保存到附件库')
     update()
@@ -300,6 +338,18 @@ async function refreshStorage(){
   $('cancelStorage').hidden=!s.scheduled
   $('locationNote').textContent=s.scheduled?'下次启动迁移至 '+s.scheduled:profile.owner?'主账户可在重启时迁移所有账户、内置项目、附件和历史。原目录保留，外部项目不移动。':'仅主账户可更改存储区。'
   const assets=await call('assetList')
+  const paused=await call('assetPaused')
+  const host=$('pausedAssets')
+  host.replaceChildren()
+  for(const a of paused){
+    const row=document.createElement('div'),label=document.createElement('span')
+    row.className='row'
+    label.textContent='已暂停 · '+bytesLabel(a.bytes)+' / '+bytesLabel(a.size)+' · '+a.name
+    label.title=a.name+' · 断点保留 7 天，重选原文件后继续'
+    row.append(label,localButton('重选原文件',()=>{$('config').close();$('attachFiles').click()}),
+      localButton('清除断点',async()=>{await call('assetAbort',{id:a.id});await refreshStorage()}))
+    host.append(row)
+  }
   $('assetUsage').textContent=assets.length+' 个文件 · '+bytesLabel(assets.reduce((n,a)=>n+a.size,0))
   $('assetLibrary').replaceChildren()
   renderAssets($('assetLibrary'),assets,'library')

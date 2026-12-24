@@ -20,6 +20,7 @@ module.exports=async(win,home)=>{
   await run("const f=document.querySelector('#credentials'); f.elements.name.value='Alex';f.elements.password.value=f.elements.repeat.value='Test-Demo!793xyz';f.requestSubmit()")
   await new Promise(r=>setTimeout(r,1000))
   await wait("document.querySelector('.health.ok') && document.getElementById('meters').children.length===3")
+  if(process.argv.some(a=>['--restore-check','--baseline-check'].includes(a)))return require('./restore-test.cjs')({win,home,run,wait})
   if(process.argv.includes('--features-check'))return require('./features-test.cjs')({win,home,run,wait,shot})
   if(process.argv.includes('--queue-check'))return require('./queue-test.cjs')({win,home,run,wait,shot})
   if(process.argv.includes('--quota-check')){
@@ -92,9 +93,11 @@ module.exports=async(win,home)=>{
   await run("$('config').close();$('releases').click()")
   await wait("$('prefsTitle').innerText==='更新日志'")
   await run("document.getElementById('config').close();document.getElementById('add').click()")
-  await wait("document.querySelector('#editor[open]')")
+  await wait("document.querySelector('.treeCreate input')")
   const file='sample-'+Date.now()+'.txt'
-  await run("document.getElementById('filename').value='"+file+"';document.getElementById('code').value='桌面 smoke-data';document.getElementById('save').click()")
+  await run("const entryName=document.querySelector('.treeCreate input');entryName.value='"+file+"';entryName.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter'}))")
+  await wait("document.querySelector('#editor[open]')")
+  await run("document.getElementById('code').value='桌面 smoke-data';document.getElementById('save').click()")
   await wait("document.getElementById('files').innerText.includes('"+file+"')")
   const demo=path.join(home,'projects','草稿','demo')
   fs.mkdirSync(path.join(demo,'src'),{recursive:true})

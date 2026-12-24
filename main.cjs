@@ -68,6 +68,10 @@ async function serveAsset(op,data){
     case 'assetCopy':
       if(smoke)return store.get(id).name
       return clip.copy(store,id,win,app.getPath('temp'),data.image===true)
+    case 'assetTransfer':return store.transfer(data)
+    case 'assetMatch':return store.matches(data)
+    case 'assetPause':return store.pause(id)
+    case 'assetPaused':return [...store.paused.values()]
     case 'assetBegin':return store.begin(data)
     case 'assetAppend':return store.append(data)
     case 'assetFinish':return store.finish(id)
@@ -179,7 +183,7 @@ ipcMain.handle('desk',async(e,op,data,generation)=>{
 })
 const updates=require('./lib/update.cjs')
 const currentVersion=require('./package.json').version
-let offer,checking,upgrading=false
+let offer,checking,upgradeAbort,upgrading=false
 const fetchUpdate=(...args)=>require('electron').net.fetch(...args)
 async function checkForUpdates(){
   if(smoke)return null
@@ -197,9 +201,11 @@ async function installUpdate(version,full){
   try{
     const next=await updates.choose(candidate,process.resourcesPath,full)
     if(next.standalone&&!full)throw Error('运行环境已改变，请重新检查并确认完整安装')
+    upgradeAbort=new AbortController()
     download=await updates.download(fetchUpdate,next,app.getPath('temp'),percent=>{
       if(!win.isDestroyed())win.webContents.send('update',{event:'upgrade.progress',data:{percent}})
-    })
+    },upgradeAbort.signal)
+    upgradeAbort=null
     if(busy||scheduled||win.isDestroyed())throw Error('有任务执行中，已取消更新')
     accounts.saveForReopen()
     await updates.launch(download,app)
@@ -208,6 +214,7 @@ async function installUpdate(version,full){
     return true
   }catch(error){
     upgrading=false
+    upgradeAbort=null
     updates.discard(download)
     throw error
   }
@@ -231,6 +238,7 @@ async function serve(op,data){
     else win.webContents.send('update',{event:'smoke.copy',data:{text:data.text}})
     return true
   }
+  if(op==='pauseUpdate'){upgradeAbort?.abort();return !!upgradeAbort}
   if(op==='checkUpdates')return checkForUpdates()
   if(op==='installUpdate')return installUpdate(data.version,data.full===true)
   if(upgrading&&['start','moveStorage'].includes(op))throw Error('更新中，请稍候')

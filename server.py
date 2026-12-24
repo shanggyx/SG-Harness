@@ -274,13 +274,18 @@ class WorkbenchRuntime:
             return cp["metrics"]
         return {}
 
-    def list_files(self) -> list[dict]:
+    def list_files(self, folders=None) -> list[dict]:
         ws = self.active_workspace.resolve()
         if not ws.exists():
             return []
         result: list[dict] = []
         for root, dirs, files in os.walk(ws):
             dirs[:] = sorted(d for d in dirs if d not in _SKIP_TREE_DIRS and not d.startswith(".harness"))
+            if folders is not None:
+                for d in dirs:
+                    if len(folders) >= 400:
+                        break
+                    folders.append((Path(root) / d).relative_to(ws).as_posix())
             for f in sorted(files):
                 if f == "_dev_server.log":
                     continue

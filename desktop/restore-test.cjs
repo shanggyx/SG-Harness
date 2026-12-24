@@ -1,0 +1,65 @@
+'use strict'
+const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path')
+module.exports=async({win,home,run,wait})=>{
+  const root=await run('workspace')
+  assert(path.relative(home,root).split(path.sep)[0]!=='..')
+  fs.mkdirSync(path.join(root,'alpha'))
+  for(let i=0;i<400;i++)fs.writeFileSync(path.join(root,'alpha',i+'.txt'),'ok')
+  await run("(async()=>{session.title='恢复测试';session.items=Array.from({length:80},(_,i)=>({kind:i%2?'bot':'user',text:'消息 '+i+'\\n\\n'+('**示例文本** abcdefghijklmnop\\n\\n').repeat(48),turn:'t'+Math.floor(i/2),at:Date.now()+i}));session.journal=Array.from({length:200},(_,i)=>({turn:'p'+i,user:'请求'+i,assistant:'ABC'.repeat(2000)}));persist();rememberView();await saveJournal();return true})()")
+  const navigate=async action=>{
+    const done=new Promise(r=>win.webContents.once('did-finish-load',r))
+    await action()
+    await done
+  }
+  await run("call('logout').then(()=>true)")
+  await navigate(()=>win.reload())
+  await wait("document.querySelector('#credentials')")
+  win.webContents.once('dom-ready',()=>run("window.observed={};new MutationObserver(()=>{const now=Math.round(performance.now());if(document.querySelector('#history .openChat'))observed.list??=now;if(document.querySelector('#messages .msg')?.getClientRects().length)observed.message??=now;if(document.querySelector('.health.ok'))observed.ready??=now}).observe(document.body,{subtree:true,childList:true,attributes:true})"))
+  await navigate(()=>run("const login=document.querySelector('#credentials');login.elements.name.value='Alex';login.elements.password.value='Test-Demo!793xyz';login.requestSubmit()"))
+  await wait("document.querySelector('.health.ok')")
+  await wait("document.getElementById('messages').textContent.includes('消息 79')")
+  console.log('Restore (ms after navigation)',await run('JSON.stringify(observed)'))
+  assert(await run("session.journal.length>=200 && session.items.length===80"))
+  if(process.argv.includes('--baseline-check'))return
+  await wait("document.querySelectorAll('#messages .msg').length>=12")
+  await run("$('earlier').click()")
+  await wait("document.querySelectorAll('#messages .msg').length>=24")
+  console.log('PASS initial paint and earlier messages')
+  await run("$('projectMode').click();window.refs=[];desk.listen(e=>{if(e.event==='smoke.copy')refs.push(e.data.text)});true")
+  for(const size of [225,450]){
+    const deltas=await run("(()=>{document.querySelector('nav').style.setProperty('--nav-size','"+size+"px');const box=s=>document.querySelector(s).getBoundingClientRect(),mid=b=>b.left+b.width/2;return [mid(box('.projectMore'))-mid(box('.projectMore svg')),box('.chatModes').right-box('.projectHead').right,box('.chatModes').left-box('.projectHead').left,box('.chatModes').right-box('.chatRow').right]})()")
+    console.log('Alignment',size,deltas)
+    assert(deltas.every(n=>Math.abs(n)<1))
+  }
+  await run("document.querySelector('.projectMore').click();document.querySelector('#chatMenu .copyAbsolute').click()")
+  await wait('refs.length===1')
+  assert.equal(await run('refs[0]'),root)
+  for(const id of ['projectMode','recentMode']){
+    assert(await run("(async()=>{$('"+id+"').click();document.querySelector('.chatMore').click();document.querySelector('#chatMenu .copyAbsolute').click();return true})()"))
+    await wait("refs.at(-1)===workspace+'#sg-harness-'+session.id")
+  }
+  await run("$('panel').click()")
+  await wait("document.querySelector('[data-dir=alpha]')")
+  await run("document.querySelector('[data-dir=alpha]').click();$('addFolder').click()")
+  const enter=async name=>run("(()=>{const f=document.querySelector('.treeCreate input');f.value='"+name+"';f.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter'}));return true})()")
+  await enter('nested')
+  await wait("document.querySelector('[data-dir=\"alpha/nested\"]')")
+  await run("$('add').click()")
+  await enter('note.txt')
+  await wait("$('editor').open")
+  assert.equal(await run("$('filename').value"),'alpha/nested/note.txt')
+  assert(fs.existsSync(path.join(root,'alpha/nested/note.txt')))
+  await run("$('editor').close()")
+  await run("load().then(()=>true)")
+  assert(await run("files.some(f=>f.path==='alpha/nested/note.txt')"))
+  for(const name of ['../escape','note.txt','nul','bad:stream']){
+    assert(await run("call('createEntry',{workspace,projectKey,parent:'alpha/nested',name:"+JSON.stringify(name)+"}).then(()=>false,()=>true)"))
+  }
+  console.log('PASS path copying, toolbar alignment, nested file and folder, collision and traversal checks')
+  await run("window.resumableFile=new File([new Uint8Array(16*1024*1024).fill(65)],'sample.bin');const monitor=new MutationObserver(()=>{if($('transferProgress').value>0){monitor.disconnect();$('pauseAsset').click()}});monitor.observe($('transferProgress'),{attributes:true});importAssets([resumableFile]).then(()=>true)")
+  const saved=await run("call('assetPaused').then(list=>list[0])")
+  assert(saved.bytes>0&&saved.bytes<saved.size)
+  await run("importAssets([resumableFile]).then(()=>true)")
+  assert.equal(await run("queuedAssets.at(-1).id"),saved.id)
+  console.log('PASS file import pause and resume in composer')
+}

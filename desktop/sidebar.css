@@ -58,3 +58,15 @@ body>nav{position:relative;width:clamp(182px,var(--nav-size,225px),min(38vw,470p
 .sideGrip:after{content:'';display:block;width:2px;height:100%;margin:auto}
 .sideGrip:is(:hover,:focus-visible,.dragging):after{background:#da8f6a}
 body:has(.sideGrip.dragging){user-select:none;cursor:ew-resize}
+
+/* Reserve the scroll gutter outside the navigation content column. */
+body>nav{container-type:inline-size}
+#history{margin:0 -14px 0 0;padding:0 0 10px;overflow-x:hidden}
+#history>:is(.chatCap,.chatGroup,.projectBlock,.empty){width:100cqw}
+#history .projectBlock .chatGroup{margin-right:0}
+#history :is(.projectMore,.projectPin,.chatMore){display:flex;align-items:center;justify-content:center;gap:0;margin:0 4px 0 0;padding:0;line-height:1}
+#history :is(.projectMore,.projectPin,.chatMore)>svg{display:block;margin:0;flex:none}
+#history .chatMore{right:0}
+#history .projectFold{align-items:center;justify-content:flex-start}
+#history .projectHead{min-height:35px}
+#history .chatCount{font-variant-numeric:tabular-nums}

@@ -13,8 +13,15 @@ function fileKind(file){
   const [,icon,kind]=fileKinds.find(([pattern])=>pattern.test(ext))||[null,'FileText','text']
   return {name,ext,icon,kind}
 }
-function fileTree(list){
+function fileTree(list,dirs=[]){
   const root=new Map()
+  for(const dir of dirs){
+    let branch=root
+    for(const name of dir.split('/')){
+      if(!branch.has(name))branch.set(name,new Map())
+      branch=branch.get(name)
+    }
+  }
   for(const file of list){
     const parts=file.path.split('/')
     let branch=root
@@ -63,6 +70,81 @@ if(typeof module!=='undefined')module.exports={fileKind,fileTree}
 function setupExplorer(){
   const aside=$('aside'),reader=$('fileReader'),body=$('fileBody'),tree=$('files'),resize=$('fileResize')
   const collapsed=new Set()
+  let selected='',creating=false
+  const absolute=rel=>workspace.replace(/[\\/]+$/,'')+'\\'+rel.replaceAll('/','\\')
+  const select=rel=>{
+    selected=rel
+    for(const row of tree.querySelectorAll('[data-dir]'))row.setAttribute('aria-current',String(row.dataset.dir===rel))
+    const where=rel||workspace
+    $('add').title='新建文件 · '+where
+    $('addFolder').title='新建文件夹 · '+where
+  }
+  function options(e,rel,dir){
+    e.preventDefault()
+    const menu=$('fileMenu')
+    select(dir?rel:rel.split('/').slice(0,-1).join('/'))
+    menu.replaceChildren()
+    function action(label,fn){
+      menu.append(localButton(label,()=>{menu.hidePopover();fn()}))
+    }
+    if(dir&&!running){
+      action('新建文件',()=>create(false))
+      action('新建文件夹',()=>create(true))
+    }
+    action('复制绝对路径',()=>copy(rel?absolute(rel):workspace,'已复制绝对路径'))
+    action('复制相对路径',()=>copy(rel||'.','已复制相对路径'))
+    menu.showPopover()
+    menu.style.top=Math.max(4,Math.min(e.clientY,innerHeight-menu.offsetHeight-6))+'px'
+    menu.style.left=Math.max(4,Math.min(e.clientX,innerWidth-menu.offsetWidth-6))+'px'
+    menu.firstChild.focus()
+  }
+  async function create(folder){
+    if(running||!ready||switchingChat||creating)return
+    if(!reader.hidden)back(false)
+    aside.hidden=false
+    const parent=selected,owner=workspace,key=projectKey
+    $('search').value=''
+    for(const p of [...collapsed])if(!p||parent===p||parent.startsWith(p+'/'))collapsed.delete(p)
+    draw()
+    const anchor=[...tree.querySelectorAll('[data-dir]')].find(b=>b.dataset.dir===parent)
+    if(parent&&!anchor)return toast('所选文件夹不在列表中，请刷新')
+    const group=anchor?.nextElementSibling||tree
+    const line=elem('div','treeCreate'),input=elem('input','')
+    input.placeholder=folder?'文件夹名称':'文件名'
+    input.setAttribute('aria-label',input.placeholder)
+    line.append(icon(folder?'FolderPlus':'FilePlus2'),input)
+    group.prepend(line)
+    input.focus()
+    line.scrollIntoView({block:'nearest'})
+    input.onblur=()=>{if(!creating)line.remove()}
+    input.onkeydown=async e=>{
+      if(e.isComposing||e.keyCode===229)return
+      e.stopPropagation()
+      if(e.key==='Escape'){line.remove();anchor?.focus();return}
+      if(e.key!=='Enter'||creating)return
+      e.preventDefault()
+      const name=input.value.trim()
+      if(!name)return
+      creating=true
+      input.readOnly=true
+      try{
+        const created=await call('createEntry',{workspace:owner,projectKey:key,parent,name,folder})
+        if(owner!==workspace||key!==projectKey)return
+        line.remove()
+        await load()
+        if(owner!==workspace||key!==projectKey)return
+        if(folder&&!folders.includes(created))folders.push(created)
+        if(!folder&&!files.some(f=>f.path===created))files.push({path:created,size:0})
+        selected=folder?created:parent
+        draw()
+        const row=[...tree.querySelectorAll(folder?'[data-dir]':'[data-path]')].find(b=>(folder?b.dataset.dir:b.dataset.path)===created)
+        row?.scrollIntoView({block:'nearest'})
+        if(folder)row?.focus()
+        else await edit(created)
+      }catch(e){failed(e);input.readOnly=false;input.focus();input.select()}
+      finally{creating=false}
+    }
+  }
   let path='',request=0,currentFile,scroll=0,expanded=false
   const icon=name=>lucide.createElement(lucide.icons[name])
   const elem=(tag,cls,text='')=>{
@@ -142,16 +224,19 @@ function setupExplorer(){
       }
       button.className='treeFolder'
       button.setAttribute('aria-expanded',String(!q&&collapsed.has(key)))
-      button.onclick=fold
+      button.dataset.dir=key
+      button.onclick=()=>{select(key);fold()}
+      button.oncontextmenu=e=>options(e,key,true)
       button.title=key||workspace
       button.append(icon('ChevronRight'),icon('Folder'),icon('FolderOpen'),elem('span','treeName',label))
       fold()
       parent.append(button,group)
       for(const {name,children,file} of items){
-        if(children){folder(group,name,children,key+'/'+name);continue}
+        if(children){folder(group,name,children,key?key+'/'+name:name);continue}
         const type=fileKind(file)
         const entry=localButton('',()=>read(file))
         entry.dataset.path=file.path
+        entry.oncontextmenu=e=>options(e,file.path,false)
         entry.className='treeFile '+type.kind
         entry.title=file.path+' · '+bytesLabel(file.size)
         entry.setAttribute('aria-current',String(file.path===path))
@@ -159,7 +244,8 @@ function setupExplorer(){
         group.append(entry)
       }
     }
-    if(list.length)folder(fragment,$('project').textContent,fileTree(list),'')
+    const dirs=folders.filter(d=>d.toLowerCase().includes(q))
+    if(list.length||dirs.length)folder(fragment,$('project').textContent,fileTree(list,dirs),'')
     else{
       const empty=elem('div','filesEmpty')
       empty.append(icon(q?'SearchX':'FolderOpen'),elem('b','',q?'没有匹配的文件':'项目中还没有文件'))
@@ -170,6 +256,7 @@ function setupExplorer(){
       fragment.append(empty)
     }
     tree.replaceChildren(fragment)
+    select(selected)
   }
   function render(rich){
     const {text,formatted,kind,ext}=currentFile
@@ -195,6 +282,7 @@ function setupExplorer(){
     const raw=restore&&$('fileRaw').getAttribute('aria-pressed')==='true'
     const top=restore?body.scrollTop:0
     if(!path)scroll=tree.scrollTop
+    select(file.path.split('/').slice(0,-1).join('/'))
     path=file.path
     currentFile=null
     reader.hidden=false
@@ -245,6 +333,7 @@ function setupExplorer(){
     }
   }
   function refresh(){
+    if(tree.querySelector('.treeCreate input:focus'))return
     if(aside.hidden&&!path){
       tree.replaceChildren()
       return
@@ -256,7 +345,7 @@ function setupExplorer(){
     else back(false)
   }
   function reset(){
-    scroll=0;collapsed.clear();back(false)
+    selected='';scroll=0;collapsed.clear();back(false)
   }
   $('fileRaw').onclick=()=>render(false)
   $('fileRich').onclick=()=>render(true)
@@ -268,6 +357,8 @@ function setupExplorer(){
     try{await call('copyMessage',{text});toast(msg)}catch(err){failed(err)}
   }
   $('fileCopy').onclick=()=>copy(currentFile.text,'已复制文件内容')
+  $('fileAbsolute').onclick=()=>copy(absolute(path),'已复制绝对路径')
+  tree.onclick=e=>{if(e.target===tree)select('')}
   $('filePathCopy').onclick=()=>copy(path,'已复制相对路径')
   $('fileStats').onclick=()=>{const b=$('fileStats');b.setAttribute('aria-expanded',String(b.getAttribute('aria-expanded')!=='true'))}
   new MutationObserver(()=>{
@@ -288,5 +379,5 @@ function setupExplorer(){
     if(!reader.hidden)back()
     else if(aside.contains(e.target)&&!$('search').value)$('hideFiles').click()
   })
-  return {open,refresh,reset}
+  return {open,refresh,reset,create}
 }

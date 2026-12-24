@@ -148,18 +148,24 @@ $('checkUpdate').onclick=()=>checkBuild(true)
 function sizeUpdate(n){return (n/1048576).toFixed(2)+' MB'}
 $('installUpdate').onclick=()=>applyBuild(!sgOffer?.incremental)
 $('fullUpdate').onclick=()=>applyBuild(true)
+$('pauseUpdate').onclick=async()=>{
+  if(await call('pauseUpdate'))$('pauseUpdate').disabled=true
+}
 async function applyBuild(full){
   if(!offeredVersion||sgInstalling||sgChecking)return
   const selected=sgOffer
   if(!await consent('安装 SG Harness v'+offeredVersion+'？',(full?'完整安装 · ':'增量更新 · ')+sizeUpdate(full?sgOffer.fullBytes||sgOffer.bytes:sgOffer.bytes)+'。校验后将自动重启，请先保存未发送的内容。工作区、会话和账户会保留。','下载并重启'))return
   if(selected!==sgOffer)return toast('版本已变化，请重新确认')
   sgInstalling=$('checkUpdate').disabled=$('installUpdate').disabled=true
+  $('pauseUpdate').disabled=false
   $('updateProgress').hidden=false
   $('updateProgress').value=0
   $('updateStatus').textContent='正在下载已签名清单对应的安装包…'
   try{await call('installUpdate',{version:offeredVersion,full})}
   catch(e){
-    $('updateStatus').textContent='更新失败。'+e.message.split('Error: ').at(-1).slice(0,150)
+    const message=e.message.split('Error: ').at(-1).slice(0,150)
+    $('updateStatus').textContent=(message.includes('已暂停')?'':'更新失败。')+message
+    $('pauseUpdate').hidden=true
     $('updateProgress').hidden=true
     sgInstalling=$('checkUpdate').disabled=$('installUpdate').disabled=false
   }

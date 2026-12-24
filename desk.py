@@ -500,11 +500,27 @@ class Desktop(Dispatch, WorkbenchRuntime):
                 self.board = board
                 self.ticket = None
         if op in ("open", "files"):
+            folders = []
             cp = RunCheckpoint(self.active_workspace).load()
             st = self.active_workspace.stat()
+            files = [] if data.get("defer") else self.list_files(folders)
+            # Keep new entries visible even beyond the tree's initial scan limit.
+            if not data.get("defer") and (len(files) >= 400 or len(folders) >= 400):
+                known = {item["path"] for item in files} | set(folders)
+                for root, rel in getattr(self, "_new_entries", ()):
+                    if root != self.active_workspace or rel in known:
+                        continue
+                    try:
+                        p = self._resolve_ws_file(rel)
+                        if p.is_dir():
+                            folders.append(rel)
+                        elif p.is_file():
+                            files.append({"path": rel, "size": p.stat().st_size})
+                    except (OSError, ValueError):
+                        continue
             return dict(
                 projectKey=f"{st.st_dev}:{st.st_ino}" if st.st_ino else "",
-                files=self.list_files(),
+                files=files, folders=folders,
                 workspace=str(self.active_workspace),
                 routed=bool(cp and cp.get("settings", {}).get("ROUTER_ACCOUNT")),
                 pending=(
@@ -526,6 +542,33 @@ class Desktop(Dispatch, WorkbenchRuntime):
                         raise ValueError("检查点已变化，已暂停插队")
                 path.rename(path.with_name(f"archived-{time.time_ns()}.json"))
             return True
+        if op == "createEntry":
+            root = self.active_workspace
+            if data.get("workspace") != str(root) or data.get("projectKey") != self.handle("workspaceIdentity", {})["projectKey"]:
+                raise ValueError("项目已更换，请重新选择目录")
+            parent, name = data["parent"], data["name"]
+            for part in ([*parent.split("/")] if parent else []) + [name]:
+                if (not part or part != part.strip() or part.endswith(".") or
+                        re.search(r'[\\/:*?"<>|\x00-\x1f]', part) or
+                        re.match(r"^(?:con|prn|aux|nul|com\d|lpt\d)(?:\.|$)", part, re.I) or
+                        part.lower() == ".git" or part.lower().startswith(".harness")):
+                    raise ValueError("请输入有效的单个文件或文件夹名")
+            directory = self._resolve_ws_file(parent)
+            if not directory.is_dir():
+                raise ValueError("所选文件夹已不存在")
+            p = directory / name
+            try:
+                if data.get("folder") is True:
+                    p.mkdir()
+                else:
+                    with p.open("xb"):
+                        pass
+            except FileExistsError:
+                raise ValueError("同名文件或文件夹已存在")
+            rel = (parent + "/" if parent else "") + name
+            recent = getattr(self, "_new_entries", [])
+            self._new_entries = [(root, rel)] + [e for e in recent if e != (root, rel)][:63]
+            return rel
         if op == "save":
             p = self._resolve_ws_file(data["path"])
             revision = str(p.stat().st_mtime_ns) if p.exists() else None

@@ -72,12 +72,12 @@ async function readDisplay(row){
   if(!page)throw Error('会话显示缓存不可用')
   row.items=JSON.parse(page)
 }
-async function readJournal(row){
+async function readJournal(row,prefetched){
   if(!row)return
   await readDisplay(row)
   if(row.journal)return
   const same=row.projectKey===projectKey
-  const record=same?JSON.parse(await call('history',{name:'dialog-'+row.id})||'[]')[0]:null
+  const record=same?JSON.parse((prefetched===undefined?await call('history',{name:'dialog-'+row.id}):prefetched)||'[]')[0]:null
   const journal=record?.key===projectKey?record.entries:[]
   const ids=new Set(journal.map(t=>t.turn))
   if(same)for(const t of eligibleTurns(row))if(!ids.has(t.turn))journal.push(t)
@@ -161,11 +161,11 @@ async function switchChat(row){
   for(const node of document.querySelectorAll('main,nav>button,.foot'))node.inert=true
   try{
     // Never change workspaces until the encrypted records have been read.
-    await readDisplay(row)
-    if(row.projectKey===projectKey)await readJournal(row)
-    const same=row.workspace===workspace&&await call('workspaceIdentity')
+    const [,same,record]=await Promise.all([readDisplay(row),
+      row.workspace===workspace&&call('workspaceIdentity'),
+      row.journal?null:call('history',{name:'dialog-'+row.id})])
     if(!same||same.workspace!==workspace||same.projectKey!==projectKey)await load(row.workspace)
-    if(!row.journal)await readJournal(row)
+    if(!row.journal)await readJournal(row,record)
     document.body.classList.remove('switchWait')
     reset(row)
   }catch(e){
@@ -315,19 +315,23 @@ function add(kind,text,attachments,row=session,stats=current){
 }
 // Parse visible Markdown first. Keep the full chat in the journal and prepend
 // earlier display batches without losing the scroll anchor.
-function paintRecent(){
+function paintRecent(progressive=false){
   const items=session.items.slice(),feed=$('feed'),messages=$('messages')
   let end=items.length
-  function prepend(){
+  const owner=session
+  let nextFrame=0
+  function prepend(batch=12){
+    if(owner!==session||!messages.isConnected)return
+    cancelAnimationFrame(nextFrame)
     const old=feed.scrollHeight
     const frag=document.createDocumentFragment()
-    const start=Math.max(0,end-12)
+    const start=Math.max(0,end-batch)
     $('earlier')?.remove()
     if(start){
       const more=document.createElement('button')
       more.id='earlier'
       more.textContent='查看更早的消息 · 还有 '+start+' 条'
-      more.onclick=prepend
+      more.onclick=()=>prepend()
       frag.append(more)
     }
     for(let i=start;i<end;i++){
@@ -341,7 +345,15 @@ function paintRecent(){
     else feed.scrollTop+=feed.scrollHeight-old
     end=start
   }
-  prepend()
+  // Short chats should expose all branch controls as soon as switching completes.
+  progressive=progressive&&items.length>12
+  prepend(progressive?3:12)
+  if(progressive&&end){
+    const marker=$('earlier')
+    nextFrame=requestAnimationFrame(()=>requestAnimationFrame(()=>{
+      if(marker?.isConnected&&owner===session&&end===items.length-3)prepend(9)
+    }))
+  }
 }
 function reset(row,restoring=false){
   if(session&&(!restoring||session===row))selections.set(session,selectionForChat())
@@ -376,8 +388,9 @@ function reset(row,restoring=false){
     back.onclick=()=>switchChat(parent)
     $('title').after(back)
   }
-  document.body.classList.remove('opening')
-  paintRecent()
+  document.body.classList.remove('opening','previewHistory')
+  $('messages').inert=false
+  paintRecent(restoring||switchingChat)
   outbox.restore()
   rememberView()
   history()
@@ -397,8 +410,10 @@ function metrics(m){
   $('cache').textContent=m?.known&&m.input?(100*m.cached/m.input).toFixed(2)+'%':'—'
 }
 const explorer=setupExplorer()
-async function load(path,owner){
-  const view=await call(path?'open':'files',{path})
+let inventoryTicket=0,folders=[]
+async function load(path,owner,defer=false){
+  const ticket=++inventoryTicket
+  const view=await call(path?'open':'files',{path,defer})
   if(owner&&(switchingChat||owner!==session||view.workspace!==owner.workspace))return
   if(workspace!==view.workspace||projectKey!==view.projectKey){
     explorer.reset()
@@ -409,6 +424,18 @@ async function load(path,owner){
   projectKey=view.projectKey
   workspace=view.workspace
   files=view.files
+  folders=view.folders||[]
+  if(defer){
+    requestIdleCallback(async()=>{
+      if(ticket!==inventoryTicket)return
+      try{
+        const listed=await call('files')
+        if(ticket!==inventoryTicket||workspace!==listed.workspace||projectKey!==listed.projectKey)return
+        files=listed.files;folders=listed.folders||[]
+        updateReplyImages();explorer.refresh()
+      }catch(e){if(ticket===inventoryTicket)failed(e)}
+    },{timeout:500})
+  }
   updateReplyImages()
   pending=view.pending
   $("continue").dataset.routed=view.routed?"1":""
@@ -449,7 +476,8 @@ $('folder').onclick=async()=>{
     if(path){await load(path);reset()}
   }catch(e){failed(e)}finally{switchingChat=false;update()}
 }
-$('add').onclick=()=>edit()
+$('add').onclick=()=>explorer.create(false)
+$('addFolder').onclick=()=>explorer.create(true)
 $('reload').onclick=()=>load()
 $('panel').onclick=()=>{
   if(sideActivity){closeActivity();$('aside').hidden=false}
@@ -737,7 +765,7 @@ function setBusy(value){
   $('fileEdit').disabled=value
   $('stop').hidden=!value
   outbox.busy()
-  for(const id of ['goals','router','profile','quota','releases','mode','readonly','models','settings','preview','reload','continue','archive','diff','add'])$(id).disabled=value
+  for(const id of ['goals','router','profile','quota','releases','mode','readonly','models','settings','preview','reload','continue','archive','diff','add','addFolder'])$(id).disabled=value
   update()
 }
 async function submit(prompt,resume=false,ticket=null,goalRun=null,queued=null){
@@ -924,6 +952,7 @@ window.desk.listen(({event,data,sessionId})=>{
     return
   }
   if(event==='upgrade.progress'){
+    $('pauseUpdate').hidden=data.percent>=100
     $('updateProgress').value=data.percent
     $('updateStatus').textContent=data.percent===100?'正在核验安装包…':'下载进度 '+data.percent+'%'
     return
@@ -1011,19 +1040,47 @@ $('allow').onclick=()=>call('approve',{sessionId:session.id,id:gateId,allow:true
 $('deny').onclick=()=>call('approve',{sessionId:session.id,id:gateId,allow:false})
 $('later').onclick=()=>$('gate').close()
 $('gate').oncancel=e=>{e.preventDefault();$('deny').click()}
+// Only the signed-in user's display cache is shown before the project identity check.
+async function previewHistory(row){
+  await readDisplay(row)
+  if(!row?.items.length||ready||session)return
+  const fragment=document.createDocumentFragment()
+  for(const item of row.items.slice(-4)){
+    if(!item.text||!['user','bot','tool','error'].includes(item.kind))continue
+    const node=document.createElement('div')
+    node.className='msg '+item.kind
+    if(item.kind==='bot')node.dataset.source=oldSource(row,item)
+    if(['bot','user'].includes(item.kind))renderMarkdown(node,item.text,{excluded:true})
+    else node.textContent=item.text
+    fragment.append(node)
+  }
+  if(!fragment.childNodes.length)return
+  $('messages').inert=true
+  $('messages').replaceChildren(fragment)
+  $('title').textContent=row.title
+  $('project').textContent=row.workspace.split(/[\\/]/).pop()
+  $('route').textContent='正在恢复工作区与上下文…'
+  document.body.classList.add('previewHistory')
+  $('feed').scrollTop=$('feed').scrollHeight
+}
 async function init(){
+  const saved=JSON.parse(privateHistory.getItem('lastView')||'[]')[0]
+  const prior=prefs.startDefault?null:saved?historyRows.find(r=>r.id===saved.id&&r.workspace===saved.workspace):historyRows[0]
+  const preview=previewHistory(prior)
+  const data=prior?call('history',{name:'dialog-'+prior.id}):null
   history()
-  info=await (window.engineInfo||call('info'))
-  savedModels=await call('savedModels')
+  const [engine,models,,record]=await Promise.all([window.engineInfo||call('info'),call('savedModels'),preview,data])
+  info=engine
+  savedModels=models
   for(const model of savedModels)drafts[model.provider]??=model
 
   for(const [id,label] of Object.entries(labels))$('provider').add(new Option(label,id))
-  await restoreView()
+  await restoreView({prior,record})
   if(queuedChat){const next=queuedChat;queuedChat=null;await switchChat(next)}
   $('health').textContent='本地引擎就绪'
   $('health').parentNode.classList.add('ok')
 }
-init().catch(e=>{document.body.classList.remove('opening');$('health').textContent='启动失败';failed(e)})
+init().catch(e=>{document.body.classList.remove('opening','previewHistory');$('health').textContent='启动失败';failed(e)})
 
 
 for(const name of ['nav','activity']){

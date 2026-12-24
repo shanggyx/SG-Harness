@@ -57,6 +57,12 @@ function createChatSidebar(state){
   $('recentMode').onclick=()=>{state.grouped=false;commit(true)}
   $('projectMode').onclick=()=>{state.grouped=true;commit(true)}
   $('resetOrder').onclick=()=>{state.order=[];commit(true);toast('已恢复最近优先')}
+  async function copyAbsolute(path,row){
+    try{
+      await call('copyMessage',{text:path+(row?'#sg-harness-'+row.id:'')})
+      toast('已复制绝对路径')
+    }catch(e){failed(e)}
+  }
   async function copyLocation(path,row){
     try{
       const {relative,absolute}=await call('workspacePath',{from:workspace,to:path})
@@ -104,6 +110,7 @@ function createChatSidebar(state){
       const button=btn(menu,id,label,()=>{menu.hidePopover();fn()},glyph)
       button.append(label)
     }
+    action('copyAbsolute','复制绝对路径','Copy',()=>copyAbsolute(row.workspace,group?null:row))
     if(group){
       action('copyRelative','复制相对路径','Copy',()=>copyLocation(row.workspace))
       action('pinProject',project?'取消置顶项目':'置顶项目',project?'PinOff':'Pin',()=>toggle('projects',row.workspace,true))

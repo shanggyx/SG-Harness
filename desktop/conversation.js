@@ -75,12 +75,12 @@ function restoreChoice(view,sameProject){
     (sameProject&&id==='codex'&&view.permission==='full'?'full':'default')
   readonly=permission==='readonly'
 }
-async function restoreView(){
+async function restoreView(cache){
   const saved=JSON.parse(privateHistory.getItem('lastView')||'[]')[0]
   const row=saved?historyRows.find(x=>x.id===saved.id&&x.workspace===saved.workspace):historyRows[0]
   const location=prefs.startDefault?(prefs.defaultWorkspace||info.workspace):(saved?.workspace||row?.workspace)
   let missing=false
-  try{await load(location||prefs.defaultWorkspace)}
+  try{await load(location||prefs.defaultWorkspace,null,!!cache)}
   catch(e){
     missing=true
     try{await load(prefs.defaultWorkspace||info.workspace)}
@@ -92,7 +92,7 @@ async function restoreView(){
   // An empty conversation has a view but no persisted messages yet.
   const prior=row||(same&&saved.id?{id:saved.id,workspace,title:'新会话',items:[],noHistory:!!saved.noHistory,focus:saved.focus}:null)
   const selected=!prefs.startDefault&&!missing&&!changed&&prior?.workspace===workspace?prior:null
-  await readJournal(selected)
+  await readJournal(selected,cache&&selected===cache.prior?cache.record:undefined)
   ready=true
   reset(selected,true)
   if(missing)toast('项目不可用，已打开备用工作区，历史会话仍保留。')
