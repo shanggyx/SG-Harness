@@ -27,6 +27,8 @@ const dest=path.join(target,'resources','app')
 fs.mkdirSync(dest,{recursive:true})
 if(!process.argv.includes('--app-only')){
   for(const f of fs.readdirSync(runtime)){
+    // Electron can leave per-machine diagnostics beside the executable.
+    if(/\.log$/i.test(f))continue
     fs.cpSync(path.join(runtime,f),path.join(target,f==='electron.exe'?'SG Harness.exe':f),{recursive:true})
   }
 }

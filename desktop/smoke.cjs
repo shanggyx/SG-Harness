@@ -670,10 +670,14 @@ module.exports=async(win,home)=>{
     await wait("[...document.querySelectorAll('.msg.bot .messageActions')].map(n=>getComputedStyle(n).opacity).join(',')==='0,1'")
     await wait("[...document.querySelectorAll('.msg .messageTime')].length===4 && getComputedStyle(document.querySelector('.msg .messageTime')).opacity==='0'")
     await wait("(()=>{const b=document.querySelector('.chatMore'),r=b.getBoundingClientRect(),g=b.querySelector('svg').getBoundingClientRect();return Math.abs(r.left+r.width/2-g.left-g.width/2)<1 && Math.abs(r.top+r.height/2-g.top-g.height/2)<1})()")
+    const replyLayout=()=>run("Array.from(document.querySelectorAll('.msg.bot'),m=>{const a=m.querySelector('.messageActions').getBoundingClientRect(),icon=m.querySelector('.messageAction svg').getBoundingClientRect(),t=m.querySelector('.messageTime').getBoundingClientRect();return [icon.left-m.getBoundingClientRect().left,t.left-a.right,icon.left,icon.top]})")
+    const beforeHover=await replyLayout()
+    if(!beforeHover.every(([inset,gap])=>Math.abs(inset)<1 && gap>0))throw Error('Reply buttons or trailing timestamps misaligned '+JSON.stringify(beforeHover))
     await shot('conversation')
     win.webContents.sendInputEvent({type:'mouseMove',...await position('.msg.bot')})
     await wait("getComputedStyle(document.querySelector('.msg.bot .messageActions')).opacity==='1'")
     await wait("getComputedStyle(document.querySelector('.msg.bot .messageTime')).opacity==='1'")
-    console.log('PASS hover visibility, timestamps and latest reply')
+    if(JSON.stringify(await replyLayout())!==JSON.stringify(beforeHover))throw Error('Reply actions moved on hover')
+    console.log('PASS hover visibility, trailing timestamps and stable reply actions',beforeHover)
   }finally{server.close()}
 }
