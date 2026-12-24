@@ -1,0 +1,42 @@
+#outbox{background:#faf8f5;border:1px solid #e7e0d8;border-radius:17px 17px 0 0;margin:0 12px -12px;padding:6px 10px 17px;color:#63584e;font-size:12px}
+.bottom:has(#outbox:not([hidden])) .composer{position:relative}
+.queueHead,.queueItem,.queueLabel,.chatSignals{display:flex;align-items:center;gap:6px;min-width:0}
+.queueHead{padding:0 5px 3px}
+.queueHead>svg,.queueLabel>svg,.queueItem button svg{height:14px;width:14px;flex:none}
+.queueHead b{font-weight:600;white-space:nowrap}
+.queueHead small,.queueItem small{font-size:11px;color:#837468;white-space:nowrap}
+.queueHead small,.queueLabel span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.queueHead button{margin-left:auto;padding:4px 6px;color:#ad481e}
+.queueRows{max-height:min(136px,15vh);overflow:auto;scrollbar-width:thin}
+.queueItem{border-top:1px solid #eee8e1;gap:2px;padding:3px 0}
+.queueItem button{font-size:12px;gap:5px;padding:5px 6px}
+.queueItem button:not(.queueLabel):hover{background:white;color:#b3441f}
+.queueItem .queueLabel{flex:1;justify-content:start;font-size:13px;color:#3d3630}
+.queueLabel svg{color:#998573}
+#queueDialog{width:min(480px,92vw);padding:20px 24px}
+#queueDialog h3{margin:0}
+#queueDialog textarea,#queueDate{background:#faf8f6;border:1px solid #e9ded5;border-radius:10px;padding:10px}
+#queueDialog textarea{margin:16px 0 10px;resize:vertical;max-height:38vh}
+#queueDialog textarea:focus{border-color:#c96439}
+#queueDialog label{display:flex;align-items:center;justify-content:space-between}
+#queueDialog small{display:block;color:#81736a;margin:14px 0}
+#send.sendLater:not(:disabled){background:#664f42}
+#scheduleMessage{padding-inline:6px}
+.chatSignals{flex:none;padding-right:9px;gap:5px;pointer-events:none}
+#history .chatRow:is(:hover,:focus-within) .chatSignals{margin-right:26px}
+#history .chatRow:is(:hover,:focus-within):has(.chatSignals) .openChat{padding-right:3px}
+.chatSignals span{display:grid;place-items:center}
+.chatSignals .timed,.chatSignals .queued{color:#81796e}
+.chatSignals .unread{width:8px;height:8px;border-radius:50%;background:#1976d2}
+.chatSignals .working{width:13px;height:13px;border-radius:50%;border:2px solid #d4ccc4;border-top-color:#bd4d20;animation:queueSpin .85s linear infinite}
+.chatSignals .needsInput{padding:2px 6px;border-radius:8px;background:#dfedfe;color:#1869b3;font-size:11px}
+@keyframes queueSpin{to{transform:rotate(360deg)}}
+@media(prefers-reduced-motion:reduce){.chatSignals .working{animation:none}}
+#chatPeek{position:fixed;inset:0 0 0 226px;background:white;z-index:20;display:flex;flex-direction:column}
+#chatPeek header{padding-right:155px}
+#peekBody{flex:1;overflow:auto;padding:12px max(5%,(100% - 820px)/2)}
+#peekBody .peekAnswer{padding:10px 0}
+#peekBody .peekAnswer::before{content:'历史回复';display:block;font-size:12px;color:#a84220}
+@media(max-width:1160px){#chatPeek{left:196px}}
+@container(max-width:620px){.controls{gap:2px}.controls button,.controls select{padding-inline:5px}#active{max-width:95px}}
+@container(max-width:450px){.controls{flex-wrap:wrap}#active{max-width:76px}}

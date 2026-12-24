@@ -145,6 +145,7 @@ async function commitVersion(next,archive,save,take,switches,draft){
     journal:JSON.stringify([{key:projectKey,entries}]),draft:draftValue(draft)}
   if(!await privateHistory.setItem('sessions',sessionIndex(rows),[displayPage(row)],null,undefined,payload))return false
   Object.assign(session,row)
+  if(session.waiting?.length)session.queueHold='对话版本已变化，请确认后继续'
   session.journal=entries
   hiddenData(session,'draft',draft)
   reset(session,true)

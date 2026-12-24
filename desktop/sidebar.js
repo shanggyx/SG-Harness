@@ -63,6 +63,7 @@ function createChatSidebar(state){
     const active=session===row
     const draft=active&&($('input').value||queuedAssets.length)
     const message='将从会话、项目和置顶区永久删除这段聊天的所有版本、草稿和上下文，无法撤销。项目文件、独立分支、附件和用量记录会保留。'+
+      (row.waiting?.length?'同时删除 '+row.waiting.length+' 条待发或定时消息。':'')+
       (draft?'当前未发送的草稿也会清空。':'')
     if(!await consent('删除这条会话？',message+'\n'+row.title+'\n'+row.workspace,'永久删除',true))return
     if(running||switchingChat||!historyRows.includes(row)||active!==(session===row))return toast('会话状态已变化，请重试')
@@ -73,6 +74,7 @@ function createChatSidebar(state){
       const index=rows.map(({items,...r})=>({...r,paged:true}))
       if(!await privateHistory.setItem('sessions',JSON.stringify(index),pages,null,row.id))return
       historyRows=rows
+      outbox.badge()
       refreshReferences()
       for(const key of ['pins','order'])state[key]=state[key].filter(id=>id!==row.id)
       if(!rows.some(r=>r.workspace===row.workspace)){
@@ -132,6 +134,7 @@ function createChatSidebar(state){
         open.textContent=(row.draftOnly?'草稿 · ':'')+row.title.replace(/\*\*(.+?)\*\*/g,'$1')
         open.title=row.title+'\n'+row.workspace+'\n拖动排序 · Alt + ↑ / ↓'
         open.dataset.id=row.id
+        outbox.mark(line,row)
         if(session?.id===row.id)open.setAttribute('aria-current','true')
         const more=btn(line,'chatMore','更多操作 · '+row.title,()=>options(more,row),'Ellipsis')
         more.setAttribute('aria-haspopup','true')

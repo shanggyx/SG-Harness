@@ -102,7 +102,8 @@ function button(parent,label,action,css=''){
 let switchingChat=false,queuedChat
 const history=createChatSidebar(prefs.sidebar??={})
 async function switchChat(row){
-  if(running)return toast('请等待当前任务结束')
+  if(running)return outbox.preview(row).catch(failed)
+  if(outbox.peek)outbox.closePeek()
   if(!ready||switchingChat){queuedChat=row;return}
   if(row===session||!historyRows.includes(row))return
   switchingChat=true
@@ -287,6 +288,7 @@ function paintRecent(){
   prepend()
 }
 function reset(row,restoring=false){
+  outbox.closePeek()
   closeActivity()
   commands.close()
   $('goalProgress').hidden=true
@@ -318,6 +320,7 @@ function reset(row,restoring=false){
   }
   document.body.classList.remove('opening')
   paintRecent()
+  outbox.restore()
   rememberView()
   history()
   metrics(session.stats)
@@ -565,6 +568,7 @@ $('continuity').onclick=()=>{
 const referenceEditor=setupReferences()
 const markdownEditor=setupMarkdownEditor()
 const commands=setupCommands()
+const outbox=setupOutbox()
 const composerHistory=setupComposerHistory()
 function clearSentDraft(){
   $('input').value=''
@@ -590,8 +594,16 @@ function update(){
   $('accessLabel').textContent=permissions[permission]
   $('readonly').setAttribute('aria-label','任务权限 · '+permissions[permission])
   const prompt=$('input').value.trim()
-  $('send').disabled=!ready||window.uploading||(!prompt&&!queuedAssets.length)||(running&&!current?.steer&&!(current?.goal&&prompt==='/goal pause'))
-  $('send').title=!prompt&&queuedAssets.length?'发送并分析附件':'发送任务'
+  $('send').disabled=!ready||window.uploading||(!prompt&&!queuedAssets.length)
+  $('scheduleMessage').disabled=!ready||window.uploading||!!pendingEdit
+  const later=running||outbox.queued
+  if($('send').classList.contains('sendLater')!==later){
+    $('send').classList.toggle('sendLater',later)
+    $('send').replaceChildren(lucide.createElement(later?lucide.icons.ListPlus:lucide.icons.ArrowUp))
+  }
+  markdownEditor.hint()
+  if(later)$('sendHint').textContent=$('sendHint').textContent.replace('发送','排队')
+  $('send').title=later?'加入待发队列':!prompt&&queuedAssets.length?'发送并分析附件':'发送任务'
   $('input').rows=Math.max(3,Math.min(9,$('input').value.split('\n').length))
   clearTimeout(routeTimer)
   if(running)return
@@ -650,34 +662,28 @@ $('send').onclick=()=>{
   return submit(!trimmed||trimmed.startsWith('/')?trimmed:raw)
 }
 $('goalAction').onclick=()=>running?$('stop').click():$('goals').click()
-$('stop').onclick=()=>call('stop').then(()=>$('route').textContent='正在等待安全停止点…')
+$('stop').onclick=outbox.stop
 function setBusy(value){
   running=value
   $('fileEdit').disabled=value
   $('stop').hidden=!value
-  for(const id of ['attach','goals','router','profile','quota','releases','mode','readonly','models','settings','preview','reload','continue','archive','folder','diff','new','add'])$(id).disabled=value
+  outbox.busy()
+  for(const id of ['goals','router','profile','quota','releases','mode','readonly','models','settings','preview','reload','continue','archive','folder','diff','new','add'])$(id).disabled=value
   update()
 }
-async function submit(prompt,resume=false,ticket=null,goalRun=null){
+async function submit(prompt,resume=false,ticket=null,goalRun=null,queued=null){
   commands.close()
   if(!ready||switchingChat||window.uploading||openingGoal&&!goalRun)return
-  if(!prompt&&!running&&queuedAssets.length)prompt='请只分析本轮附件，概括主要内容和关键发现，不使用工具。'
+  const assets=queued?queued.assets:queuedAssets
+  if(!queued&&!ticket&&!resume&&!goalRun&&(running||outbox.queued&&!pendingEdit)&&!(current?.goal&&running&&prompt==='/goal pause'))return outbox.enqueue(prompt)
+  if(!prompt&&assets.length)prompt='请只分析本轮附件，概括主要内容和关键发现，不使用工具。'
   if(!prompt)return
-  if(queuedAssets.length&&(ticket||resume||prompt.startsWith('/')))return toast('附件请随普通消息单独发送，或先移除附件')
+  if(assets.length&&(ticket||resume||prompt.startsWith('/')))return toast('附件请随普通消息单独发送，或先移除附件')
   if(session.projectKey!==projectKey)return toast('项目目录已变化，请重新打开项目。')
   if(!ticket&&!resume&&/^\/goal(?:\s|$)/.test(prompt))return goalCommand(prompt)
-  if(running){
-    if(current.steer&&await call('steer',{prompt})){
-      add('user',prompt)
-      turnInput.push(prompt)
-      session.items.at(-1).steer=true
-      clearSentDraft()
-      update()
-    }
-    return
-  }
+  if(running)return
   if(!resume&&!ticket&&/^\/(context|compact)(?:\s|$)/.test(prompt))return handleContextCommand(prompt)
-  const folder=!goalRun&&!ticket&&!resume&&!queuedAssets.length&&folderIntent(prompt)
+  const folder=!goalRun&&!ticket&&!resume&&!assets.length&&folderIntent(prompt)
   if(pendingEdit&&(ticket||resume||!session.items.some(m=>m.turn===pendingEdit.turn)))return toast('请先取消当前编辑')
   if(folder&&!pendingEdit)return runFolder(prompt,folder)
   const local=!!folder||prompt.startsWith('/')&&!resume&&!ticket
@@ -696,8 +702,8 @@ async function submit(prompt,resume=false,ticket=null,goalRun=null){
   if(resume&&!ticket&&!api(provider))return toast('请切回原 API 连接续跑')
   const original=prompt
   let attachments,assetInputs
-  if(queuedAssets.length){
-    attachments=queuedAssets.map(a=>({...a,submitted:true}))
+  if(assets.length){
+    attachments=assets.map(a=>({...a,submitted:true}))
     window.uploading=true
     setBusy(true)
     $('route').textContent='正在准备附件…'
@@ -728,14 +734,15 @@ async function submit(prompt,resume=false,ticket=null,goalRun=null){
   const context=view?.messages||[]
   current={provider,goal:goalRun?.id,source:workerName(provider,provider==='configured'?info.model:conn.model),
     at:Date.now(),autoDispatch:provider==='router'&&!ticket&&!conn.pin,contextTurns:session.noHistory?0:view?.total||0,historyRaw:session.noHistory?0:view?.raw||0,historyTokens:view?.used||0,compressed:view?.compressed||0,turn,hiddenTurn:!!(session.noHistory||local||resume||ticket),
-    calls:[],input:0,output:0,requests:0,cached:0,known:true,local,steer:!local&&api(provider)}
+    calls:[],input:0,output:0,requests:0,cached:0,known:true,local,steer:!local&&!goalRun&&(api(provider)||provider==='router')}
   if(!revision)add('user',resume?'续跑 · '+prompt:original,attachments)
-  if(attachments&&!revision)resetAssets()
+  if(queued)outbox.remove(queued)
+  if(attachments&&!revision&&!queued)resetAssets()
   if(local)session.items.at(-1).local=true
   $('goalProgress').hidden=true
   beginActivity(view)
   persist()
-  if(!revision)clearSentDraft()
+  if(!revision&&!queued)clearSentDraft()
   setBusy(true)
   $('route').textContent=local?'本地执行':labels[provider]+' · 正在处理…'
   started=performance.now()
@@ -768,13 +775,20 @@ async function finish(data){
     privateHistory.setItem('runs',JSON.stringify([...runs,session.stats].slice(-200)))
   }
   metrics(session.stats)
+  await outbox.finish(data)
   persist()
-  setBusy(false)
   if(current.goal)$('goalAction').textContent='查看目标'
-  await load()
-  focusComposer()
+  try{await load()}catch(e){
+    if(session.waiting?.length)session.queueHold='刷新项目失败，请检查后继续'
+    failed(e)
+  }finally{setBusy(false)}
+  if(!outbox.peek&&!document.querySelector('dialog[open]'))focusComposer()
+  outbox.pump()
 }
 window.desk.listen(({event,data})=>{
+  if(event==='notice.open')return outbox.open(data.id)
+  if(event==='smoke.notice')return
+  if(event==='agent.steered')outbox.accepted(data.message)
   if(event==='quit.request'){
     consent('结束正在执行的任务？','退出会中断当前工作。未保存的内容可能丢失。','结束并退出').then(yes=>{if(yes)call('quit')})
     return
@@ -836,7 +850,7 @@ window.desk.listen(({event,data})=>{
     turnReply=String(data.content||'')
     add(current.local?'tool':'bot',data.content)
   }
-  if(event==='phase.changed')$('route').textContent='第 '+data.round+' 轮 · '+data.phase+(current.steer?' · 可发送补充要求':'')
+  if(event==='phase.changed')$('route').textContent='第 '+data.round+' 轮 · '+data.phase+' · 新消息将排队'
   if(event==='model.unreported'){
     current.partial=true
     current.calls.push({source:workerName(current.executor||current.provider,data.model),failed:true})
@@ -853,12 +867,13 @@ window.desk.listen(({event,data})=>{
     current.ttft??=data.ttft
   }
   if(event==='approval.requested'){
+    outbox.approval(true)
     gateId=data.id
     $('reason').textContent='确认操作 · '+data.reason
     $('command').textContent=data.command
     $('gate').showModal()
   }
-  if(event==='approval.resolved')$('gate').close()
+  if(event==='approval.resolved'){outbox.approval(false);$('gate').close()}
 })
 $('allow').onclick=()=>call('approve',{id:gateId,allow:true})
 $('deny').onclick=()=>call('approve',{id:gateId,allow:false})

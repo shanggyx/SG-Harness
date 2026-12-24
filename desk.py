@@ -16,7 +16,7 @@ import connections
 from dispatch import Dispatch
 from control import Board
 from telemetry import BudgetExceededError, TelemetryTracker
-from checkpoint import RunCheckpoint, RunPaused, TERMINAL_STATUSES
+from checkpoint import RunCheckpoint, RunPaused, RunPreempted, TERMINAL_STATUSES
 from harness import HarnessV3
 from profiles import get_profile
 from router import ExecutionPlan, route_task
@@ -402,6 +402,9 @@ class Desktop(Dispatch, WorkbenchRuntime):
             except (RunPaused, BudgetExceededError) as exc:
                 status = "paused"
                 details["error"] = str(exc)
+                if isinstance(exc, RunPreempted):
+                    details["preempted"] = getattr(exc, "run_id", None)
+                    details["error"] = "已在安全点暂停"
             except Exception as exc:
                 status = "error"
                 details["error"] = public_error(exc, data.get("key"))
@@ -492,6 +495,10 @@ class Desktop(Dispatch, WorkbenchRuntime):
 
             path = RunCheckpoint(self.active_workspace).path
             with process_lock(path.with_name("run.lock")):
+                if "preempted" in data:
+                    cp = RunCheckpoint(self.active_workspace).load()
+                    if not cp or cp["status"] != "preempted" or cp["run_id"] != data["preempted"]:
+                        raise ValueError("检查点已变化，已暂停插队")
                 path.rename(path.with_name(f"archived-{time.time_ns()}.json"))
             return True
         if op == "save":

@@ -351,6 +351,8 @@ class HarnessV3:
                 else "paused"
             )
             checkpoint.save(status=status, reason=str(exc), metrics=self.telemetry.snapshot())
+            if isinstance(exc, RunPreempted):
+                exc.run_id = checkpoint.data["run_id"]
             self._emit("run.paused", {"status": status, "reason": str(exc)})
             log.warning('%s. Resume with --continue-run "%s"', status, self.workspace)
             if isinstance(exc, BudgetExceededError):

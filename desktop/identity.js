@@ -284,7 +284,7 @@ document.addEventListener('submit',async e=>{
   $('#profile').onclick=()=>openSettings('account')
   $('#profileName').textContent=sessionInfo.name
   $('#initial').textContent=Array.from(sessionInfo.name)[0].toUpperCase()
-  for(const file of ['turns.js','formulas.js','conversation.js','revisions.js','local.js','activity.js','folders.js','sidebar.js','markdown.js','commands.js','references.js','composer-history.js','pictures.js','explorer.js','desk.js','usage.js','studio.js','releases.js','context-panel.js','settings.js']){
+  for(const file of ['turns.js','formulas.js','conversation.js','revisions.js','local.js','activity.js','folders.js','sidebar.js','markdown.js','commands.js','references.js','composer-history.js','pictures.js','explorer.js','queue.js','desk.js','usage.js','studio.js','releases.js','context-panel.js','settings.js']){
     const script=document.createElement('script')
     script.src=file;script.async=false
     document.body.append(script)

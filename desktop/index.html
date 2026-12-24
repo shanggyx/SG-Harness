@@ -7,7 +7,7 @@
 <link rel="stylesheet" href="markdown.css">
 <link rel="stylesheet" href="math/katex.min.css"><link rel="stylesheet" href="revisions.css"><link rel="stylesheet" href="commands.css">
 <link rel="stylesheet" href="sharing.css">
-<link rel="stylesheet" href="explorer.css">
+<link rel="stylesheet" href="explorer.css"><link rel="stylesheet" href="queue.css">
 </head>
 <body class="starting">
 <section id="lockScreen"></section>
@@ -19,7 +19,7 @@
 <div class="row"><div class="grow"></div><button type="button" class="close">取消</button><button class="primary" id="saveName">保存</button></div>
 </form></dialog>
 <nav>
-  <div class="brand"><span class="mark"><i data-lucide="layers"></i></span>SG Harness <small>3.8.14</small></div>
+  <div class="brand"><span class="mark"><i data-lucide="layers"></i></span>SG Harness <small>3.8.15</small></div>
   <button id="new" aria-keyshortcuts="Control+N"><i data-lucide="square-pen"></i>新建会话<kbd>Ctrl + N</kbd></button>
   <button id="folder" aria-keyshortcuts="Control+O"><i data-lucide="folder-open"></i>打开项目<kbd>Ctrl + O</kbd></button>
   <button id="goals"><i data-lucide="target"></i>目标与委派</button>
@@ -32,7 +32,7 @@
   </div>
   <div id="chatMenu" popover></div>
   <section id="history" aria-busy="true"><div class="recentSkeleton" aria-label="正在载入最近会话" role="status"><i></i><i></i><i></i><i></i></div></section>
-  <div class="foot"><button id="releases"><i data-lucide="history"></i>更新日志<kbd id="releaseTag">v3.8.14</kbd></button>
+  <div class="foot"><button id="releases"><i data-lucide="history"></i>更新日志<kbd id="releaseTag">v3.8.15</kbd></button>
   <button id="settings" aria-keyshortcuts="Control+,"><i data-lucide="settings"></i>设置<kbd>Ctrl + ,</kbd></button>
   <button id="profile"><b id="initial"></b><span id="profileName"></span><i data-lucide="chevrons-up-down"></i></button><div class="health"><b></b><span id="health">正在启动执行引擎…</span></div></div>
 </nav>
@@ -60,6 +60,15 @@
 <div id="resume" hidden><span>发现未完成的检查点</span><button id="archive">归档</button><button id="continue">继续执行</button></div>
 <div id="cmdMenu" popover="manual"><div id="cmdList" role="listbox" aria-label="命令建议"></div><div id="cmdNote"></div></div>
 <div id="goalProgress" hidden><i data-lucide="target"></i><span></span><button id="goalAction">暂停</button></div>
+<section id="outbox" hidden aria-label="待发消息"></section>
+<dialog id="queueDialog">
+<form id="queueForm">
+  <div class="row"><h3 id="queueTitle">编辑待发消息</h3><div class="grow"></div><button type="button" class="close" aria-label="关闭"><i data-lucide="x"></i></button></div>
+  <textarea id="queueText" rows="5" maxlength="50000" aria-label="待发送内容"></textarea>
+  <label>定时发送 <input type="datetime-local" id="queueDate"></label>
+  <small>使用本机时间。到点时应用和原会话需保持打开，忙碌时顺延。重启或切换会话后需确认继续。</small>
+  <div class="row"><div class="grow"></div><button class="primary" id="queueSave">保存</button></div>
+</form></dialog>
 <div class="composer">
 <input type="file" id="attachFiles" hidden multiple>
 <div id="attachTray" hidden><div id="attached"></div><small id="shareNote">发送后由本轮模型读取，项目内不生成副本。</small></div>
@@ -78,7 +87,7 @@
 <button id="readonly" aria-haspopup="menu" aria-expanded="false" aria-controls="accessMenu" popovertarget="accessMenu"><i data-lucide="shield-check"></i><span id="accessLabel">默认权限</span><i data-lucide="chevron-down"></i></button>
 <button id="continuity" aria-pressed="true" title="开启后将本会话的问答发给本轮执行模型，切换供应商也会接续。关闭后仅发送本轮，关闭期间的问答不参与后续接续。"><i data-lucide="messages-square"></i><span>接续对话</span></button>
 <button id="contextGauge" aria-label="查看上下文用量" title="上下文设置"><i data-lucide="chart-pie"></i></button>
-<div class="grow"></div><button id="stop" hidden title="停止"><i data-lucide="square"></i></button>
+<div class="grow"></div><button id="scheduleMessage" title="定时发送" aria-label="定时发送"><i data-lucide="clock"></i></button><button id="stop" hidden title="停止"><i data-lucide="square"></i></button>
 <button id="send" title="发送任务" disabled><i data-lucide="arrow-up"></i></button></div>
 </div>
 <div class="hint"><span id="route">本地工具无需模型</span><span id="draftState" role="status"></span><span id="sendHint">Enter 发送 · Shift + Enter 换行</span></div>
@@ -195,6 +204,7 @@
       <h3>编辑与显示</h3>
       <div class="prefLine"><div><b>发送消息</b><p>Shift + Enter 始终换行。展开 Markdown 编辑时用 Ctrl + Enter 发送</p></div><select id="sendKey" aria-label="发送快捷键"><option value="enter">Enter</option><option value="ctrl">Ctrl + Enter</option></select></div>
       <div class="prefLine"><div><b>对话字号</b><p>调整提问和回复的文字大小</p></div><select id="fontSize" aria-label="对话字号"><option value="13">小 · 13</option><option value="15">标准 · 15</option><option value="17">大 · 17</option></select></div>
+      <div class="prefLine"><div><b>Windows 通知</b><p>离开会话时提醒回复、待审批和暂停状态，不显示消息正文</p></div><input type="checkbox" role="switch" id="desktopAlerts" aria-label="Windows 通知" checked></div>
       <h3>工作区</h3>
       <div class="prefLine"><div><b>新会话默认接续</b><p>同一会话切换模型时允许发送历史问答</p></div><input type="checkbox" role="switch" id="defaultCarry" aria-label="新会话默认接续"></div>
       <button class="prefLine prefLink" data-go="memory"><div><b>上下文与自动压缩</b><p id="briefBudget"></p></div><i data-lucide="chevron-right"></i></button>
@@ -343,6 +353,7 @@
     <p>原生额度由客户端提供，可能与实际登录账号不同。API 日预算只统计本机 Router 调用，按本地日期重置，缺失用量时按预留上限估计。直接连接独立计量。</p>
   </section>
 </dialog>
+<section id="chatPeek" hidden><header><strong id="peekTitle"></strong><span>只读预览</span><div class="grow"></div><button id="closePeek">返回执行会话</button></header><div id="peekBody"></div></section>
 <div id="toast" hidden></div>
 <script src="math/katex.min.js"></script><script src="vendor/marked.umd.js"></script><script src="vendor/purify.min.js"></script><script src="lucide.min.js"></script><script src="vendor/zxcvbn.js"></script><script src="password.js"></script><script src="identity.js"></script>
 </body></html>

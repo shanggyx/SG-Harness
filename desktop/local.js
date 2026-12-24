@@ -185,7 +185,7 @@ async function prepareAssets(list){
   return inputs
 }
 async function importAssets(files){
-  if(running||!ready||window.uploading)return toast('请等待当前任务完成')
+  if(switchingChat||!ready||window.uploading)return toast('请等待当前操作完成')
   const currentId=session.id
   const batch=Array.from(files),imported=[]
   if(batch.length+queuedAssets.length>8)return toast('每条消息最多 8 个附件')
@@ -264,7 +264,7 @@ async function refreshStorage(){
   window.addEventListener('sg-attachment',async e=>{
     const token=JSON.parse(e.detail)
     if(token.error)return toast(token.error)
-    if(!ready||window.uploading||running||switchingChat)return toast('请等待当前任务完成')
+    if(!ready||window.uploading||switchingChat)return toast('请等待当前任务完成')
     const owner=session
     window.uploading=true
     get('attach').disabled=true

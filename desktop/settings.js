@@ -27,6 +27,7 @@ function switchPage(page){
 function openSettings(page){
   if(running||!ready)return
   setupConnection()
+  $('desktopAlerts').checked=prefs.desktopAlerts!==false
   $('sendKey').value=prefs.sendKey||'enter'
   $('fontSize').value=prefs.fontSize||15
   $('defaultCarry').checked=prefs.defaultCarry!==false
@@ -90,6 +91,7 @@ for(const b of document.querySelectorAll('[data-go],[data-page]'))b.onclick=()=>
 for(const b of document.querySelectorAll('#config [data-action]'))b.onclick=()=>{
   $(b.dataset.action).click()
 }
+$('desktopAlerts').onchange=e=>{prefs.desktopAlerts=e.target.checked;rememberPrefs()}
 $('sendKey').onchange=e=>{prefs.sendKey=e.target.value;rememberPrefs()}
 $('fontSize').onchange=e=>{prefs.fontSize=Number(e.target.value);rememberPrefs()}
 $('defaultCarry').onchange=e=>{prefs.defaultCarry=e.target.checked;rememberPrefs()}

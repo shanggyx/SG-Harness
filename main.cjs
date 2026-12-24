@@ -41,6 +41,7 @@ if(!smoke){
   }
 }
 let worker,win,n=0,dead=false,busy=false
+const alerts=require('./lib/alerts.cjs').alerts(require('electron'),()=>win,smoke)
 const pending=new Map()
 function fail(err){
   dead=true
@@ -87,6 +88,7 @@ async function serveAsset(op,data){
 }
 function stop(){
   if(busy)throw Error('请等待任务结束后再切换账户')
+  alerts.clear()
   clip.clear()
   pictures.items.clear()
   library?.close();library=null;proposed=null
@@ -181,6 +183,7 @@ async function installUpdate(version,full){
   }
 }
 async function serve(op,data){
+  if(op==='deskNotice')return alerts.handle(data)
   if(op==='copyMessage'){
     if(typeof data.text!=='string'||data.text.length>1000000)throw Error('复制内容无效')
     if(!smoke)require('electron').clipboard.writeText(data.text)
@@ -303,6 +306,7 @@ async function serve(op,data){
     win.webContents.setWindowOpenHandler(()=>({action:'deny'}))
     win.webContents.on('will-navigate',(e,url)=>{if((e.url||url)!==win.webContents.getURL())e.preventDefault()})
     win.webContents.session.setPermissionRequestHandler((_,__,cb)=>cb(false))
+    win.on('focus',()=>win.flashFrame(false))
     win.on('close',e=>{
       if(upgrading&&!closing){e.preventDefault();return}
       if(!smoke&&busy&&!closing){

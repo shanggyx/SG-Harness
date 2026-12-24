@@ -20,6 +20,7 @@ module.exports=async(win,home)=>{
   await run("const f=document.querySelector('#credentials'); f.elements.name.value='Alex';f.elements.password.value=f.elements.repeat.value='Test-Demo!793xyz';f.requestSubmit()")
   await new Promise(r=>setTimeout(r,1000))
   await wait("document.querySelector('.health.ok') && document.getElementById('meters').children.length===3")
+  if(process.argv.includes('--queue-check'))return require('./queue-test.cjs')({win,home,run,wait,shot})
   if(process.argv.includes('--quota-check')){
     await wait("lastView && !lastView.busy && !!lastView.at")
     await shot('home')
@@ -321,7 +322,7 @@ module.exports=async(win,home)=>{
     await run("$('backToParent').click()")
     await wait("session===testParent && !switchingChat && chatHistory(session,projectKey).length===1")
     console.log('Copy and both chat branch boundaries PASS')
-    await run("window.delRow=historyRows[0];window.chatOps=id=>Array.from(document.querySelectorAll('.openChat')).find(b=>b.dataset.id===id).nextElementSibling.click();chatOps(delRow.id);document.querySelector('#chatMenu .pinChat').click()")
+    await run("window.delRow=historyRows[0];window.chatOps=id=>Array.from(document.querySelectorAll('.openChat')).find(b=>b.dataset.id===id).closest('.chatRow').querySelector('.chatMore').click();chatOps(delRow.id);document.querySelector('#chatMenu .pinChat').click()")
     await run("chatOps(delRow.id);document.querySelector('#chatMenu .pinProject').click();$('projectMode').click()")
     await wait("document.querySelectorAll('#history .projectBlock').length===2 && document.querySelectorAll('#history [aria-current]').length===2")
     await shot('projects')

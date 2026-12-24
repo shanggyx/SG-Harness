@@ -4,13 +4,22 @@
 
 [下载安装包](https://github.com/shanggyx/SG-Harness/releases/latest) · [版本记录](desktop/releases.js)
 
-![SG Harness 工作台，选择项目、模型和权限，开始新会话](docs/screenshots/workbench.png)
+[![SG Harness 消息队列，展示引导、插队、定时发送和会话状态](docs/screenshots/queue.png)](docs/screenshots/queue.png)
 
-| 在会话里核对需求与验收条件 | 边聊边查看项目源码 |
-| --- | --- |
-| [![消息时间及最近回答的操作栏](docs/screenshots/conversation.png)](docs/screenshots/conversation.png) | [![右侧文件预览、行号和代码高亮](docs/screenshots/code-reader.png)](docs/screenshots/code-reader.png) |
+| 新建会话与选择模型 | 对话与验收记录 | 侧边预览代码 |
+| --- | --- | --- |
+| [![项目、模型与权限](docs/screenshots/workbench.png)](docs/screenshots/workbench.png) | [![消息时间及最近回答的操作栏](docs/screenshots/conversation.png)](docs/screenshots/conversation.png) | [![文件树、行号和代码高亮](docs/screenshots/code-reader.png)](docs/screenshots/code-reader.png) |
 
-截图来自 Windows 桌面版的隔离演示账户，使用示例对话和文件。点击小图查看大图。
+截图来自 Windows 桌面版的隔离演示账户，使用示例对话和文件。点击图片查看大图。
+
+## 上一条还在执行时
+
+继续输入并发送，消息和附件会排在输入框上方。单击文字修改内容或设置时间，也可以移除消息、暂停整个队列。每个会话最多保留 24 条待发消息。
+
+- **引导** 将补充要求交给支持此功能的执行端。只有当前任务确认接收后才移出队列，否则优先在下一轮发送。
+- **插队** 将消息移到队首，等当前任务结束再执行。**闪电按钮** 可立即插队。确认后请求安全停止，保留已写入的文件，归档本次停止生成的检查点。归档后无法直接续跑该检查点。
+- **时钟** 用于定时发送。使用本机时间，应用和原会话需保持打开，忙碌时顺延。重启或切换会话后需点击「继续发送」。执行时点开其他会话可只读预览。
+- **会话状态** 转圈表示执行中，蓝点表示有未读结果，时钟表示有定时消息。离开当前会话后，回复完成、需要审批或任务暂停时，默认发送不含正文的 Windows 通知。点击通知可返回会话，在「设置 → 通用 → Windows 通知」可关闭提醒。
 
 ## 快速开始
 
