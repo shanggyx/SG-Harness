@@ -1,0 +1,285 @@
+"""Retrieve T3's authorized provider limits using local, short-lived, read-only RPC."""
+
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+import json
+import math
+import os
+import re
+import shutil
+import subprocess
+import threading
+import time
+
+from .native import agy_limits, epoch
+
+HOME = Path(os.getenv("T3CODE_HOME") or Path.home() / ".t3")
+C, X, G = "codex", "cursor", "antigravity-cli"
+AGENTS = (C, X, G)
+STALE = 1800
+TTL = 180
+
+
+def session(*args):
+    path = HOME / "bin" / ("t3.cmd" if os.name == "nt" else "t3")
+    exe = str(path) if path.is_file() else shutil.which("t3")
+    if not exe:
+        raise FileNotFoundError
+    result = subprocess.run(
+        [exe, "auth", "session", *args],
+        stdin=subprocess.DEVNULL,
+        capture_output=True,
+        timeout=13,
+        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+    )
+    if result.returncode:
+        raise RuntimeError("T3 session unavailable")
+    return result.stdout
+
+
+def snapshot(data):
+    result = {}
+    for item in data["providers"]:
+        agent = item.get("instanceId")
+        if agent not in AGENTS:
+            continue
+        auth = (item.get("auth") or {}).get("status")
+        ready = (
+            item.get("enabled") is True
+            and item.get("status") in ("ready", "warning")
+            and auth not in ("unauthenticated", "notAuthenticated", "signedOut")
+        )
+        limits = item.get("usageLimits") or {}
+        windows = []
+        for w in limits.get("windows", []):
+            used = w.get("usedPercent")
+            if not isinstance(used, (float, int)) or not math.isfinite(used):
+                continue
+            windows.append(
+                dict(
+                    id=w["id"],
+                    label=w.get("label", ""),
+                    at=epoch(limits.get("checkedAt")),
+                    percent=round(max(0, min(100, 100 - used)), 3),
+                    reset=epoch(w.get("resetsAt")),
+                )
+            )
+        models = {}
+        for m in item.get("models") or []:
+            slug = m.get("slug")
+            if slug:
+                models[slug] = slug
+                for alias in m.get("aliases") or []:
+                    if isinstance(alias, str):
+                        models.setdefault(alias, slug)
+        result[agent] = dict(ready=ready, models=models, source="T3", windows=windows)
+    for agent in AGENTS:
+        result.setdefault(agent, dict(ready=False, models={}, source="T3", windows=[]))
+    return result
+
+
+def t3_limits():
+    from websockets.sync.client import connect
+    from websockets import __version__
+
+    state = json.loads((HOME / "userdata/server-runtime.json").read_bytes())
+    port = state["port"]
+    if type(port) is not int or state["origin"] not in (
+        f"http://127.0.0.1:{port}",
+        f"http://localhost:{port}",
+    ):
+        raise ValueError("local T3 server required")
+    # Scope and lifetime follow the T3 usage CLI. Never cache the ticket or return a full config.
+    ticket = json.loads(
+        session(
+            "issue",
+            "--scope",
+            "orchestration:read",
+            "--ttl",
+            "1m",
+            "--label",
+            "Router Lab V2 usage",
+            "--json",
+        )
+    )
+    try:
+        options = {"proxy": None} if int(__version__.split(".")[0]) >= 15 else {}
+        with connect(
+            f"ws://127.0.0.1:{port}/ws?orchestrationProtocol=2",
+            additional_headers={"authorization": "Bearer " + ticket["token"]},
+            open_timeout=5,
+            close_timeout=2,
+            max_size=24_000_000,
+            **options,
+        ) as ws:
+
+            def rpc(i, method, **payload):
+                ws.send(
+                    json.dumps(
+                        dict(
+                            _tag="Request",
+                            id=str(i),
+                            tag=method,
+                            payload=payload,
+                            headers=[],
+                        )
+                    )
+                )
+                response = json.loads(ws.recv(timeout=14))
+                if (
+                    str(response.get("requestId")) != str(i)
+                    or response.get("exit", {}).get("_tag") != "Success"
+                ):
+                    raise RuntimeError("T3 RPC unavailable")
+                return response["exit"]["value"]
+
+            first = rpc(1, "server.getConfig")
+            result = snapshot(first)
+            prefs = first.get("settings", {}).get("providerInstances", {})
+            changed = False
+            for i, agent in enumerate((C, X), 2):
+                a = result[agent]
+                if (
+                    a["ready"]
+                    and prefs.get(agent, {}).get("usageAccess") == "allowed"
+                    and time.time() - max((w["at"] for w in a["windows"]), default=0)
+                    > 300
+                ):
+                    try:
+                        rpc(
+                            i,
+                            "server.refreshProviders",
+                            instanceId=agent,
+                            limitsOnly=True,
+                            fresh=True,
+                        )
+                        changed = True
+                    except Exception:
+                        return result
+            if changed:
+                try:
+                    return snapshot(rpc(4, "server.getConfig"))
+                except Exception:
+                    pass
+            return result
+    finally:
+        sid = ticket.get("sessionId", "")
+        if re.fullmatch(r"[\w:-]{1,160}", sid):
+            try:
+                session("revoke", sid)
+            except Exception:
+                pass  # one-minute expiration if the server exited
+
+
+def agy_windows():
+    # A transient network failure should not discard both Gemini buckets.
+    try:
+        return agy_limits()
+    except (subprocess.CalledProcessError, ValueError):
+        time.sleep(1)
+        return agy_limits()
+
+
+def read():
+    notes = []
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        t3 = pool.submit(t3_limits)
+        agy = pool.submit(agy_windows)
+        try:
+            providers = t3.result()
+        except Exception as err:
+            providers = {}
+            notes.append("T3 额度读取失败 · " + type(err).__name__)
+        try:
+            windows = [
+                dict(
+                    w,
+                    id="gemini" if w["name"].startswith("Gemini") else "3p",
+                    label=w["name"],
+                )
+                for w in agy.result()
+            ]
+            a = providers.setdefault(G, dict(ready=None, models={}))
+            if not a.get("windows"):
+                a.update(source="agy", windows=windows)
+        except Exception:
+            notes.append("Gemini 额度未返回")
+    return dict(providers=providers, notes=notes, at=int(time.time()))
+
+
+class Cache:
+    def __init__(self):
+        self.lock = threading.Lock()
+        self.data = {"at": 0, "providers": {}, "notes": []}
+        self.busy = False
+
+    def load(self):
+        try:
+            fresh = read()
+            with self.lock:
+                for agent, last in self.data["providers"].items():
+                    if not last.get("windows"):
+                        continue
+                    item = fresh["providers"].setdefault(
+                        agent, {"ready": None, "models": {}}
+                    )
+                    if not item.get("windows"):
+                        item.update(
+                            windows=last["windows"], source=last["source"], cached=True
+                        )
+                self.data = fresh
+        finally:
+            with self.lock:
+                self.busy = False
+
+    def get(self, force=False):
+        with self.lock:
+            if not self.busy and time.time() - self.data["at"] > (30 if force else TTL):
+                self.busy = True
+                threading.Thread(target=self.load, daemon=True).start()
+            return dict(self.data, busy=self.busy)
+
+
+cache = Cache()
+
+
+def relevant(agent, model, data, now):
+    a = data.get("providers", {}).get(agent, {})
+    models = a.get("models", {})
+    slug = models.get(model, model)
+    windows = a.get("windows", [])
+    if agent == X:
+        pool = (
+            "autoPercentUsed"
+            if slug in ("default", "auto") or slug.startswith(("composer", "grok-"))
+            else "apiPercentUsed"
+        )
+        windows = [w for w in windows if w["id"] == pool]
+    if agent == G and a.get("source") == "agy":
+        pool = "gemini" if slug.startswith("gemini") else "3p"
+        windows = [w for w in windows if w["id"] == pool]
+    valid = [
+        w
+        for w in windows
+        if -60 <= now - w["at"] <= STALE and (not w["reset"] or w["reset"] > now)
+    ]
+    reason = ""
+    if a.get("ready") is False:
+        reason = "提供方未就绪"
+    elif models and model not in models:
+        reason = "模型未列出"
+    elif any(w["percent"] <= 0 for w in valid):
+        reason = "额度已用尽"
+    elif any(
+        w["percent"] <= 0 and (not w["reset"] or w["reset"] > now) for w in windows
+    ):
+        reason = "上次用尽，等待刷新"
+    source = a.get("source", "未知") + (" · 上次成功读取" if a.get("cached") else "")
+    return dict(
+        source=source,
+        blocked=reason,
+        windows=valid,
+        known=bool(valid),
+        stale=bool(windows and not valid),
+        model=model,
+    )

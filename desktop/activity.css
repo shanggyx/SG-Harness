@@ -1,0 +1,84 @@
+.actBox,#activityPanel{--ac:#c9572d;--faint:#ede7e1;--muted:#817870;font-size:13px;font-variant-numeric:tabular-nums}
+.actBox{margin:10px 0 18px;color:#60564e}
+.actBar,.actToggle{display:flex;gap:10px;align-items:center;min-width:0}
+.actBar{width:fit-content;max-width:100%;gap:3px}
+.actToggle{padding:6px 8px;justify-content:start;border-radius:10px}
+.actToggle b,.actTime,.actCount{flex:none;font-weight:500}
+.actToggle b{color:#49413b;font-weight:600}
+.actStatus,.actName,#activityStatus{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+.actName{font-size:12px;color:var(--muted);padding:0 0 0 26px}
+.actTime,.actCount{color:var(--muted);font-size:12px}
+.actStatus{color:#726861;max-width:200px}
+.actCount{border-left:1px solid var(--faint);padding-left:10px}
+.actToggle svg,.actAction svg{width:15px;height:15px;color:#93857a}
+.actToggle[aria-expanded=true] svg{transform:rotate(180deg)}
+.actAction{padding:7px}
+.actAction:hover svg,.actToggle:hover svg,.isLive .actStatus,#activityStatus.isLive{color:var(--ac)}
+.actLamp,.actDot{height:8px;width:8px;border-radius:50%;background:#6a9d86;flex:none}
+.actLamp{box-shadow:0 0 0 4px #eaf4ee}
+.isFailed .actLamp{background:#c4402f;box-shadow:0 0 0 4px #fceae6}
+.isLive .actLamp,.actLine[data-state=live] .actDot{background:#de6635;animation:actPulse 1.5s ease-in-out infinite}
+@keyframes actPulse{0%,100%{box-shadow:0 0 0 2px #f7c7ac66}55%{box-shadow:0 0 0 6px #f7c7ac55}}
+.actEntries,#activityList{overflow:auto;scrollbar-width:thin;scrollbar-color:#dfd8d1 transparent;overscroll-behavior:contain;overflow-anchor:none}
+.actEntries{max-height:350px;margin:7px 0;padding:15px 18px 0;background:#fcfaf8;border:1px solid var(--faint);border-radius:15px}
+.actLine{position:relative;display:grid;grid-template-columns:12px minmax(0,1fr) auto;gap:10px;padding-bottom:15px;align-items:start;user-select:text;line-height:1.55}
+.actLine:not(:last-child):before{content:"";position:absolute;top:12px;bottom:-6px;left:5px;width:1px;background:#e4ddd6}
+.actDot{margin:6px 2px 0;z-index:1;background:#b5a89a;box-shadow:0 0 0 3px #fff}
+.actLine[data-state=ok] .actDot{background:#42906c}
+.actLine[data-state=error] .actDot{background:#cb4631}
+.actLine[data-state=error] strong{color:#b13e24}
+.actContent{overflow-wrap:anywhere;color:#453e37}
+.actContent strong{font-weight:570}
+.actDetail,.actLine time,.actFoot,.actOmit{font-size:12px;color:#786f68}
+.actDetail{margin-top:3px;white-space:pre-wrap}
+.actLine time{font-size:11px;margin-top:2px}
+.actOmit{margin-bottom:9px}
+#activityPanel{width:clamp(310px,27vw,394px);background:#fffdfa;padding:0;z-index:5}
+.actPanelTop{padding:14px 16px 12px 20px;font-size:15px}
+.actPanelTop>svg{color:var(--ac)}
+.actPanelTop button{padding:6px}
+.actSummary{padding:13px 15px;margin:0 16px 16px;border:1px solid #f0e4db;background:linear-gradient(130deg,#fff4e9,#fff);border-radius:14px;color:#65584e}
+.actSummary>strong{font-size:14px;color:#3f3732;overflow-wrap:anywhere}
+.actSummary .row{margin-top:6px;font-size:12px}
+.actSummary .row:last-child{border-top:1px solid #f1e6db;padding-top:8px;margin-top:10px;color:var(--muted)}
+#activityList{flex:1;min-height:0;padding:5px 20px}
+.actFoot{border-top:1px solid var(--faint);padding:13px 20px;line-height:1.7}
+@media(max-width:1160px){#activityPanel{position:absolute;top:55px;right:0;bottom:0;width:340px;box-shadow:-18px 0 44px #48352712}}
+@media(prefers-reduced-motion:reduce){.actLine .actDot,.isLive .actLamp{animation:none!important}}
+
+button.actLine{width:100%;padding:6px 6px 10px;white-space:normal;text-align:left;grid-template-columns:12px minmax(0,1fr) auto 15px;gap:8px}
+button.actLine:not(:last-child):before{left:11px;top:17px}
+.actLine>svg,.dirResult svg{width:15px;height:15px;margin-top:3px;color:#a9998b;flex:none}
+.actLine:hover,.dirPath:hover{background:#f6efe8}
+.actLine:hover>svg,.dirPath:hover svg,.dirHead svg{color:#be5024}
+.actWhy{font-size:12px;color:#ac3922;margin-top:3px}
+#actInspect{width:min(810px,93vw);max-height:85vh;padding:0;overflow:hidden;background:white;border:1px solid #ede5dd;border-radius:20px}
+#actInspect[open]{display:flex;flex-direction:column}
+.inspectTop{padding:16px 22px;font-size:17px;border-bottom:1px solid #efeae5}
+.inspectTop>svg{color:#b54c23}
+#inspectClose{background:#f7f5f3;padding:6px}
+#inspectBody{padding:18px 24px 25px;overflow:auto;user-select:text;scrollbar-width:thin}
+.inspectMeta,.inspectFile,.dirHead,.dirPath{display:flex;align-items:center;gap:10px}
+.inspectMeta{font-size:12px;color:#736962;flex-wrap:wrap}
+.inspectMeta b{color:#645951;background:#f5f2ef;padding:3px 9px;border-radius:7px}
+.inspectMeta[data-state=ok] b,.addCount{color:#147354;background:#e4f5eb}
+.inspectMeta[data-state=error] b,.delCount,.inspectReason{color:#ab3925;background:#feede7}
+.inspectMeta time,.dirHead small{margin-left:auto;font-variant-numeric:tabular-nums}
+.inspectReason,.inspectNote{margin-top:14px;padding:10px 13px;border-radius:9px;font-size:13px}
+.inspectNote{background:#f9f7f4;color:#6a6057}
+#inspectBody h4,.inspectFile{font-size:13px;margin:18px 0 7px;color:#534941}
+.inspectCode,.diffCode{max-height:42vh;overflow:auto;border-radius:11px;border:1px solid #eae4df;background:#fbfaf9;font:13px/1.7 Consolas,"Microsoft YaHei UI",monospace;color:#363331;white-space:pre-wrap;overflow-wrap:anywhere;tab-size:4;margin:0;scrollbar-width:thin}
+.inspectCode{padding:12px 14px}
+.inspectFile strong{overflow-wrap:anywhere}
+.inspectFile b{padding:1px 6px;border-radius:5px;font:600 12px/1.65 Consolas,monospace}
+.diffRow{display:grid;grid-template-columns:43px 43px minmax(0,1fr);padding:2px 0}
+.diffRow code{padding:0 10px;font:inherit}
+.diffRow span{user-select:none;text-align:right;padding-right:8px;border-right:1px solid #0001;color:#82796f;font-size:12px}
+.diffRow.plus{background:#e2f7eb;color:#125f40}
+.diffRow.minus{background:#ffe7e3;color:#9e3621}
+.diffRow.hunk{background:#edf2fa;color:#4f6a91}
+.dirResult{border:1px solid #ece4db;border-radius:15px;background:#fffdfa;padding:15px 18px;margin:12px 0 22px}
+.dirHead{font-size:14px}
+.dirHead small,.dirHint{font-size:12px;color:#7f7369}
+.dirHint{margin-top:10px}
+.dirPath{white-space:normal;text-align:left;justify-content:space-between;width:100%;background:#f7f4f0;margin-top:10px;overflow-wrap:anywhere;font-size:13px}

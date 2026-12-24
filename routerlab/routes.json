@@ -1,0 +1,14 @@
+{
+  "models": {
+    "codex": "gpt-6.3-astra",
+    "cursor": "default",
+    "antigravity-cli": "gemini-4-neon"
+  },
+  "rules": [],
+  "fallback": "codex",
+  "policy": {
+    "reserve": 15,
+    "soonHours": 6,
+    "complexAt": 3
+  }
+}

@@ -1,0 +1,14 @@
+[
+  {"prompt": "做一个单页番茄钟，能暂停并重置，不用数据库迁移。", "existing": false, "intent": "build", "mode": "fast"},
+  {"prompt": "实现一个单页库存盘点工具，验收后修复失败项。", "existing": false, "intent": "build", "mode": "fast"},
+  {"prompt": "Build a multi-service appointment platform.", "existing": false, "intent": "build", "mode": "thorough"},
+  {"prompt": "生成班级活动登记和签到管理工具，包含表单校验、活动分类、统计图表和数据导出。", "existing": false, "intent": "build", "mode": "balanced"},
+  {"prompt": "在现有页面上新增一个搜索框，保留原来的排序。", "existing": true, "intent": "iterate", "mode": "fast"},
+  {"prompt": "Add keyboard navigation in this existing app.", "existing": true, "intent": "iterate", "mode": "fast"},
+  {"prompt": "把现有数据库迁移到新版本，支持滚动升级。", "existing": true, "intent": "migration", "mode": "thorough"},
+  {"prompt": "Review the form and fix the validation bug.", "existing": true, "intent": "debug", "mode": "fast"},
+  {"prompt": "排查登录后为什么会偶发白屏。", "existing": true, "intent": "debug", "mode": "fast"},
+  {"prompt": "只检查现有页面的键盘操作，不改代码。", "existing": true, "intent": "inspect", "mode": "fast"},
+  {"prompt": "Explain how event bubbling works.", "existing": false, "intent": "explain", "mode": "fast"},
+  {"prompt": "帮我处理一下。", "existing": false, "intent": "unclear", "mode": "fast"}
+]

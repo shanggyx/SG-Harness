@@ -1,0 +1,23 @@
+{
+  "name": "sg-harness",
+  "productName": "SG Harness",
+  "version": "3.8.5",
+  "private": true,
+  "main": "main.cjs",
+  "scripts": {
+    "start": "node build.cjs --icons && electron .",
+    "build": "node build.cjs",
+    "smoke": "node build.cjs --icons && electron . --smoke",
+    "installer": "node installer.cjs",
+    "test": "node tests/update.cjs && node tests/folders.cjs && node tests/identity.cjs && node tests/storage.cjs && node tests/local.cjs && node tests/continuity.cjs && node tests/context-panel.cjs"
+  },
+  "devDependencies": {
+    "electron": "44.0.0",
+    "lucide": "0.468.0",
+    "koffi": "3.5.1",
+    "resedit": "3.1.1",
+    "png-to-ico": "3.0.1",
+    "pngjs": "7.0.0"
+  },
+  "repository": "https://github.com/shanggyx/SG-Harness.git"
+}

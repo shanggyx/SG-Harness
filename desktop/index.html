@@ -1,0 +1,291 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'none'; img-src 'self' harness-media:; media-src harness-media:; object-src 'none'; base-uri 'none'">
+<title>SG Harness</title><link rel="stylesheet" href="desk.css"><link rel="stylesheet" href="work.css"><link rel="stylesheet" href="usage.css"><link rel="stylesheet" href="settings.css"><link rel="stylesheet" href="local.css"><link rel="stylesheet" href="context.css"><link rel="stylesheet" href="activity.css">
+</head>
+<body class="starting">
+<section id="lockScreen"></section>
+<dialog id="profileSaved" aria-labelledby="savedTitle"><div class="seal"><i data-lucide="circle-check"></i></div><h2 id="savedTitle">账户信息已更新</h2><p>快捷登录和 Windows Hello 绑定已清除。下次登录请使用新密码。</p><form method="dialog" class="row"><div class="grow"></div><button class="primary">知道了</button></form></dialog>
+<dialog id="consent"><form method="dialog"><div class="seal"><i data-lucide="shield-check"></i></div><h2 id="question"></h2><p id="detail"></p><pre id="scope"></pre><div class="row"><div class="grow"></div><button value="cancel" autofocus>取消</button><button value="yes" id="yes" class="primary">确认</button></div></form></dialog>
+<nav>
+  <div class="brand"><span class="mark"><i data-lucide="layers"></i></span>SG Harness <small>3.8.5</small></div>
+  <button id="new"><i data-lucide="square-pen"></i>新建会话<kbd>Ctrl N</kbd></button>
+  <button id="folder"><i data-lucide="folder-open"></i>打开项目<kbd>Ctrl O</kbd></button>
+  <button id="goals"><i data-lucide="target"></i>目标与委派</button>
+  <button id="router"><i data-lucide="workflow"></i>Agent Router</button>
+  <button id="quota"><i data-lucide="gauge"></i>账号额度</button><button id="records"><i data-lucide="chart-no-axes-column"></i>用量统计</button><div class="cap">最近会话</div><section id="history" aria-busy="true"><div class="recentSkeleton" aria-label="正在载入最近会话" role="status"><i></i><i></i><i></i><i></i></div></section>
+  <div class="foot"><button id="releases"><i data-lucide="history"></i>更新日志<kbd id="releaseTag">v3.8.5</kbd></button>
+  <button id="settings"><i data-lucide="settings"></i>设置<kbd>Ctrl ,</kbd></button>
+  <button id="profile"><b id="initial"></b><span id="profileName"></span><i data-lucide="chevrons-up-down"></i></button><div class="health"><b></b><span id="health">正在启动执行引擎…</span></div></div>
+</nav>
+<main>
+<header><i data-lucide="folder"></i><strong id="project">草稿</strong><span>/</span><span id="title">新会话</span>
+<div class="grow"></div><button id="diff" title="查看 Git 变更"><i data-lucide="git-compare"></i>变更</button>
+<button id="preview" title="浏览器预览"><i data-lucide="app-window"></i>预览</button>
+<button id="panel" title="项目面板"><i data-lucide="panel-right"></i></button></header>
+<div class="desk">
+<article>
+<section id="feed">
+<div id="threadSkeleton" role="status" aria-label="正在打开会话"><i></i><i></i><i></i><i></i><i></i></div>
+<div id="welcome">
+  <div class="vista">
+    <div class="date" id="date"></div>
+    <h1 id="greeting">今天想做点什么？</h1>
+    <button id="chooseFolder"><i data-lucide="folder-open"></i><span id="working">草稿</span><i data-lucide="chevron-down"></i></button>
+  </div></div><div id="messages"></div></section><div id="startTools"><div class="suggest">
+  <button data-prompt="/files"><i data-lucide="files"></i>浏览项目</button>
+  <button data-prompt="只读审查这个项目，按优先级列出潜在问题，并标出文件路径。"><i data-lucide="scan-search"></i>审查代码</button>
+  <button data-prompt="帮我实现一个"><i data-lucide="blocks"></i>开发功能</button>
+  </div>
+</div>
+<section class="bottom">
+<div id="resume" hidden><span>发现未完成的检查点</span><button id="archive">归档</button><button id="continue">继续执行</button></div>
+<div class="composer">
+<input type="file" id="attachFiles" hidden multiple>
+<div id="attachTray" hidden><div id="attached"></div><small id="shareNote">发送后由本轮模型读取，项目内不生成副本。</small></div>
+<textarea id="input" rows="3" placeholder="描述任务，或输入 / 查看本地命令…"></textarea>
+<div class="controls"><button id="attach" aria-label="添加附件" title="添加附件 · 也可拖放文件或粘贴图片"><i data-lucide="paperclip"></i></button><button id="models"><i data-lucide="cpu"></i><span id="active">选择模型</span><i data-lucide="chevron-down"></i></button>
+<select id="mode" title="API 执行模式"><option value="auto">自动路由</option><option value="fast">快速</option><option value="balanced">均衡</option><option value="thorough">深入</option></select>
+<button id="readonly" aria-haspopup="menu" aria-expanded="false" aria-controls="accessMenu" popovertarget="accessMenu"><i data-lucide="shield-check"></i><span id="accessLabel">默认权限</span><i data-lucide="chevron-down"></i></button>
+<button id="continuity" aria-pressed="true" title="开启后将本会话的问答发给本轮执行模型，切换供应商也会接续。关闭后仅发送本轮，关闭期间的问答不参与后续接续。"><i data-lucide="messages-square"></i><span>接续对话</span></button>
+<button id="contextGauge" aria-label="查看上下文用量" title="上下文设置"><i data-lucide="chart-pie"></i></button>
+<div class="grow"></div><button id="stop" hidden title="停止"><i data-lucide="square"></i></button>
+<button id="send" title="发送任务" disabled><i data-lucide="arrow-up"></i></button></div>
+</div>
+<div class="hint"><span id="route">本地工具无需模型</span><span id="sendHint">Enter 发送 · Shift Enter 换行</span></div>
+</section>
+<section id="overview"><div class="row"><strong>可用额度</strong><div class="grow"></div><button id="quotaLink">管理账号<i data-lucide="arrow-up-right"></i></button></div><div id="meters"></div></section></article>
+<aside id="activityPanel" hidden aria-label="执行过程">
+  <div class="row actPanelTop"><i data-lucide="list-tree"></i><strong class="grow">执行过程</strong><button id="closeActivity" aria-label="关闭执行过程"><i data-lucide="x"></i></button></div>
+  <div class="actSummary">
+    <strong id="activitySource"></strong>
+    <div class="row"><span class="grow" id="activityStatus" role="status"></span><b id="activityTime"></b></div>
+    <div class="row"><span id="activityCount" class="grow"></span><span id="activityUsage"></span></div>
+  </div>
+  <div id="activityList"></div>
+  <div class="actFoot">只显示执行端公开的摘要和动作。部分客户端仅返回最终结果。</div>
+</aside>
+<aside id="aside">
+<div class="row"><strong>项目文件</strong><div class="grow"></div><button id="add" title="新建文件"><i data-lucide="file-plus"></i></button><button id="reload" title="刷新"><i data-lucide="refresh-cw"></i></button></div>
+<input id="search" placeholder="筛选文件路径"><section id="files"></section>
+<section class="metrics"><div class="row"><strong>最近一次执行</strong><div class="grow"></div><i data-lucide="activity"></i></div>
+<div>验收状态<b id="status">等待任务</b></div><div>执行耗时<b id="time">—</b></div><div>首个响应<b id="ttft">—</b></div><div title="服务端已缓存输入 Token / 输入 Token，数据不全时显示 —">模型缓存命中率<b id="cache">—</b></div>
+<button id="insights">查看用量统计 <i data-lucide="arrow-up-right"></i></button>
+</section>
+</aside>
+</div></main>
+<div id="accessMenu" popover="auto" role="menu" aria-label="任务权限">
+<p id="accessPath"></p>
+<button type="button" role="menuitemradio" data-access="readonly"><i data-lucide="eye"></i><span><b>只读</b><small id="readHint">仅查看和分析，不修改项目。</small></span><i data-lucide="check"></i></button>
+<button type="button" role="menuitemradio" data-access="default"><i data-lucide="shield-check"></i><span><b>默认权限</b><small id="normalHint">允许修改工作区内的文件。</small></span><i data-lucide="check"></i></button>
+<button type="button" role="menuitemradio" data-access="full"><i data-lucide="shield-alert"></i><span><b>完全访问</b><small id="fullHint"></small></span><i data-lucide="check"></i></button>
+<p>关闭后重启会恢复当前选择。完全访问仅限当前项目和会话。</p>
+</div>
+<dialog id="actInspect" aria-labelledby="inspectTitle">
+  <div class="row inspectTop"><i data-lucide="terminal"></i><strong id="inspectTitle" class="grow"></strong><button id="inspectClose" aria-label="关闭详情"><i data-lucide="x"></i></button></div>
+  <div id="inspectBody"></div>
+</dialog>
+<dialog id="stats" aria-labelledby="usageHeading">
+  <div class="usageBar">
+    <div class="usageIcon"><i data-lucide="chart-no-axes-column"></i></div>
+    <h2 id="usageHeading">用量统计</h2>
+    <div class="grow"></div>
+    <div class="usageMode" aria-label="连接方式">
+      <button data-kind="all">全部</button><button data-kind="router">Agent Router</button><button data-kind="direct">直连</button>
+    </div>
+    <select id="period" aria-label="统计时间"><option value="0">最近 200 次</option><option value="1">今天</option><option value="7">近 7 天</option><option value="30">近 30 天</option></select>
+    <button class="close" aria-label="关闭用量统计"><i data-lucide="x"></i></button>
+  </div>
+  <div id="usageOverview">
+    <div class="tokensPanel">
+      <div class="tokenBlock"><span>已报告 Token</span><strong id="tokenTotal"></strong></div>
+      <div id="tokenRing" aria-hidden="true"></div>
+      <div class="tokenLegend"><span>输入 <b id="tokenIn"></b></span><span>输出 <b id="tokenOut"></b></span></div>
+    </div>
+    <div class="usageMeasures">
+      <div><span>模型任务</span><strong id="taskN"></strong><small id="errorN"></small></div>
+      <div><span>缓存命中率</span><strong id="cacheRate"></strong><small id="cacheBase"></small></div>
+      <div><span>中位耗时</span><strong id="median"></strong><small id="tail"></small></div>
+      <div><span>验收通过率</span><strong id="passN"></strong><small id="verifiedN"></small></div>
+    </div>
+  </div>
+  <div id="usageTabs">
+    <button data-report="models">模型分布</button><button data-report="tasks">任务明细</button>
+    <div class="grow"></div><span id="coverage"></span>
+  </div>
+  <div id="usageBody"></div>
+  <details id="usageNote"><summary>统计口径</summary>
+    <p>仅统计当前账户最近 200 次模型任务，本地命令除外。时间按本地日期筛选，旧版无时间记录只在「最近 200 次」显示。完整用量要求输入与输出均有回报。重试前失败的请求会在明细标出，未返回用量的保守预算预留不计入已报告 Token。一个任务可能调用多个模型，各模型的任务数不能直接相加。</p>
+    <p>Token 占比按已报告的输入与输出总和计算。缓存命中率等于已知缓存的命中 Token 除以对应输入 Token。耗时包括工具执行和审批等待，P95 表示 95% 的任务在该时间内结束。验收通过率只计有明确验收结论的任务。未返回的数据以 — 表示。</p>
+  </details>
+</dialog>
+<dialog id="config" aria-labelledby="prefsTitle">
+  <div class="prefsRail">
+    <h2>设置</h2>
+    <button data-page="general"><i data-lucide="sliders-horizontal"></i>通用</button>
+    <button data-page="models"><i data-lucide="cpu"></i>模型与连接</button>
+    <button data-page="memory"><i data-lucide="layers"></i>上下文</button>
+    <button data-page="account"><i data-lucide="circle-user-round"></i>本机账户</button>
+    <button data-page="storage"><i data-lucide="hard-drive"></i>本机存储</button>
+    <div class="grow"></div>
+    <button data-page="releases"><i data-lucide="history"></i>更新日志</button>
+    <small id="installedBuild"></small>
+  </div>
+  <div class="prefsMain">
+    <div class="row"><h2 id="prefsTitle">通用</h2><div class="grow"></div><button type="button" class="close" aria-label="关闭设置"><i data-lucide="x"></i></button></div>
+    <div id="prefsScroll">
+    <section data-pane="general">
+      <h3>编辑与显示</h3>
+      <div class="prefLine"><div><b>发送消息</b><p>Shift + Enter 始终换行</p></div><select id="sendKey" aria-label="发送快捷键"><option value="enter">Enter</option><option value="ctrl">Ctrl + Enter</option></select></div>
+      <div class="prefLine"><div><b>对话字号</b><p>调整提问和回复的文字大小</p></div><select id="fontSize" aria-label="对话字号"><option value="13">小 · 13</option><option value="15">标准 · 15</option><option value="17">大 · 17</option></select></div>
+      <h3>工作区</h3>
+      <div class="prefLine"><div><b>新会话默认接续</b><p>同一会话切换模型时允许发送历史问答</p></div><input type="checkbox" role="switch" id="defaultCarry" aria-label="新会话默认接续"></div>
+      <button class="prefLine prefLink" data-go="memory"><div><b>上下文与自动压缩</b><p id="briefBudget"></p></div><i data-lucide="chevron-right"></i></button>
+      <button class="prefLine prefLink" data-go="models"><div><b>当前连接</b><p id="briefModel"></p></div><i data-lucide="chevron-right"></i></button>
+    </section>
+    <section data-pane="memory" hidden>
+      <div class="ctxHero">
+        <div class="ctxBudget">
+          <div id="ctxRing"><strong id="ctxPercent"></strong></div>
+          <div><span>下一轮历史预算</span><div class="ctxNumber"><b id="memUsed"></b> / <span id="memLimit"></span></div>
+          <small id="memState"></small></div>
+        </div>
+        <div class="ctxCompare">
+          <div class="ctxTitle">历史压缩对比 <small>预估 Token</small><b id="ctxDelta"></b></div>
+          <div class="ctxCompareRow"><span id="ctxBase">全部原文</span><div><i id="ctxBefore"></i></div><strong id="ctxRaw"></strong></div>
+          <div class="ctxCompareRow">计划发送<div><i id="memFill"></i></div><strong id="ctxAfter"></strong></div>
+        </div>
+      </div>
+      <div class="ctxSettings">
+        <label><input type="checkbox" role="switch" id="carryNow" aria-label="接续当前会话">接续会话</label>
+        <select id="historyLimit" aria-label="历史预算" title="本地直连上限为 4,096 Token"><option value="4096">精简 · 4,096</option><option value="12288">均衡 · 12,288</option><option value="24576">长任务 · 24,576</option></select>
+        <div class="grow"></div>
+        <button id="autoMemory" title="取消手动压缩，保留逐轮选择"><i data-lucide="rotate-ccw"></i>恢复自动</button>
+        <button class="outlined" id="compactNow" title="优先固定轮次和最近两轮，其余内容按相关性摘录"><i data-lucide="minimize-2"></i>立即压缩</button>
+      </div>
+      <div id="ctxWarning" role="status" hidden></div>
+      <div class="ctxTabs">
+        <button data-ctx="turns" aria-pressed="true">逐轮对话 <span id="ctxCount"></span></button>
+        <button data-ctx="preview" aria-pressed="false">发送预览</button>
+        <button data-ctx="focus" aria-pressed="false">会话重点 <span id="focusDot" hidden></span></button>
+        <div class="grow"></div><small id="memFacts"></small>
+      </div>
+      <div id="ctxTurns">
+        <div class="ctxSearch"><div><i data-lucide="search"></i><input type="search" id="memFind" placeholder="搜索问题、回复或模型" aria-label="搜索本会话原文与模型"></div>
+          <select id="ctxFilter" aria-label="筛选保留状态"><option value="all">全部状态</option><option value="pin">已固定</option><option value="full">完整保留</option><option value="excerpt">已摘录</option><option value="skipped">未选中</option><option value="omit">已排除</option></select>
+        </div>
+        <div id="memHits"></div>
+      </div>
+      <div id="ctxPreview" hidden><p>按实际发送顺序显示历史。会随输入框里的问题重新检索，不含当前输入、附件和系统提示。</p><div id="memPreview"></div></div>
+      <div id="ctxFocus" hidden>
+        <label for="memFocus">始终保留的重点</label>
+        <textarea rows="4" id="memFocus" maxlength="640" placeholder="例如，保留接口兼容性，发布前运行回归测试"></textarea>
+        <div class="row"><span class="grow">接续开启时随历史发送，清空后保存即可移除。</span><button class="primary" id="saveFocus">保存重点</button></div>
+        <h3>如何决定保留内容</h3>
+        <p>优先放入固定的原文，再保留近期完整问答。接近预算时，从早期对话中摘取约束、修订和与当前输入相关的片段。排除的对话不会进入摘要。手动压缩优先保留最近两轮。</p>
+        <p>顶部对比按字符估算，包含摘录提示等开销。逐轮用量取执行端回报，可能包含系统提示、工具、附件和多次调用。切换供应商时，新执行端也会收到预览中的历史。关闭接续后，新问答不加入接续记录。</p>
+      </div>
+    </section>
+    <section data-pane="account" hidden>
+      <div class="prefProfile"><b id="prefsAvatar"></b><div><strong id="prefsName"></strong><p id="accountSummary">本机账户</p></div></div>
+      <div id="accountArea"></div><div id="accountNotice" class="message" role="status"></div>
+    </section>
+    <section data-pane="storage" hidden>
+      <div class="pathHead"><h3>默认工作区</h3><button id="chooseWorkspace" class="outlined">选择目录</button></div>
+      <p id="workspacePath"></p>
+      <label class="prefLine"><span>启动时</span><select id="startupMode"><option value="resume">恢复上次会话</option><option value="default">打开默认工作区</option></select></label>
+      <div class="row"><button id="draftProject" class="outlined">打开默认工作区</button><button id="defaultHere">将当前项目设为默认</button><button id="useDraft">恢复内置草稿</button></div>
+      <details><summary>当前工作区</summary><p id="activePath"></p></details>
+      <div class="pathHead"><h3>存储区</h3><button id="chooseStorage" class="outlined">更改存储区</button></div>
+      <p id="dataPaths"></p><p id="locationNote"></p><button id="cancelStorage" hidden>取消迁移</button>
+      <div class="pathHead"><h3>附件库</h3><span id="assetUsage"></span></div>
+      <p>按账户加密保存。每条消息最多 8 个文件，每个可存储 1 GB，单轮分析上限 24 MB。移出消息后仍保留在此处。</p><div id="assetLibrary"></div>
+      <p>账户会话和接续历史在本机加密保存。项目源码、任务板和项目内的 .harness 仍为普通文件。</p>
+    </section>
+    <section data-pane="releases" hidden><div class="sg-update">
+          <div class="row"><i data-lucide="cloud-download"></i><strong class="grow">应用更新</strong><button id="checkUpdate" class="outlined">检查更新</button></div>
+          <p id="updateStatus" role="status">通过 GitHub Releases 获取稳定版本</p>
+          <progress id="updateProgress" max="100" hidden></progress>
+          <div class="row"><label class="grow"><input id="autoUpdate" role="switch" type="checkbox" checked> 自动检查更新</label><button id="installUpdate" class="primary" hidden>下载并安装</button></div>
+        </div><div id="releaseList"></div></section>
+    <section data-pane="models" hidden><form id="options">
+<label>连接方式<select id="provider"></select></label>
+<p id="explain"></p>
+<label id="nativeField" hidden>客户端模型 ID（可选）<input id="nativeModel" autocomplete="off" maxlength="100" placeholder="留空使用客户端默认模型"></label>
+<div id="fields">
+<label>Base URL<input type="url" id="url" placeholder="http://127.0.0.1:11434/v1"></label>
+<label>模型 ID<input id="model" placeholder="填写已部署的模型名称"></label>
+<label>API Key · 仅在本次应用运行期间使用<input type="password" autocomplete="off" id="key"></label>
+</div>
+<button type="button" id="login" class="outlined">打开官方登录</button>
+<p>发送即委派给当前连接。API 任务会发送提示词及所需文件内容。请只打开可信项目。</p>
+<button type="button" class="outlined" data-action="quota">管理路由账号与额度</button>
+<div class="row"><div class="grow"></div><button class="primary" id="apply">使用此连接</button></div>
+</form></section></div></div></dialog>
+<dialog id="assetView"><div class="row"><strong id="assetTitle"></strong><div class="grow"></div><button id="assetClose" aria-label="关闭预览"><i data-lucide="x"></i></button></div>
+<div id="assetContent"></div><div class="row"><small id="assetSize"></small><div class="grow"></div><button id="assetSave" class="primary">另存为</button></div></dialog>
+<dialog id="editor"><div class="row"><input id="filename" placeholder="相对路径，例如 src/main.py"><button class="close"><i data-lucide="x"></i></button></div>
+<textarea id="code" spellcheck="false"></textarea><div class="row"><span>UTF-8</span><div class="grow"></div><button id="save" class="primary">保存文件</button></div></dialog>
+<dialog id="gate"><h2 id="reason"></h2><pre id="command"></pre><div class="row"><button id="deny">拒绝</button><div class="grow"></div><button id="allow" class="primary">仅允许这一次</button></div></dialog>
+<dialog id="entry"><form method="dialog"><label id="entryLabel"></label><textarea id="entryText" rows="4" maxlength="1500"></textarea><div class="row"><button value="cancel">取消</button><div class="grow"></div><button class="primary" value="ok">确认</button></div></form></dialog>
+<dialog id="studio">
+  <div class="row tabs"><button id="goalTab">项目目标</button><button id="taskTab">任务记录</button><button id="routeTab">路由派发</button><button id="accountTab">账号额度</button><div class="grow"></div><button class="close"><i data-lucide="x"></i></button></div>
+  <section id="goalPage">
+    <details id="createGoal"><summary>＋ 新建目标</summary>
+      <form id="createForm">
+        <input id="goalTitle" required maxlength="150" placeholder="目标名称">
+        <textarea id="milestones" required rows="3" placeholder="一个里程碑一行，按执行顺序填写"></textarea>
+        <textarea id="criteria" required rows="2" maxlength="1500" placeholder="怎样才算完成？请写出可复核的验收条件"></textarea>
+        <div class="row"><button class="primary">保存目标</button><button type="button" id="cancelEdit">取消</button></div>
+      </form>
+    </details>
+    <p>目标按项目保存。每步执行后，核对结果并填写证据，再推进到下一步。</p>
+    <div id="goalList"></div>
+  </section>
+  <section id="taskPage"><p>当前项目最近 200 次模型任务。展开查看各阶段和只读子任务，子任务用量已计入父阶段。</p><div id="taskList"></div></section>
+  <section id="routePage">
+    <form id="routeForm">
+      <label>派发内容 <span id="goalTag"></span><textarea id="requestText" rows="4" required placeholder="输入任务，或从项目目标中选择里程碑"></textarea></label>
+      <div class="line">
+        <label>协作方式<select id="flow"><option value="single">单阶段</option><option value="pair">实施 → 复核</option><option value="chain">方案 → 实施 → 复核</option><option value="child">委派只读子任务</option></select></label>
+        <label>阶段<select id="stage"><option value="auto">自动识别</option><option value="ideas">方案</option><option value="build">实施</option><option value="small">小改动</option><option value="review">复核</option></select></label>
+        <label>执行账号<select id="pin"></select></label>
+      </div>
+      <div id="stagePins" hidden><div class="line">
+        <label>方案账号<select id="ideasPin"></select></label>
+        <label>实施账号<select id="buildPin"></select></label>
+        <label>复核账号<select id="reviewPin"></select></label>
+      </div></div>
+      <label class="row" id="adaptiveRow" hidden><input type="checkbox" id="adaptive">按需复核 · 实施阶段验收通过时跳过复核，未验证时再派发，失败仍停止</label>
+      <label class="row"><input type="checkbox" id="compact">精简推理 · 仅向 DeepSeek 兼容 API 请求关闭思考，其他模型保持原样</label>
+      <div class="row"><span id="modeNote"></span><div class="grow"></div><button class="outlined" id="compute">预览路由</button></div>
+    </form>
+    <div id="decision"></div>
+    <p>仅发送本次任务与执行所需的项目上下文。协作会向后续账号转发前序输出。原生客户端沿用自身权限，T3 仅派发。敏感项目请核实每个目的地。</p>
+    <div class="row"><button id="toAccounts">管理账号与预算</button><div class="grow"></div><button class="primary" id="dispatch" disabled>确认派发</button></div>
+  </section>
+  <section id="accountPage">
+    <div class="row"><strong>账号与剩余额度</strong><div class="grow"></div><button class="outlined" id="refreshQuota">刷新额度</button></div>
+    <p id="quotaNote"></p><div id="accountList"></div>
+    <button class="outlined" id="includeConfig">加入项目 API</button>
+    <details id="createAccount"><summary>＋ 添加 API 或本地模型</summary>
+      <form id="accountForm">
+        <div class="line"><label>账号别名<input id="alias" required maxlength="60"></label>
+          <label>连接<select id="source"><option value="api">兼容 API</option><option value="local">本地模型</option></select></label>
+          <label>评分偏好<select id="family"><option value="codex">Codex · 实施</option><option value="antigravity-cli">Gemini · 方案</option><option value="cursor">Cursor · 小改</option></select></label></div>
+        <label>Base URL<input id="endpoint" type="url" required placeholder="https://…/v1"></label>
+        <div class="line"><label>模型 ID<input id="modelName" required></label><label>每日 Token 上限 · 0 不限<input id="cap" type="number" min="0" max="1000000000" value="180000" required></label></div>
+        <label>密钥仅驻留本次进程，本地可空<input type="password" id="credential" autocomplete="off"></label>
+        <button class="primary">加入调度池</button>
+      </form>
+    </details>
+    <details><summary>路由规则与原生模型</summary><p>沿用 Router Lab 配置格式。规则示例 {"name":"文档","keywords":["README"],"min":0,"provider":"cursor"}。请勿填写密钥。</p>
+      <textarea id="policy" rows="12" spellcheck="false"></textarea><button id="saveRules" class="outlined">保存策略</button></details>
+    <p>原生额度由客户端提供，可能与实际登录账号不同。API 日预算只统计本机 Router 调用，按本地日期重置，缺失用量时按预留上限估计。直接连接独立计量。</p>
+  </section>
+</dialog>
+<div id="toast" hidden></div>
+<script src="vendor/marked.umd.js"></script><script src="vendor/purify.min.js"></script><script src="lucide.min.js"></script><script src="vendor/zxcvbn.js"></script><script src="password.js"></script><script src="identity.js"></script>
+</body></html>
+

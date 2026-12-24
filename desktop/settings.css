@@ -1,0 +1,64 @@
+#messages .msg:is(.bot,.user){font-size:var(--chat-size,15px)}
+#config{padding:0;width:min(864px,94vw);height:min(624px,86vh);overflow:hidden;border:1px solid #e5dfd8;border-radius:20px;box-shadow:0 20px 88px #26160635;font:13px/1.55 "Segoe UI","Microsoft YaHei UI",sans-serif}
+#config[open]{display:grid;grid-template-columns:184px minmax(0,1fr)}
+.prefsRail{background:#f7f5f1;border-right:1px solid var(--line);display:flex;flex-direction:column;padding:25px 14px 18px;gap:4px}
+#config .prefsRail h2{font-size:17px;margin:1px 14px 21px}
+.prefsRail button{justify-content:flex-start;gap:11px;padding:10px 14px;color:#594f47;font-size:13px}
+.prefsRail svg{color:#85776d}
+.prefsRail button[aria-current=page]{color:#af421e;background:#ffe7d6;font-weight:600}
+.prefsRail button[aria-current=page] svg{color:#bf4c25}
+.prefsRail small{padding:10px 14px 0;color:#867a70;font-size:12px}
+.prefsMain{display:flex;min-height:0;flex-direction:column}
+.prefsMain>.row{padding:22px 26px 16px 30px}
+#prefsTitle{font-size:19px}
+.prefsMain .close{background:#f7f6f4;color:#685e55}
+#prefsScroll{min-height:0;overflow-y:auto;scrollbar-width:thin;scrollbar-color:#ddd6d0 transparent;padding:2px 30px 30px;flex:1}
+#prefsScroll h3{font-weight:600;color:#786c62;font-size:12px;margin:24px 0 4px}
+#prefsScroll section>h3:first-child{margin-top:5px}
+#prefsScroll b,#prefsScroll label{font-weight:600}
+#prefsScroll p{color:#796f66;font-size:12px;line-height:1.65}
+#prefsScroll select,#memFocus{background:white;border:1px solid #ded7d0;color:#423c36;font:13px "Segoe UI","Microsoft YaHei UI";padding:8px 10px;border-radius:9px;margin:0}
+#prefsScroll label>select{margin-top:6px}
+#memFocus{line-height:1.6}
+#memFocus:focus{border-color:#e79b76}
+#prefsScroll label:has(+ #memFocus){margin-bottom:6px}
+.prefLine,.prefProfile{display:flex;align-items:center;gap:16px;padding:17px 0}
+.prefLine{width:100%;justify-content:space-between;border-bottom:1px solid #f1ece7;border-radius:0}
+.prefLine>div{min-width:0}
+#prefsScroll .prefLine p,#prefsScroll .prefProfile p{margin:4px 0 0;white-space:normal}
+#prefsScroll .prefLine select{min-width:126px}
+#prefsScroll .prefLink{text-align:left}
+#prefsScroll .prefLink:hover{color:#b14220;background:transparent}
+.prefLink svg{color:#867262;flex:none}
+#prefsScroll input[role=switch]{appearance:none;cursor:pointer;flex:none;position:relative;border:0;width:34px;height:20px;background:#d9d5cf;border-radius:12px;margin:0;padding:0}
+#prefsScroll input[role=switch]:checked{background:#c5502a}
+#prefsScroll input[role=switch]:before{content:"";position:absolute;left:3px;top:3px;width:14px;height:14px;background:white;border-radius:50%;box-shadow:0 1px 3px #2b17082b}
+#prefsScroll input[role=switch]:checked:before{left:17px}
+#prefsScroll input[role=switch]:focus-visible{outline:2px solid #efab7c;outline-offset:3px}
+.prefProfile{background:#faf7f2;padding:18px;border-radius:14px}
+#prefsAvatar{display:grid;place-items:center;color:#aa411e;background:#ffe2cd;width:44px;height:44px;border-radius:50%;font-size:20px}
+#prefsName{font-size:15px;overflow-wrap:anywhere}
+#config summary{cursor:pointer}
+#releaseList{margin:4px 0 0 7px;border-left:1px solid #e8dfd4;padding:0 0 0 23px}
+.releaseItem{position:relative;margin-bottom:25px;border:1px solid #ebe6df;padding:17px 20px;border-radius:15px}
+.releaseItem:first-child{background:linear-gradient(148deg,#fff8f1,#fff 75%);border-color:#f3dbc9}
+.releaseItem:before{content:"";position:absolute;top:22px;left:-29px;width:8px;height:8px;border-radius:50%;background:#c8bfb6;border:1px solid white;box-shadow:0 0 0 3px white}
+.releaseItem:first-child:before{background:#d35d2e}
+.releaseItem b{color:#9a4829;font-size:13px}
+.releaseItem small{border-radius:7px;background:#ffe8d6;color:#aa421b;padding:2px 8px;font-size:11px}
+#prefsScroll .releaseItem h3{color:#352d27;font-size:16px;margin:8px 0 12px}
+.releaseItem h4{margin:10px 0 4px;font-size:12px}
+.releaseItem ul{padding-left:17px;margin:0;color:#655e58;line-height:1.85}
+.releaseItem li::marker{color:#b79985}
+#releaseTag{color:#ae532d}
+#contextGauge svg{color:#b9552c}
+.historyHint{display:block;color:#756a62;padding:9px 8px 2px;font-size:12px}
+#prefsScroll #activePath,#prefsScroll #dataPaths{border-radius:10px;background:#f8f6f2;padding:14px;color:#584c42;user-select:text}
+@media(max-height:720px){nav button{padding:7px 10px}.foot{padding:5px 0}.brand{height:60px}.cap{margin-top:13px}.prefLine{padding:12px 0}}
+@media(max-width:1000px){#config[open]{grid-template-columns:165px minmax(0,1fr)}#prefsScroll{padding:2px 22px 24px}}
+
+.sg-update{padding:15px 19px;background:#fcfaf7;border-radius:15px;border:1px solid #eee5db;margin:0 0 22px}
+.sg-update svg{color:#bf4d24}
+.sg-update label{display:flex;align-items:center;gap:10px;font-size:13px}
+.sg-update progress{width:100%;accent-color:#bf4d24}
+#updateStatus{margin:4px 0 15px;overflow-wrap:anywhere}

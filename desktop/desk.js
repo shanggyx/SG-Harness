@@ -1,0 +1,675 @@
+'use strict'
+const $=id=>document.getElementById(id)
+const call=window.desk.call
+lucide.createIcons()
+const labels={router:"Agent Router · 自动委派",configured:'项目 API',api:'自定义 API',local:'本地模型',codex:'ChatGPT · Codex',agy:'Gemini · Antigravity',gemini:'Gemini CLI',cursor:'Cursor CLI',t3:'Cursor · T3 Code',github:'GitHub Copilot',pi:'Pi',opencode:'OpenCode',offline:'本地工具'}
+const states={local:'本地完成',completed_passed:'验证通过',completed_failed_acceptance:'验收失败',completed_unverified:'尚未验证',completed_needs_human:'待检查',sent:'已派发',paused:'已暂停',error:'执行失败'}
+const modes={fast:'快速',balanced:'均衡',thorough:'深入'}
+const intents={build:'新建',iterate:'迭代',migration:'迁移',debug:'排错',inspect:'只读审查',explain:'解释',unclear:'待明确'}
+const api=p=>['configured','api','local'].includes(p)
+let info,workspace,projectKey,files=[],pending,conn={provider:'router'},readonly=false,permission='default',running=false,ready=false,preview=false
+let historyRows=JSON.parse(privateHistory.getItem('sessions')||'[]'),session,stream,started,timer,routeTimer,current,gateId,revision,crlf
+const drafts={}
+const prefs=JSON.parse(privateHistory.getItem('preferences')||'[]')[0]||{}
+let turnInput=[],turnReply=''
+async function readDisplay(row){
+  if(!row||row.items)return
+  if(!row.paged)throw Error('缺少会话记录')
+  const page=await call('history',{name:'display-'+row.id})
+  if(!page)throw Error('会话显示缓存不可用')
+  row.items=JSON.parse(page)
+}
+async function readJournal(row){
+  if(!row)return
+  await readDisplay(row)
+  if(row.journal)return
+  const same=row.projectKey===projectKey
+  const record=same?JSON.parse(await call('history',{name:'dialog-'+row.id})||'[]')[0]:null
+  const journal=record?.key===projectKey?record.entries:[]
+  const ids=new Set(journal.map(t=>t.turn))
+  if(same)for(const t of eligibleTurns(row))if(!ids.has(t.turn))journal.push(t)
+  const oldRuns=new Map(JSON.parse(privateHistory.getItem('runs')||'[]').map(r=>[r.turn,r]))
+  const sources=new Map(row.items.filter(m=>m.kind==='bot'&&m.source).map(m=>[m.turn,m.source]))
+  for(const t of journal){
+    if(!t.turn||t.run)continue
+    const past=oldRuns.get(t.turn)||(row.stats?.turn===t.turn?row.stats:null)
+    if(past)t.run=turnRun(past)
+    else if(sources.has(t.turn))t.run={source:sources.get(t.turn)}
+  }
+  Object.defineProperty(row,'journal',{value:journal,writable:true,configurable:true})
+}
+function turnRun({at,source,calls,partial,historyTokens,historyRaw,compressed,contextTurns,ms,provider,executor}){
+  return {at,source,calls,partial,historyTokens,historyRaw,compressed,contextTurns,ms,provider,executor}
+}
+function saveJournal(){
+  if(!session.journal)return
+  const name='dialog-'+session.id
+  let value=JSON.stringify([{key:session.projectKey,entries:session.journal}])
+  while(value.length>14500000&&session.journal.length>2){
+    const drop=session.journal.findIndex((t,i)=>i>0&&i<session.journal.length-1&&t.keep!=='pin')
+    if(drop<0)throw Error('会话存档已满，请开启新会话')
+    session.journal.splice(drop,1)
+    if(session.compactThrough>drop)session.compactThrough--
+    value=JSON.stringify([{key:session.projectKey,entries:session.journal}])
+  }
+  return call('history',{name,value})
+}
+function planHistory(prompt=''){
+  const choice=prefs.budget||12288
+  const budget=conn.provider==='local'?Math.min(choice,4096):choice
+  return contextPlan(session,projectKey,prompt,{budget})
+}
+function consent(title,text,label){
+  const d=$('consent')
+  if(d.open)return false
+  $('question').textContent=title
+  const [note,...lines]=text.split('\n')
+  $('detail').textContent=note
+  $('scope').hidden=!lines.length
+  $('scope').textContent=lines.join('\n')
+  $('yes').textContent=label
+  d.returnValue=''
+  d.showModal()
+  return new Promise(resolve=>d.onclose=()=>resolve(d.returnValue==='yes'))
+}
+function toast(text){
+  const host=document.querySelector('dialog:modal')||document.body
+  host.append($('toast'))
+  $('toast').textContent=text
+  $('toast').hidden=false
+  clearTimeout(toast.id)
+  toast.id=setTimeout(()=>$('toast').hidden=true,4200)
+}
+function failed(e){toast((e.message||String(e)).replace(/^Error invoking remote method.*?Error: /,''))}
+window.onunhandledrejection=e=>failed(e.reason)
+function button(parent,label,action,css=''){
+  const b=document.createElement('button')
+  b.className=css
+  b.textContent=b.title=label
+  b.onclick=action
+  $(parent).append(b)
+}
+let switchingChat=false,queuedChat
+function history(){
+  const list=$('history')
+  list.replaceChildren()
+  list.setAttribute('aria-busy','false')
+  for(const r of historyRows){
+    button('history',r.title,()=>switchChat(r),session?.id===r.id?'active':'')
+    list.lastChild.dataset.id=r.id
+  }
+  if(!historyRows.length)list.innerHTML='<div class="empty">新任务会保存在这里</div>'
+}
+async function switchChat(row){
+  if(running)return toast('请等待当前任务结束')
+  if(!ready||switchingChat){queuedChat=row;return}
+  if(row===session)return
+  switchingChat=true
+  const loading=setTimeout(()=>document.body.classList.add('switchWait'),85)
+  const previous=workspace
+  $('feed').setAttribute('aria-busy','true')
+  for(const b of $('history').children)if(b.dataset.id===row.id)b.classList.add('pending')
+  for(const node of document.querySelectorAll('main,nav>button,.foot'))node.inert=true
+  try{
+    // Never change workspaces until the encrypted records have been read.
+    await readDisplay(row)
+    if(row.projectKey===projectKey)await readJournal(row)
+    const same=row.workspace===workspace&&await call('workspaceIdentity')
+    if(!same||same.workspace!==workspace||same.projectKey!==projectKey)await load(row.workspace)
+    if(!row.journal)await readJournal(row)
+    document.body.classList.remove('switchWait')
+    reset(row)
+  }catch(e){
+    if(previous!==workspace)try{await load(previous)}catch{ready=false}
+    history()
+    failed(e)
+  }finally{
+    clearTimeout(loading)
+    document.body.classList.remove('switchWait')
+    for(const node of document.querySelectorAll('main,nav>button,.foot'))node.inert=false
+    $('feed').setAttribute('aria-busy','false')
+    switchingChat=false
+    $('input').focus()
+    if(queuedChat){const next=queuedChat;queuedChat=null;await switchChat(next)}
+  }
+}
+function displayPage(row){
+  const items=[]
+  let size=2
+  for(let i=row.items.length-1;i>=0;i--){
+    const m=JSON.stringify(row.items[i])
+    size+=m.length+1
+    if(size>320000)break
+    items.push(m)
+  }
+  return {id:row.id,items:'['+items.reverse().join(',')+']'}
+}
+function persist(){
+  if(!session.items.length)return
+  historyRows=[session,...historyRows.filter(r=>r.id!==session.id)].slice(0,40)
+  try{
+    const changed=historyRows.filter(row=>row===session||!row.paged)
+    const pages=changed.map(displayPage)
+    const index=historyRows.map(({items,...row})=>({...row,paged:true}))
+    privateHistory.setItem('sessions',JSON.stringify(index),pages).then(ok=>{
+      if(ok)for(const row of changed)row.paged=true
+    })
+  }catch{toast('历史空间不足，本次记录暂未保存到磁盘')}
+  history()
+}
+function show(kind,text,source,attachments,target){
+  $('welcome').hidden=true
+  const div=document.createElement('div')
+  div.className='msg '+kind
+  if(kind==='bot'){
+    div.dataset.source=source||'助手'
+    renderAnswer(div,text)
+  }else div.textContent=text
+  if(attachments?.length)renderAssets(div,attachments)
+  const host=target||$('messages')
+  host.append(div)
+  if(!target)$('feed').scrollTop=$('feed').scrollHeight
+  return div
+}
+function add(kind,text,attachments){
+  const source=kind==='bot'?current?.source:undefined
+  session.items.push({kind,attachments,text:String(text).slice(-40000),source,turn:current?.turn,hiddenTurn:current?.hiddenTurn})
+  while(session.items.length>80)session.items.shift()
+  return show(kind,text,source,attachments)
+}
+// Parse visible Markdown first. Keep the full chat in the journal and prepend
+// earlier display batches without losing the scroll anchor.
+function paintRecent(){
+  const items=session.items.slice(),feed=$('feed'),messages=$('messages')
+  let end=items.length
+  function prepend(){
+    const old=feed.scrollHeight
+    const frag=document.createDocumentFragment()
+    const start=Math.max(0,end-12)
+    $('earlier')?.remove()
+    if(start){
+      const more=document.createElement('button')
+      more.id='earlier'
+      more.textContent='查看更早的消息 · 还有 '+start+' 条'
+      more.onclick=prepend
+      frag.append(more)
+    }
+    for(let i=start;i<end;i++){
+      const m=items[i]
+      if(m.kind==='folder'){drawFolder(frag,m);continue}
+      if(m.kind==='activity'){drawActivity(frag,m);continue}
+      show(m.kind,m.text,m.kind==='bot'?oldSource(session,m):undefined,m.attachments,frag)
+    }
+    messages.prepend(frag)
+    if(end===items.length)feed.scrollTop=feed.scrollHeight
+    else feed.scrollTop+=feed.scrollHeight-old
+    end=start
+  }
+  prepend()
+}
+function reset(row,restoring=false){
+  closeActivity()
+  if(!restoring&&permission==='full')permission='default'
+  session=row||{id:crypto.randomUUID(),workspace,title:'新会话',items:[],noHistory:prefs.defaultCarry===false}
+  if(!session.journal)Object.defineProperty(session,'journal',{value:eligibleTurns(session),writable:true,configurable:true})
+  if(session.projectKey&&session.projectKey!==projectKey){
+    session.items.forEach(m=>m.excluded=true)
+    session.journal=[]
+    delete session.focus
+    delete session.compactThrough
+  }
+  session.projectKey=projectKey
+  $('title').textContent=session.title
+  window.resetAssets?.()
+  $('messages').replaceChildren()
+  $('welcome').hidden=false
+  $('input').value=''
+  document.body.classList.remove('opening')
+  paintRecent()
+  rememberView()
+  history()
+  metrics(session.stats)
+  update()
+  $('input').focus()
+}
+function duration(n){return n==null?'—':n<1000?Math.round(n)+' ms':(n/1000).toFixed(2)+' s'}
+function metrics(m){
+  $('status').textContent=m?states[m.status]||'执行中':'等待任务'
+  $('time').textContent=duration(m?.ms)
+  $('ttft').textContent=duration(m?.ttft)
+  $('cache').textContent=m?.known&&m.input?(100*m.cached/m.input).toFixed(2)+'%':'—'
+}
+function renderFiles(){
+  const list=files.filter(f=>f.path.toLowerCase().includes($('search').value.toLowerCase()))
+  $('files').replaceChildren()
+  if(!list.length)$('files').innerHTML='<div class="empty">暂无匹配文件</div>'
+  for(const f of list)button('files',f.path,()=>edit(f.path))
+}
+async function load(path){
+  const view=await call(path?'open':'files',{path})
+  if(workspace!==view.workspace){
+    preview=false
+    $('preview').lastChild.textContent='预览'
+    $('search').value=''
+  }
+  projectKey=view.projectKey
+  workspace=view.workspace
+  files=view.files
+  pending=view.pending
+  $("continue").dataset.routed=view.routed?"1":""
+  $('resume').hidden=!pending
+  $('project').textContent=workspace.split(/[\\/]/).pop()||workspace
+  $('working').textContent=$('project').textContent
+  $('project').title=workspace
+  renderFiles()
+}
+async function edit(path){
+  if(running)return
+  let result
+  try{result=path?await call('read',{path}):{text:'',mtime:null}}
+  catch{return toast('无法作为文本打开。二进制文件可用回形针添加到附件库。')}
+  revision=result.mtime
+  crlf=result.text.includes('\r\n')
+  $('filename').value=path||''
+  $('filename').disabled=!!path
+  $('code').value=result.text
+  $('editor').showModal()
+  $(path?'code':'filename').focus()
+}
+$('save').onclick=async()=>{
+  const path=$('filename').value.trim()
+  if(!path)return toast('请填写相对文件名')
+  const text=crlf?$('code').value.replaceAll('\n','\r\n'):$('code').value
+  await call('save',{path,text,mtime:revision})
+  $('editor').close()
+  await load()
+  toast('已保存 '+path)
+}
+$('new').onclick=()=>{if(ready&&!running&&!switchingChat)reset()}
+$('folder').onclick=async()=>{
+  if(!ready||running||switchingChat)return
+  const path=await call('pick',{defaultPath:prefs.defaultWorkspace})
+  if(path){await load(path);reset()}
+}
+$('add').onclick=()=>edit()
+$('reload').onclick=()=>load()
+$('search').oninput=renderFiles
+$('panel').onclick=()=>{
+  if(sideActivity){closeActivity();$('aside').hidden=false}
+  else $('aside').hidden=!$('aside').hidden
+}
+$('closeActivity').onclick=closeActivity
+document.addEventListener('keydown',e=>{
+  if(e.key==='Escape'&&sideActivity&&!document.querySelector('dialog[open],:popover-open'))closeActivity()
+})
+$('aside').hidden=true
+$('chooseFolder').onclick=()=>$('folder').click()
+$('records').onclick=()=>$('insights').click()
+$('quota').onclick=$('quotaLink').onclick=()=>$('accountTab').click()
+const now=new Date()
+$('date').textContent=now.toLocaleDateString('zh-CN',{month:'long',day:'numeric',weekday:'long'})
+$('greeting').textContent=(now.getHours()<6?'夜深了':now.getHours()<12?'早上好':now.getHours()<18?'下午好':'晚上好')+'，'+profile.name
+$('diff').onclick=()=>submit('/diff')
+$('preview').onclick=async()=>{
+  if(running)return
+  if(preview)await call('endPreview')
+  else{
+    if(!await consent('启动项目预览？','将在这个目录运行预览命令并打开浏览器。请确认你信任该项目。\n'+workspace,'启动预览'))return
+    const res=await call('preview')
+    await call('visit',{url:res.url})
+  }
+  preview=!preview
+  $('preview').lastChild.textContent=preview?'停止预览':'预览'
+}
+function setup(){
+  const id=$('provider').value
+  const custom=id==='local'||id==='api'
+  $('nativeField').hidden=!cliModels.includes(id)
+  $('nativeModel').value=drafts[id]?.model||''
+  $('fields').hidden=!custom
+  $('login').hidden=custom||id==='offline'||id==='configured'||id==='router'
+  $('login').disabled=!info.clients[id]
+  $('login').textContent=id==='t3'?'打开 T3 Code':'打开客户端登录'
+  const previous=drafts[id]||{}
+  $('key').value=previous.key||''
+  $('url').value=previous.url||(id==='local'?'http://127.0.0.1:11434/v1':'https://api.openai.com/v1')
+  $('model').value=previous.model||''
+  let desc={
+    router:'发送时自动选择一个调度池账号，按任务、额度和可用性委派。开启接续时，所选账号也会收到当前会话最近的问答。多阶段协作请打开侧栏 Agent Router。',
+    local:'Ollama 或 LM Studio 等兼容 Chat Completions 的服务。请选择支持工具调用的模型。',
+    api:'兼容 OpenAI Chat Completions，需支持流式返回和工具调用。',
+    configured:info.configured?info.model+' · '+info.host+' · 使用环境或 .env 中的配置':'未检测到 API Key，请改用自定义 API。',
+    offline:'可使用文件编辑、搜索、Git 变更和经确认的本地命令。',
+    t3:'请先在 T3 的 Providers 登录 Cursor，并添加同一项目。任务将交给 T3，在那里查看结果与审批。',
+    github:info.clients.github==='pi'?'通过已安装的 Pi 登录 GitHub Copilot。Pi 允许读写文件，禁用终端和 MCP。':'通过 GitHub Copilot CLI 登录。',
+    pi:'在 Pi 窗口中输入 /login。仅开放文件工具。'
+  }[id]||(cliModels.includes(id)?'通过本机客户端登录。可指定模型 ID，留空使用客户端默认模型。':'通过本机客户端完成登录，使用客户端默认模型。')
+  if(!api(id)&&id!=='offline'&&id!=='router')desc+='\n'+(info.clients[id]?'已找到客户端，登录状态由客户端验证。':'未找到客户端，请安装后重启。')
+  $('explain').textContent=desc
+  $('apply').disabled=id==='configured'?!info.configured:!custom&&id!=='offline'&&id!=='router'&&!info.clients[id]
+}
+function setupConnection(){
+  if(!ready||running)return
+  if(conn.provider!=='router')drafts[conn.provider]=conn
+  $('provider').value=conn.provider
+  setup()
+}
+$('url').oninput=()=>{$('key').value=''}
+$('provider').onchange=setup
+$('login').onclick=async()=>toast(await call('login',{provider:$('provider').value}))
+$('options').onsubmit=e=>{
+  e.preventDefault()
+  const provider=$('provider').value
+  if(readonly&&(provider==='t3'||(provider==='github'&&info.clients.github!=='pi')))
+    return toast('当前连接没有已验证的只读模式，请切换客户端或先调整权限')
+  const nativeID=cliModels.includes(provider)?$('nativeModel').value.trim():''
+  if(nativeID&&!/^[a-zA-Z0-9][a-zA-Z0-9._/-]{0,99}$/.test(nativeID))return toast('请检查客户端模型 ID')
+  if(permission==='full'&&(provider!==conn.provider||nativeID!==(conn.model||'')))permission='default'
+  conn={provider}
+  if(nativeID)conn.model=nativeID
+  if(cliModels.includes(provider))drafts[provider]=conn
+  if(['api','local'].includes(provider)){
+    Object.assign(conn,{url:$('url').value.trim(),key:$('key').value.trim(),model:$('model').value.trim()})
+    drafts[provider]=conn
+  }
+  $('config').close()
+  rememberView()
+  update()
+}
+document.querySelectorAll('.close').forEach(b=>b.onclick=()=>b.closest('dialog').close())
+const permissions={readonly:'只读',default:'默认权限',full:'完全访问'}
+function setPermission(level){
+  if(running||!Object.hasOwn(permissions,level))return
+  if(level==='full'&&conn.provider!=='codex')return
+  permission=level
+  readonly=level==='readonly'
+  rememberView()
+  update()
+}
+setupAccessMenu()
+$('accessMenu').addEventListener('beforetoggle',event=>{
+  if(event.newState!=='open')return
+  const p=conn.provider,codex=p==='codex'
+  $('accessPath').textContent=labels[p]+' · '+workspace
+  $('normalHint').textContent=codex?'Codex 可在当前工作区读写和运行命令，使用工作区沙箱。':
+    api(p)?'使用项目工具。写文件、执行命令和委派子任务时审批。':
+    p==='offline'?'本地浏览和搜索，执行 /run 前要求审批。':
+    p==='router'?'按选中账号的客户端策略执行，API 工具按需审批。':'使用所选客户端自己的权限和审批设置。'
+  $('fullHint').textContent=codex?'允许 Codex 访问工作区外的文件、运行命令和联网。仅用于可信任务。':'仅直连 ChatGPT · Codex 支持此档，其他客户端不自动提权。'
+  const canRead=p!=='t3'&&(p!=='github'||info.clients.github==='pi')
+  $('readHint').textContent=!canRead?'此客户端没有已验证的只读模式。':codex?'使用 Codex 只读沙箱，可查看项目，不能写入。':'只使用只读工具或客户端的审阅模式，禁止 /run。'
+  for(const b of document.querySelectorAll('[data-access]')){
+    const value=b.dataset.access
+    b.setAttribute('aria-checked',String(permission===value))
+    b.disabled=value==='full'&&!codex||value==='readonly'&&!canRead
+  }
+})
+for(const b of document.querySelectorAll('[data-access]'))b.onclick=()=>{
+  $('accessMenu').hidePopover()
+  setPermission(b.dataset.access)
+  $('input').focus()
+}
+$('draftProject').onclick=async()=>{
+  if(running)return
+  try{await load(prefs.defaultWorkspace||info.workspace)}catch(e){return failed(e)}
+  $('config').close()
+  reset()
+}
+$('continuity').onclick=()=>{
+  session.noHistory=!session.noHistory
+  if(!session.items.length)rememberView()
+  else persist()
+  update()
+  toast(session.noHistory?'仅发送本轮消息，关闭期间的问答也不会加入后续上下文。':'已开启接续。执行模型可能来自其他供应商，将收到本会话的问答。')
+}
+function update(){
+  const p=conn.provider
+  const turns=session&&!session.noHistory?session.journal.length:0
+  $('continuity').disabled=$('contextGauge').disabled=running||!ready
+  $('continuity').setAttribute('aria-pressed',String(!session?.noHistory))
+  $('continuity').querySelector('span').textContent=session?.noHistory?'仅本轮':turns?'接续 '+turns+' 轮':'接续对话'
+  $('contextGauge').title='上下文设置 · /context · /compact'
+  if(session&&session.projectKey!==projectKey)$('continuity').querySelector('span').textContent='项目已变更'
+  $('active').textContent=conn.model||labels[p]
+  $('models').title=labels[p]
+  $('mode').hidden=!api(p)
+  $('readonly').classList.toggle('on',readonly)
+  $('readonly').classList.toggle('full',permission==='full')
+  $('accessLabel').textContent=permissions[permission]
+  $('readonly').setAttribute('aria-label','任务权限 · '+permissions[permission])
+  const prompt=$('input').value.trim()
+  $('send').disabled=!ready||window.uploading||(!prompt&&!queuedAssets.length)||(running&&!current?.steer)
+  $('send').title=!prompt&&queuedAssets.length?'发送并分析附件':'发送任务'
+  $('input').rows=Math.max(3,Math.min(9,$('input').value.split('\n').length))
+  clearTimeout(routeTimer)
+  if(running)return
+  if(!queuedAssets.length&&folderIntent(prompt)){
+    $('route').textContent='本机目录搜索 · 不调用模型'
+    $('route').title='按目录名或路径查询，重名时手动选择'
+    return
+  }
+  if(!prompt||prompt.startsWith('/')){
+    $('route').textContent=prompt?'本地执行 · /context  /compact  /files  /find  /diff  /run':'本地命令输入 / · 工作区 '+$('project').textContent
+    return
+  }
+  routeTimer=setTimeout(async()=>{
+    const result=await call('plan',{prompt,attachments:queuedAssets.length>0,mode:$('mode').value,readonly,provider:p,permission})
+    if($('input').value.trim()===prompt&&!running){
+      $('route').textContent=(result.chat?'对话':intents[result.intent])+' · '+(api(p)?modes[result.mode]:labels[p])+(turns?' · 历史约 '+planHistory(prompt).used.toLocaleString()+' Token':'')
+      $('route').title=result.chat?'当前请求按对话处理，API 不调用项目工具。':result.intent_evidence+' · '+result.reason
+    }
+  },160)
+}
+$('input').oninput=update
+$('mode').onchange=()=>{rememberView();update()}
+$('input').onkeydown=e=>{
+  if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing&&(prefs.sendKey!=='ctrl'||e.ctrlKey)){e.preventDefault();$('send').click()}
+}
+document.onkeydown=e=>{
+  if(ready&&!switchingChat&&e.ctrlKey&&!document.querySelector('dialog[open]')){
+    if(e.key===','){e.preventDefault();$('settings').click()}
+    if(e.key==='n')$('new').click()
+    if(e.key==='o')$('folder').click()
+  }
+}
+document.querySelectorAll('[data-prompt]').forEach(b=>b.onclick=()=>{
+  const t=b.dataset.prompt
+  if(t.startsWith('/'))return submit(t)
+  $('input').value=t
+  update()
+  $('input').focus()
+})
+$('archive').onclick=async()=>{
+  if(!running&&await consent('归档当前检查点？','将解除续跑锁定，已写入的文件会保留。','归档')){
+    await call('archive')
+    await load()
+  }
+}
+$('continue').onclick=()=>$('continue').dataset.routed?openRouter({resume:true}):submit(pending,true)
+$('send').onclick=()=>submit($('input').value.trim())
+$('stop').onclick=()=>call('stop').then(()=>$('route').textContent='正在等待安全停止点…')
+function setBusy(value){
+  running=value
+  $('stop').hidden=!value
+  for(const id of ['attach','goals','router','profile','quota','releases','mode','readonly','models','settings','preview','reload','continue','archive','folder','diff','new','add'])$(id).disabled=value
+  update()
+}
+async function submit(prompt,resume=false,ticket=null){
+  if(!ready||switchingChat||window.uploading)return
+  if(!prompt&&!running&&queuedAssets.length)prompt='请只分析本轮附件，概括主要内容和关键发现，不使用工具。'
+  if(!prompt)return
+  if(queuedAssets.length&&(ticket||resume||prompt.startsWith('/')))return toast('附件请随普通消息单独发送，或先移除附件')
+  if(session.projectKey!==projectKey)return toast('项目目录已变化，请重新打开项目。')
+  if(running){
+    if(current.steer&&await call('steer',{prompt})){
+      add('user',prompt)
+      turnInput.push(prompt)
+      session.items.at(-1).steer=true
+      $('input').value=''
+      update()
+    }
+    return
+  }
+  if(!resume&&!ticket&&/^\/(context|compact)(?:\s|$)/.test(prompt))return handleContextCommand(prompt)
+  const folder=!ticket&&!resume&&!queuedAssets.length&&folderIntent(prompt)
+  if(folder)return runFolder(prompt,folder)
+  const local=prompt.startsWith('/')&&!resume&&!ticket
+  const provider=ticket?'router':conn.provider
+  if(!local&&provider==='offline')return $('models').click()
+  if(!local&&!ticket&&((provider==='api'&&!conn.key&&needsApiKey(conn.url))||(['api','local'].includes(provider)&&!conn.url))){
+    $('models').click();return toast('请补全连接信息。API Key 仅在本次运行期间使用。')
+  }
+  if(resume&&!ticket&&!api(provider))return toast('请切回原 API 连接续跑')
+  const original=prompt
+  let attachments,assetInputs
+  if(queuedAssets.length){
+    attachments=queuedAssets.map(a=>({...a,submitted:true}))
+    window.uploading=true
+    setBusy(true)
+    $('route').textContent='正在准备附件…'
+    $('stop').hidden=true
+    try{assetInputs=await prepareAssets(attachments)}
+    catch(e){failed(e);return}
+    finally{window.uploading=false;setBusy(false)}
+  }
+  if(!session.items.length){
+    session.title=prompt.slice(0,34)
+    $('title').textContent=session.title
+  }
+  const view=local||resume||ticket?null:planHistory(prompt)
+  if(view?.blocked){openSettings('memory');return toast('固定内容超过历史预算，请调高预算或取消部分固定。')}
+  turnInput=[prompt]
+  turnReply=''
+  const context=view?.messages||[]
+  current={provider,source:workerName(provider,provider==='configured'?info.model:conn.model),
+    at:Date.now(),autoDispatch:provider==='router'&&!ticket,contextTurns:session.noHistory?0:view?.total||0,historyRaw:session.noHistory?0:view?.raw||0,historyTokens:view?.used||0,compressed:view?.compressed||0,turn:crypto.randomUUID(),hiddenTurn:!!(session.noHistory||local||resume||ticket),
+    calls:[],input:0,output:0,requests:0,cached:0,known:true,local,steer:!local&&api(provider)}
+  add('user',resume?'续跑 · '+prompt:original,attachments)
+  if(attachments)resetAssets()
+  if(local)session.items.at(-1).local=true
+  beginActivity(view)
+  persist()
+  $('input').value=''
+  setBusy(true)
+  $('route').textContent=local?'本地执行':labels[provider]+' · 正在处理…'
+  started=performance.now()
+  timer=setInterval(()=>{current.ms=performance.now()-started;metrics(current);actRefresh(liveActivity,true)},250)
+  try{
+    await call('start',ticket?{provider:'router',ticket}:{
+      ...(local?{provider:'offline'}:conn),prompt,context,readonly,assetInputs,
+      autoDispatch:!local&&provider==='router',permission:local&&permission==='full'?'default':permission,
+      mode:$('mode').value,resume
+    })
+  }catch(e){finish({error:e.message,status:'error'})}
+}
+async function finish(data){
+  endActivity(data)
+  clearInterval(timer)
+  if(stream){stream.remove();stream=null}
+  if(data.error)add('error',data.error)
+  if(!current.hiddenTurn&&['completed_passed','completed_unverified','completed_failed_acceptance','completed_needs_human'].includes(data.status)){
+    const reply=session.items.findLast(m=>m.turn===current.turn&&m.kind==='bot')
+    if(reply&&reply.text.trim()&&session.projectKey===projectKey){
+      reply.finalReply=true
+      session.journal.push({user:turnInput.join('\n'),assistant:turnReply||reply.text,turn:current.turn,run:turnRun({...current,ms:data.ms??current.ms})})
+      try{await saveJournal()}catch(e){failed(e)}
+    }
+  }
+  session.stats={...current,ms:data.ms,status:data.status}
+  if(!current.local){
+    session.stats.ms??=Math.round(performance.now()-started)
+    const runs=JSON.parse(privateHistory.getItem('runs')||'[]')
+    privateHistory.setItem('runs',JSON.stringify([...runs,session.stats].slice(-200)))
+  }
+  metrics(session.stats)
+  persist()
+  setBusy(false)
+  await load()
+  $('input').focus()
+}
+window.desk.listen(({event,data})=>{
+  if(event==='quit.request'){
+    consent('结束正在执行的任务？','退出会中断当前工作。未保存的内容可能丢失。','结束并退出').then(yes=>{if(yes)call('quit')})
+    return
+  }
+  if(event==='fatal'){
+    if(liveActivity){endActivity({status:'error'});clearInterval(timer);persist();setBusy(false)}
+    ready=false
+    $('health').textContent=data.error
+    $('health').parentNode.classList.remove('ok')
+    update()
+    return
+  }
+  if(event==='upgrade.progress'){
+    $('updateProgress').value=data.percent
+    $('updateStatus').textContent=data.percent===100?'正在核验安装包…':'下载进度 '+data.percent+'%'
+    return
+  }
+  recordActivity(event,data)
+  if(event==='done')return finish(data)
+  if(event==='stage.start'&&['t3','cursor'].includes(data.provider)){current.known=false;current.partial=true}
+  if(event==='stage.start'){
+    current.source=workerName(data.provider,data.model)
+    current.executor=data.provider
+    current.primaryChild=!!data.primaryChild
+    current.stages=(current.stages||0)+1
+  }
+  if(!current.primaryChild&&data.agent?.startsWith('sub_')&&['agent.message','agent.delta'].includes(event))return
+  if(event==='agent.delta'){
+    stream??=show('bot','',current.source)
+    stream.raw=(stream.raw||'')+data.content
+    if(!stream.frame){
+      const target=stream
+      target.frame=requestAnimationFrame(()=>{
+        target.frame=null
+        if(target.isConnected)renderAnswer(target,target.raw)
+      })
+    }
+    $('feed').scrollTop=$('feed').scrollHeight
+  }
+  if(event==='agent.message'){
+    stream?.remove()
+    stream=null
+    if(data.model)current.source=workerName(current.executor||current.provider,data.model)
+    turnReply=String(data.content||'')
+    add(current.local?'tool':'bot',data.content)
+  }
+  if(event==='phase.changed')$('route').textContent='第 '+data.round+' 轮 · '+data.phase+(current.steer?' · 可发送补充要求':'')
+  if(event==='model.unreported'){
+    current.partial=true
+    current.calls.push({source:workerName(current.executor||current.provider,data.model),failed:true})
+  }
+  if(event==='model.usage'){
+    const source=data.model?workerName(current.executor||current.provider,data.model):current.source
+    if(data.role!=='summarizer'&&(current.primaryChild||!data.agent?.startsWith('sub_')))current.source=source
+    current.calls.push({source,reportedModel:!!data.reportedModel,role:data.role,input:data.input,output:data.output,cached:data.cached,ttft:data.ttft})
+    current.requests++
+    current.output=Number.isFinite(data.input)&&Number.isFinite(data.output)&&current.output!=null?current.output+data.output:null
+    current.input+=data.input||0
+    current.cached+=data.cached||0
+    current.known&&=data.cached!=null&&Number.isFinite(data.input)
+    current.ttft??=data.ttft
+  }
+  if(event==='approval.requested'){
+    gateId=data.id
+    $('reason').textContent='确认操作 · '+data.reason
+    $('command').textContent=data.command
+    $('gate').showModal()
+  }
+  if(event==='approval.resolved')$('gate').close()
+})
+$('allow').onclick=()=>call('approve',{id:gateId,allow:true})
+$('deny').onclick=()=>call('approve',{id:gateId,allow:false})
+$('gate').oncancel=e=>{e.preventDefault();$('deny').click()}
+async function init(){
+  history()
+  info=await (window.engineInfo||call('info'))
+
+  for(const [id,label] of Object.entries(labels))$('provider').add(new Option(label,id))
+  await restoreView()
+  if(queuedChat){const next=queuedChat;queuedChat=null;await switchChat(next)}
+  $('health').textContent='本地引擎就绪'
+  $('health').parentNode.classList.add('ok')
+}
+init().catch(e=>{document.body.classList.remove('opening');$('health').textContent='启动失败';failed(e)})
+

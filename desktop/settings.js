@@ -1,0 +1,154 @@
+'use strict'
+function rememberPrefs(){
+  privateHistory.setItem('preferences',JSON.stringify([prefs]))
+  document.body.style.setProperty('--chat-size',(prefs.fontSize||15)+'px')
+  $('sendHint').textContent=(prefs.sendKey==='ctrl'?'Ctrl + Enter':'Enter')+' 发送 · Shift Enter 换行'
+}
+function rememberFocus(){
+  session.focus=$('memFocus').value.trim().slice(0,640)
+  rememberView()
+  if(session.items.length)persist()
+}
+function switchPage(page){
+  for(const b of document.querySelectorAll('[data-page]')){
+    b.setAttribute('aria-current',b.dataset.page===page?'page':'false')
+    if(b.dataset.page===page)$('prefsTitle').textContent=b.textContent
+  }
+  for(const pane of document.querySelectorAll('[data-pane]'))pane.hidden=pane.dataset.pane!==page
+  $('config').classList.toggle('withContext',page==='memory')
+  $('prefsScroll').scrollTop=0
+  $('briefBudget').textContent='历史预算约 '+(prefs.budget||12288).toLocaleString()+' Token'
+  $('briefModel').textContent=workerName(conn.provider,conn.model)
+  clearAccount()
+  if(page==='account')accountPage().catch(failed)
+  if(page==='storage')refreshStorage().catch(failed)
+  if(page==='memory')updateHistoryPanel()
+}
+function openSettings(page){
+  if(running||!ready)return
+  setupConnection()
+  $('sendKey').value=prefs.sendKey||'enter'
+  $('fontSize').value=prefs.fontSize||15
+  $('defaultCarry').checked=prefs.defaultCarry!==false
+  $('historyLimit').value=prefs.budget||12288
+  $('memFocus').value=session.focus||''
+  $('memFind').value=''
+  resetContextUI()
+  $('prefsAvatar').textContent=$('initial').textContent
+  $('prefsName').textContent=profile.name
+  $('activePath').textContent=workspace
+  switchPage(page)
+  $('config').showModal()
+}
+function compactSession(focus){
+  if(session.noHistory)return toast('请先开启接续对话')
+  if(focus!==undefined)session.focus=focus.slice(0,640).trim()
+  session.compactThrough=Math.max(0,session.journal.length-2)
+  rememberView()
+  if(session.items.length)persist()
+  update()
+  updateHistoryPanel()
+  toast(planHistory($('input').value.trim()).keptShorter?'原文比摘要更精简，本轮继续使用原文。':session.compactThrough?'已压缩早期 '+session.compactThrough+' 轮，原文保留在本机。':'已保留近期问答，当前没有更早的内容。')
+}
+function handleContextCommand(prompt){
+  $('input').value=''
+  update()
+  if(prompt==='/context')return openSettings('memory')
+  if(prompt.startsWith('/compact'))return compactSession(prompt.slice(8).trim()||undefined)
+  toast('使用 /context 或 /compact [保留重点]')
+}
+function renderReleases(){
+  const version='v'+harnessReleases[0].version
+  $('releaseTag').textContent=version
+  $('installedBuild').textContent='SG Harness  '+version
+  const el=(root,tag,text,cls)=>{
+    const node=document.createElement(tag)
+    if(cls)node.className=cls
+    if(text)node.textContent=text
+    root.append(node)
+    return node
+  }
+  for(const [i,r] of harnessReleases.entries()){
+    const block=el($('releaseList'),'section',null,'releaseItem')
+    const head=el(block,'div',null,'row')
+    el(head,'b','v'+r.version)
+    if(!i)el(head,'small','当前版本')
+    el(block,'h3',r.title)
+    for(const [title,lines] of [['新增功能',r.features],['问题修复',r.fixes]]){
+      el(block,'h4',title)
+      const ul=el(block,'ul')
+      for(const line of lines)el(ul,'li',line)
+    }
+  }
+}
+$('settings').onclick=()=>openSettings('general')
+$('models').onclick=()=>openSettings('models')
+$('releases').onclick=()=>openSettings('releases')
+$('contextGauge').onclick=()=>openSettings('memory')
+for(const b of document.querySelectorAll('[data-go],[data-page]'))b.onclick=()=>switchPage(b.dataset.page||b.dataset.go)
+for(const b of document.querySelectorAll('#config [data-action]'))b.onclick=()=>{
+  $(b.dataset.action).click()
+}
+$('sendKey').onchange=e=>{prefs.sendKey=e.target.value;rememberPrefs()}
+$('fontSize').onchange=e=>{prefs.fontSize=Number(e.target.value);rememberPrefs()}
+$('defaultCarry').onchange=e=>{prefs.defaultCarry=e.target.checked;rememberPrefs()}
+$('carryNow').onchange=()=>{$('continuity').click();updateHistoryPanel()}
+$('historyLimit').onchange=e=>{prefs.budget=Number(e.target.value);rememberPrefs();updateHistoryPanel();update()}
+$('saveFocus').onclick=()=>{rememberFocus();updateHistoryPanel();toast('已为当前会话保存重点')}
+$('memFind').oninput=()=>showMatches()
+$('ctxFilter').onchange=()=>showMatches()
+$('compactNow').onclick=()=>compactSession($('memFocus').value)
+$('autoMemory').onclick=()=>{delete session.compactThrough;persist();updateHistoryPanel();update()}
+$('config').addEventListener('close',()=>{
+  resetContextUI()
+  $('memPreview').textContent=''
+  $('memHits').replaceChildren()
+  $('key').value=''
+})
+renderReleases()
+rememberPrefs()
+
+let offeredVersion,sgChecking=false,sgInstalling=false
+$('autoUpdate').checked=prefs.autoUpdate!==false
+$('autoUpdate').onchange=()=>{
+  prefs.autoUpdate=$('autoUpdate').checked
+  rememberPrefs()
+  if(prefs.autoUpdate)checkBuild()
+}
+async function checkBuild(manual=false){
+  if(sgChecking||sgInstalling||(!manual&&(!ready||!$('autoUpdate').checked)))return
+  sgChecking=$('checkUpdate').disabled=true
+  $('updateStatus').textContent='正在检查 GitHub Releases…'
+  $('installUpdate').hidden=true
+  try{
+    offeredVersion=await call('checkUpdates')
+    $('updateStatus').textContent=offeredVersion?'可升级至 v'+offeredVersion+' · 安装后自动重启':'已是最新版本 · '+new Date().toLocaleString()
+    $('installUpdate').hidden=!offeredVersion
+    $('releaseTag').textContent=offeredVersion?'有新版本':'v'+harnessReleases[0].version
+    if(offeredVersion&&!manual)toast('SG Harness v'+offeredVersion+' 已发布，可在更新日志中安装')
+    return true
+  }catch(e){
+    $('updateStatus').textContent='检查失败，可稍后重试。'+e.message.split('Error: ').at(-1).slice(0,150)
+    return false
+  }finally{sgChecking=$('checkUpdate').disabled=false}
+}
+$('checkUpdate').onclick=()=>checkBuild(true)
+$('installUpdate').onclick=async()=>{
+  if(!offeredVersion||sgInstalling||sgChecking)return
+  if(!await consent('安装 SG Harness v'+offeredVersion+'？','下载并校验安装包后将重启应用，请先保存未发送的内容。工作区、会话和账户会保留。','下载并重启'))return
+  sgInstalling=$('checkUpdate').disabled=$('installUpdate').disabled=true
+  $('updateProgress').hidden=false
+  $('updateProgress').value=0
+  $('updateStatus').textContent='正在下载已签名清单对应的安装包…'
+  try{await call('installUpdate',{version:offeredVersion})}
+  catch(e){
+    $('updateStatus').textContent='更新失败。'+e.message.split('Error: ').at(-1).slice(0,150)
+    $('updateProgress').hidden=true
+    sgInstalling=$('checkUpdate').disabled=$('installUpdate').disabled=false
+  }
+}
+async function autoCheckBuild(){
+  const success=await checkBuild()
+  setTimeout(autoCheckBuild,success?12*3600000:30*60000)
+}
+if(!profile.smoke)setTimeout(autoCheckBuild,12000)

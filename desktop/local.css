@@ -1,0 +1,44 @@
+#prefsScroll .accountRow{padding:12px 4px;font-size:13px;font-weight:500}
+.accountRow small,#assetUsage,#shareNote{color:#85766b;font-size:12px}
+.accountRow svg{color:#89786a;width:16px}
+.accountRow[aria-expanded=true]{color:#b34a26}
+.accountRow[aria-expanded=true] svg:last-child{transform:rotate(180deg)}
+.accountLinks{margin-top:16px}
+#accountEditor{border:1px solid #ebe2db;background:#fdfbf9;border-radius:14px;margin:6px 0 12px;padding:14px 18px;--soft:#f6f2ee}
+#accountEditor pre{user-select:text;white-space:pre-wrap;overflow-wrap:anywhere}
+#accountEditor form{padding-top:4px}
+#accountArea .message:empty,#accountNotice:empty{display:none}
+#accountArea .row button{font-size:12px}
+#accountEditor .auto-choice{display:flex;align-items:center;gap:6px}
+.pathHead{display:flex;align-items:center;justify-content:space-between;margin:20px 0 9px}
+#prefsScroll .pathHead h3{margin:0;color:#403934;font-size:14px}
+.pathHead:first-child{margin-top:2px}
+#prefsScroll #workspacePath,#prefsScroll #dataPaths{background:#f8f6f2;border-radius:10px;padding:12px 14px;user-select:text;color:#574d44;font:13px/1.5 Consolas,"Microsoft YaHei UI",sans-serif;overflow-wrap:anywhere}
+#prefsScroll [data-pane=storage] details{margin-top:12px;color:#72685e}
+#prefsScroll [data-pane=storage] summary{cursor:pointer}
+#prefsScroll [data-pane=storage] button{font-size:12px}
+#startupMode{width:auto;min-width:170px}
+#prefsScroll [data-pane=storage] .prefLine{margin:0 0 10px;padding:5px 0 12px}
+#prefsScroll [data-pane=storage]>.row{flex-wrap:wrap}
+#shareNote{display:block;margin-top:9px}
+#profileSaved{width:min(420px,86vw)}
+#profileSaved h2{font-size:18px;margin:14px 0 8px}
+#profileSaved p{line-height:1.7;color:#73675e;margin-bottom:20px}
+#attachTray{border-bottom:1px solid var(--line);padding-bottom:8px;margin-bottom:10px;font-size:12px}
+#attachTray label{font-size:12px;display:inline-flex;align-items:center;margin:8px 10px 0 0}
+.assetList{display:flex;gap:8px;max-width:100%;overflow:auto;scrollbar-width:thin}
+.msg .assetList{margin:5px 0;flex-wrap:wrap}
+.assetRow{display:flex;align-items:center;min-width:0;flex-shrink:0;background:#fff;border:1px solid #eee6de;border-radius:10px;padding:3px;gap:4px;white-space:normal}
+.assetRow button{padding:5px 7px;font-size:12px}
+.assetRow button:first-child{flex:1;min-width:0;justify-content:flex-start;text-align:left}
+.assetRow img,.assetRow b{display:grid;place-items:center;width:36px;height:36px;background:#fff0e5;color:#984525;font-size:10px;border-radius:7px;object-fit:cover;flex:none}
+.assetRow span{display:block;max-width:175px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.assetRow small{display:block;color:#786e64;font-size:11px}
+#assetLibrary .assetList{flex-direction:column}
+#assetLibrary span{max-width:340px}
+#assetLibrary button:last-child{color:#ab4428}
+#assetView{width:min(800px,88vw)}
+#assetTitle{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#assetContent{display:grid;place-items:center;min-height:120px;background:#f7f5f2;border-radius:12px;margin:14px 0;padding:12px;color:#796f67}
+#assetContent>*{max-width:100%;max-height:54vh}
+#assetContent video{width:100%}

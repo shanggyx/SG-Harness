@@ -1,0 +1,1999 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Harness v2 Workbench</title>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&family=Noto+Sans+SC:wght@400;500;600&display=swap" rel="stylesheet" />
+<style>
+  :root {
+    --bg-root: #0a0b0e;
+    --bg-rail: #0d0e12;
+    --bg-panel: #111216;
+    --bg-editor: #0e1014;
+    --bg-surface: #16181e;
+    --bg-elev: #1c1f27;
+    --bg-hover: rgba(255, 255, 255, 0.055);
+    --bg-active: rgba(255, 255, 255, 0.09);
+
+    --border: rgba(255, 255, 255, 0.075);
+    --border-strong: rgba(255, 255, 255, 0.14);
+    --border-focus: rgba(129, 140, 248, 0.55);
+
+    --text: #eceef2;
+    --text-secondary: #9ba3b2;
+    --text-muted: #5d6474;
+
+    --accent: #818cf8;
+    --accent-soft: rgba(129, 140, 248, 0.14);
+    --cta-bg: #f3f4f6;
+    --cta-text: #0b0c0f;
+    --cta-hover: #ffffff;
+
+    --green: #34d399;
+    --green-soft: rgba(52, 211, 153, 0.13);
+    --amber: #fbbf24;
+    --amber-soft: rgba(251, 191, 36, 0.14);
+    --red: #f87171;
+    --red-soft: rgba(248, 113, 113, 0.14);
+    --sky: #38bdf8;
+    --violet: #c084fc;
+
+    --font-sans: "Inter", "Noto Sans SC", -apple-system, BlinkMacSystemFont, "Segoe UI Variable Text", "Segoe UI", "PingFang SC", "Microsoft YaHei UI", sans-serif;
+    --font-mono: "JetBrains Mono", "Cascadia Code", "Fira Code", ui-monospace, SFMono-Regular, Consolas, monospace;
+
+    --sidebar-w: 256px;
+    --chat-w: 440px;
+    --radius-sm: 6px;
+    --radius-md: 10px;
+    --radius-lg: 14px;
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body {
+    height: 100%;
+    background: var(--bg-root);
+    color: var(--text);
+    font-family: var(--font-sans);
+    font-size: 13px;
+    line-height: 1.5;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+    overflow: hidden;
+  }
+
+  /* Custom refined scrollbars */
+  ::-webkit-scrollbar { width: 6px; height: 6px; }
+  ::-webkit-scrollbar-track { background: transparent; }
+  ::-webkit-scrollbar-thumb { background: rgba(255, 255, 255, 0.11); border-radius: 999px; }
+  ::-webkit-scrollbar-thumb:hover { background: rgba(255, 255, 255, 0.22); }
+
+  /* App Shell */
+  .shell {
+    display: grid;
+    grid-template-rows: 42px 1fr 26px;
+    height: 100vh;
+    width: 100vw;
+  }
+
+  /* Top Titlebar (Cursor / Codex minimal chrome) */
+  .titlebar {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 0 12px;
+    background: var(--bg-rail);
+    border-bottom: 1px solid var(--border);
+    user-select: none;
+  }
+  .logo {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    font-weight: 600;
+    font-size: 13px;
+    letter-spacing: -0.01em;
+    color: var(--text);
+    padding-right: 6px;
+  }
+  .logo-mark {
+    width: 22px;
+    height: 22px;
+    border-radius: 6px;
+    background: linear-gradient(135deg, #272a36 0%, #15171e 100%);
+    border: 1px solid var(--border-strong);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    color: var(--text);
+  }
+  .divider-v { width: 1px; height: 16px; background: var(--border); }
+
+  .ws-picker {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    background: var(--bg-surface);
+    border: 1px solid var(--border);
+    border-radius: 7px;
+    padding: 2px 6px 2px 8px;
+    height: 28px;
+  }
+  .ws-picker select {
+    background: transparent;
+    border: none;
+    color: var(--text);
+    font-size: 12px;
+    font-weight: 500;
+    max-width: 220px;
+    padding: 0 4px 0 0;
+    cursor: pointer;
+  }
+  .ws-picker select option { background: var(--bg-surface); color: var(--text); }
+
+  .spacer { flex: 1; }
+
+  .chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    height: 26px;
+    padding: 0 9px;
+    border-radius: 999px;
+    font-size: 11.5px;
+    font-weight: 500;
+    color: var(--text-secondary);
+    background: var(--bg-surface);
+    border: 1px solid var(--border);
+    font-variant-numeric: tabular-nums;
+    transition: background 0.15s, border-color 0.15s, color 0.15s;
+  }
+  .chip.mono { font-family: var(--font-mono); font-size: 11px; }
+  .chip.clickable { cursor: pointer; }
+  .chip.clickable:hover { background: var(--bg-elev); border-color: var(--border-strong); color: var(--text); }
+  .chip.live { color: var(--green); border-color: rgba(52, 211, 153, 0.32); background: var(--green-soft); }
+  .chip.paused { color: var(--amber); border-color: rgba(251, 191, 36, 0.35); background: var(--amber-soft); }
+  .chip.accent { color: #c7d2fe; border-color: rgba(129, 140, 248, 0.32); background: var(--accent-soft); }
+
+  .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--text-muted); flex-shrink: 0; }
+  .dot.green { background: var(--green); box-shadow: 0 0 8px rgba(52, 211, 153, 0.7); }
+  .dot.amber { background: var(--amber); }
+  .dot.pulse { animation: pulse 1.6s infinite; }
+  @keyframes pulse {
+    0%, 100% { opacity: 1; transform: scale(1); }
+    50% { opacity: 0.45; transform: scale(0.85); }
+  }
+
+  /* Icon & Action Buttons */
+  .icon-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 5px;
+    height: 26px;
+    min-width: 26px;
+    padding: 0 7px;
+    border-radius: 6px;
+    border: 1px solid transparent;
+    background: transparent;
+    color: var(--text-secondary);
+    cursor: pointer;
+    font-size: 12px;
+    font-weight: 500;
+    font-family: inherit;
+    transition: background 0.12s, color 0.12s, border-color 0.12s;
+  }
+  .icon-btn:hover:not(:disabled) { background: var(--bg-hover); color: var(--text); }
+  .icon-btn:disabled { opacity: 0.38; cursor: not-allowed; }
+  .icon-btn.bordered { border-color: var(--border); background: var(--bg-surface); }
+  .icon-btn.bordered:hover:not(:disabled) { background: var(--bg-elev); border-color: var(--border-strong); }
+  .icon-btn.cta {
+    background: var(--cta-bg);
+    color: var(--cta-text);
+    border-color: transparent;
+    font-weight: 600;
+    padding: 0 11px;
+  }
+  .icon-btn.cta:hover:not(:disabled) { background: var(--cta-hover); color: var(--cta-text); }
+  .icon-btn.danger { background: var(--red-soft); color: var(--red); border-color: rgba(248,113,113,0.3); }
+  .icon-btn.danger:hover:not(:disabled) { background: rgba(248,113,113,0.24); }
+  .icon-btn.success { background: var(--green-soft); color: var(--green); border-color: rgba(52,211,153,0.3); }
+  .icon-btn.success:hover:not(:disabled) { background: rgba(52,211,153,0.22); }
+  .icon-btn.amber { background: var(--amber-soft); color: var(--amber); border-color: rgba(251,191,36,0.35); }
+
+  /* Workspace Grid */
+  .workspace {
+    display: flex;
+    min-height: 0;
+    min-width: 0;
+    overflow: hidden;
+  }
+
+  /* Activity Rail (Far Left, Cursor/VS Code style) */
+  .rail {
+    width: 46px;
+    flex-shrink: 0;
+    background: var(--bg-rail);
+    border-right: 1px solid var(--border);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    padding: 8px 0;
+    gap: 4px;
+  }
+  .rail-btn {
+    position: relative;
+    width: 34px;
+    height: 34px;
+    border-radius: 8px;
+    border: none;
+    background: transparent;
+    color: var(--text-muted);
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    transition: color 0.14s, background 0.14s;
+  }
+  .rail-btn:hover { color: var(--text-secondary); background: var(--bg-hover); }
+  .rail-btn.active { color: var(--text); background: var(--bg-active); }
+  .rail-btn.active::before {
+    content: "";
+    position: absolute;
+    left: -6px;
+    top: 8px;
+    bottom: 8px;
+    width: 2.5px;
+    border-radius: 0 3px 3px 0;
+    background: var(--text);
+  }
+
+  /* Resizable Side Panel */
+  .sidebar {
+    width: var(--sidebar-w);
+    min-width: 180px;
+    max-width: 420px;
+    flex-shrink: 0;
+    background: var(--bg-panel);
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+  }
+  .sidebar.collapsed { display: none; }
+  .pane-header {
+    height: 36px;
+    flex-shrink: 0;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0 12px;
+    border-bottom: 1px solid var(--border);
+    font-size: 11px;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    color: var(--text-secondary);
+  }
+  .sidebar-scroll { flex: 1; overflow-y: auto; padding: 8px; }
+
+  /* Drag Resizers */
+  .resizer {
+    width: 4px;
+    flex-shrink: 0;
+    cursor: col-resize;
+    background: transparent;
+    border-left: 1px solid var(--border);
+    transition: background 0.15s, border-color 0.15s;
+    position: relative;
+    z-index: 5;
+  }
+  .resizer:hover, .resizer.dragging {
+    background: rgba(129, 140, 248, 0.35);
+    border-left-color: var(--accent);
+  }
+
+  /* File Tree */
+  .search-box {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    background: var(--bg-editor);
+    border: 1px solid var(--border);
+    border-radius: 7px;
+    padding: 0 8px;
+    height: 28px;
+    margin-bottom: 8px;
+  }
+  .search-box input {
+    background: transparent;
+    border: none;
+    color: var(--text);
+    font-size: 12px;
+    width: 100%;
+    outline: none;
+  }
+  .search-box input::placeholder { color: var(--text-muted); }
+
+  .tree-dir {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    padding: 4px 6px;
+    border-radius: 5px;
+    cursor: pointer;
+    color: var(--text-secondary);
+    font-size: 12.5px;
+    font-weight: 500;
+    user-select: none;
+  }
+  .tree-dir:hover { background: var(--bg-hover); color: var(--text); }
+  .tree-children { padding-left: 13px; border-left: 1px solid rgba(255,255,255,0.05); margin-left: 9px; }
+  .tree-file {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    padding: 4px 7px;
+    border-radius: 5px;
+    cursor: pointer;
+    color: var(--text-secondary);
+    font-size: 12.5px;
+    transition: background 0.1s, color 0.1s;
+    min-width: 0;
+  }
+  .tree-file:hover { background: var(--bg-hover); color: var(--text); }
+  .tree-file.active { background: var(--bg-active); color: var(--text); font-weight: 500; }
+  .tree-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; }
+  .tree-ext { width: 7px; height: 7px; border-radius: 2px; flex-shrink: 0; }
+
+  /* Cards & Forms inside sidebar */
+  .group-label {
+    font-size: 10.5px;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    color: var(--text-muted);
+    margin: 12px 4px 6px;
+  }
+  .group-label:first-child { margin-top: 2px; }
+  .surface-card {
+    background: var(--bg-surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
+    padding: 10px;
+    margin-bottom: 8px;
+  }
+  .field {
+    width: 100%;
+    background: var(--bg-editor);
+    color: var(--text);
+    border: 1px solid var(--border);
+    border-radius: 7px;
+    padding: 6px 9px;
+    font-size: 12px;
+    font-family: inherit;
+    outline: none;
+    transition: border-color 0.15s;
+  }
+  .field:focus { border-color: var(--border-focus); }
+  .row-between {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 5px 0;
+    font-size: 12.5px;
+  }
+
+  /* Modern iOS/Linear Toggle Switch */
+  .switch { position: relative; width: 32px; height: 18px; flex-shrink: 0; }
+  .switch input { opacity: 0; width: 0; height: 0; }
+  .slider {
+    position: absolute; inset: 0; cursor: pointer;
+    background: rgba(255,255,255,0.12); border-radius: 999px; transition: 0.18s;
+  }
+  .slider::before {
+    content: ""; position: absolute; left: 2px; top: 2px; width: 14px; height: 14px;
+    border-radius: 50%; background: #d1d5db; transition: 0.18s;
+  }
+  .switch input:checked + .slider { background: var(--accent); }
+  .switch input:checked + .slider::before { transform: translateX(14px); background: #fff; }
+
+  .tag {
+    display: inline-flex; align-items: center; padding: 1px 6px; border-radius: 4px;
+    font-size: 10px; font-weight: 600; font-family: var(--font-mono); letter-spacing: 0.02em;
+  }
+  .tag.fixed { color: #c7d2fe; background: var(--accent-soft); }
+  .tag.active { color: var(--green); background: var(--green-soft); }
+  .tag.proposed { color: var(--amber); background: var(--amber-soft); }
+
+  /* Center Stage (Editor / Preview / Diff / State) */
+  .center {
+    flex: 1;
+    min-width: 280px;
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    background: var(--bg-editor);
+  }
+  .center-tabs {
+    height: 36px;
+    flex-shrink: 0;
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    padding: 0 10px;
+    background: var(--bg-panel);
+    border-bottom: 1px solid var(--border);
+  }
+  .ctab {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    height: 28px;
+    padding: 0 10px;
+    border-radius: 6px;
+    border: none;
+    background: transparent;
+    color: var(--text-secondary);
+    cursor: pointer;
+    font-size: 12px;
+    font-weight: 500;
+    font-family: inherit;
+    transition: background 0.12s, color 0.12s;
+  }
+  .ctab:hover { color: var(--text); background: var(--bg-hover); }
+  .ctab.active { color: var(--text); background: var(--bg-active); }
+
+  .stage-view { display: none; flex: 1; flex-direction: column; min-height: 0; }
+  .stage-view.active { display: flex; }
+
+  /* Code Editor with Line Gutter */
+  .subbar {
+    height: 36px;
+    flex-shrink: 0;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 0 12px;
+    background: var(--bg-editor);
+    border-bottom: 1px solid var(--border);
+    font-size: 12px;
+  }
+  .breadcrumb { font-family: var(--font-mono); font-size: 12px; color: var(--text-secondary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .editor-wrap {
+    flex: 1;
+    display: flex;
+    min-height: 0;
+    position: relative;
+    background: var(--bg-editor);
+  }
+  .gutter {
+    width: 50px;
+    flex-shrink: 0;
+    padding: 14px 10px 14px 0;
+    text-align: right;
+    font-family: var(--font-mono);
+    font-size: 12.5px;
+    line-height: 1.65;
+    color: var(--text-muted);
+    background: var(--bg-editor);
+    border-right: 1px solid rgba(255, 255, 255, 0.045);
+    user-select: none;
+    overflow: hidden;
+    font-variant-numeric: tabular-nums;
+  }
+  .code-input {
+    flex: 1;
+    width: 100%;
+    border: none;
+    outline: none;
+    resize: none;
+    padding: 14px 16px;
+    background: transparent;
+    color: #e4e7ee;
+    font-family: var(--font-mono);
+    font-size: 12.5px;
+    line-height: 1.65;
+    tab-size: 4;
+    white-space: pre;
+    overflow: auto;
+  }
+  .code-input::placeholder { color: var(--text-muted); font-family: var(--font-sans); }
+
+  /* Live Preview Browser Chrome */
+  .browser-bar {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 7px 12px;
+    background: var(--bg-panel);
+    border-bottom: 1px solid var(--border);
+    flex-wrap: wrap;
+  }
+  .url-omnibox {
+    flex: 1;
+    min-width: 200px;
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    height: 28px;
+    padding: 0 10px;
+    background: var(--bg-editor);
+    border: 1px solid var(--border);
+    border-radius: 7px;
+    font-family: var(--font-mono);
+    font-size: 11.5px;
+    color: var(--text-secondary);
+  }
+  .url-omnibox input {
+    flex: 1;
+    background: transparent;
+    border: none;
+    outline: none;
+    color: var(--text);
+    font-family: inherit;
+    font-size: 11.5px;
+  }
+  .preview-stage {
+    flex: 1;
+    display: flex;
+    align-items: stretch;
+    justify-content: center;
+    background: #08090c;
+    min-height: 0;
+    overflow: auto;
+  }
+  .preview-iframe {
+    width: 100%;
+    height: 100%;
+    border: none;
+    background: #ffffff;
+    transition: width 0.2s ease;
+  }
+  .preview-iframe.tablet { width: 820px; border-left: 1px solid var(--border); border-right: 1px solid var(--border); }
+  .preview-iframe.mobile { width: 390px; border-left: 1px solid var(--border); border-right: 1px solid var(--border); }
+
+  .empty-state {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 12px;
+    padding: 32px;
+    text-align: center;
+    color: var(--text-secondary);
+  }
+  .empty-icon {
+    width: 44px; height: 44px; border-radius: 12px;
+    background: var(--bg-surface); border: 1px solid var(--border);
+    display: inline-flex; align-items: center; justify-content: center; color: var(--text-secondary);
+  }
+
+  /* Diff & JSON views */
+  .mono-scroll {
+    flex: 1;
+    overflow: auto;
+    padding: 14px 16px;
+    font-family: var(--font-mono);
+    font-size: 12px;
+    line-height: 1.6;
+    white-space: pre-wrap;
+    word-break: break-word;
+    color: var(--text-secondary);
+  }
+  .d-add { display: block; color: #6ee7b7; background: rgba(16, 185, 129, 0.11); padding: 0 4px; border-radius: 2px; }
+  .d-del { display: block; color: #fca5a5; background: rgba(239, 68, 68, 0.11); padding: 0 4px; border-radius: 2px; }
+  .d-hunk { display: block; color: #93c5fd; margin-top: 6px; }
+
+  /* Right Pane: Cursor Composer / Codex Agent */
+  .chat-pane {
+    width: var(--chat-w);
+    min-width: 320px;
+    max-width: 680px;
+    flex-shrink: 0;
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    background: var(--bg-panel);
+  }
+  .chat-feed {
+    flex: 1;
+    overflow-y: auto;
+    padding: 16px 14px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .chat-feed > * { flex-shrink: 0; }
+
+  /* Codex-style Welcome Hero */
+  .welcome {
+    margin: auto 0;
+    padding: 20px 10px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    text-align: center;
+    gap: 14px;
+  }
+  .welcome-badge {
+    width: 40px; height: 40px; border-radius: 12px;
+    background: radial-gradient(circle at 30% 20%, rgba(129,140,248,0.28), rgba(22,24,30,0.95));
+    border: 1px solid var(--border-strong);
+    display: flex; align-items: center; justify-content: center; color: #e0e7ff;
+  }
+  .welcome h2 { font-size: 17px; font-weight: 600; letter-spacing: -0.02em; color: var(--text); }
+  .welcome p { font-size: 12.5px; color: var(--text-secondary); max-width: 320px; line-height: 1.6; }
+  .starters { display: flex; flex-direction: column; gap: 6px; width: 100%; max-width: 350px; margin-top: 4px; }
+  .starter-btn {
+    text-align: left;
+    padding: 9px 12px;
+    border-radius: 9px;
+    border: 1px solid var(--border);
+    background: var(--bg-surface);
+    color: var(--text-secondary);
+    font-size: 12.5px;
+    font-family: inherit;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    transition: border-color 0.14s, background 0.14s, color 0.14s;
+  }
+  .starter-btn:hover { background: var(--bg-elev); border-color: var(--border-strong); color: var(--text); }
+
+  /* Chat Messages */
+  .bubble-user {
+    align-self: flex-end;
+    max-width: 90%;
+    background: var(--bg-elev);
+    border: 1px solid var(--border-strong);
+    border-radius: 12px 12px 4px 12px;
+    padding: 9px 13px;
+    font-size: 13px;
+    line-height: 1.55;
+    color: var(--text);
+    white-space: pre-wrap;
+    word-break: break-word;
+  }
+  .bubble-steer {
+    align-self: flex-end;
+    max-width: 90%;
+    background: var(--amber-soft);
+    border: 1px solid rgba(251, 191, 36, 0.35);
+    border-radius: 12px 12px 4px 12px;
+    padding: 8px 12px;
+    font-size: 12.5px;
+    color: #fde68a;
+  }
+  .meta-line {
+    font-size: 10.5px;
+    font-weight: 600;
+    color: var(--text-muted);
+    letter-spacing: 0.03em;
+    text-transform: uppercase;
+    margin-bottom: 4px;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+
+  .assistant-block {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    padding: 2px 2px;
+  }
+  .prose {
+    font-size: 13.5px;
+    line-height: 1.65;
+    color: #e4e7ee;
+    word-break: break-word;
+  }
+  .prose p { margin-bottom: 8px; }
+  .prose p:last-child { margin-bottom: 0; }
+  .prose code {
+    font-family: var(--font-mono);
+    font-size: 12px;
+    background: rgba(255, 255, 255, 0.07);
+    border: 1px solid rgba(255, 255, 255, 0.06);
+    padding: 1px 5px;
+    border-radius: 4px;
+    color: #c7d2fe;
+  }
+  .prose pre {
+    background: var(--bg-editor);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 10px 12px;
+    margin: 8px 0;
+    overflow-x: auto;
+    font-family: var(--font-mono);
+    font-size: 12px;
+    line-height: 1.55;
+  }
+  .prose pre code { background: none; border: none; padding: 0; color: #dbe1ec; }
+  .prose ul { padding-left: 18px; margin: 6px 0; }
+  .prose li { margin: 2px 0; }
+
+  /* Phase Divider */
+  .phase-sep {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    color: var(--text-muted);
+    font-size: 11px;
+    font-weight: 500;
+    font-family: var(--font-mono);
+    margin: 4px 0;
+  }
+  .phase-sep::before, .phase-sep::after { content: ""; flex: 1; height: 1px; background: var(--border); }
+
+  /* Cursor-style Compact Tool Step */
+  .tool-step {
+    background: var(--bg-surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    overflow: hidden;
+    transition: border-color 0.14s;
+  }
+  .tool-step:hover { border-color: var(--border-strong); }
+  .tool-step.err { border-color: rgba(248, 113, 113, 0.38); }
+  .tool-head {
+    width: 100%;
+    border: none;
+    background: transparent;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    padding: 7px 10px;
+    font-size: 12px;
+    font-family: inherit;
+    color: var(--text-secondary);
+    text-align: left;
+    user-select: none;
+  }
+  .tool-head:hover { background: var(--bg-hover); }
+  .tool-chev { transition: transform 0.14s; color: var(--text-muted); flex-shrink: 0; }
+  .tool-step.open .tool-chev { transform: rotate(90deg); }
+  .tool-name { font-family: var(--font-mono); font-size: 11.5px; font-weight: 500; color: var(--text); flex-shrink: 0; }
+  .file-pill {
+    font-family: var(--font-mono);
+    font-size: 11px;
+    padding: 1px 6px;
+    border-radius: 4px;
+    background: rgba(129, 140, 248, 0.12);
+    color: #c7d2fe;
+    cursor: pointer;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    max-width: 190px;
+  }
+  .file-pill:hover { background: rgba(129, 140, 248, 0.24); }
+  .tool-body {
+    display: none;
+    padding: 9px 11px;
+    border-top: 1px solid var(--border);
+    background: var(--bg-editor);
+    font-family: var(--font-mono);
+    font-size: 11.5px;
+    line-height: 1.55;
+    color: var(--text-secondary);
+    white-space: pre-wrap;
+    word-break: break-word;
+    max-height: 240px;
+    overflow-y: auto;
+  }
+  .tool-step.open .tool-body { display: block; }
+
+  /* Notice & Approval Cards */
+  .notice-card {
+    border-radius: 10px;
+    padding: 10px 12px;
+    font-size: 12.5px;
+    border: 1px solid var(--border);
+    background: var(--bg-surface);
+  }
+  .notice-card.error { border-color: rgba(248,113,113,0.4); background: var(--red-soft); color: #fecaca; }
+  .notice-card.approval { border-color: rgba(251,191,36,0.45); background: var(--amber-soft); }
+  .notice-card.preview-note { border-color: rgba(52,211,153,0.35); background: var(--green-soft); color: #d1fae5; }
+
+  /* Floating Composer Card (Signature Cursor / Codex Look) */
+  .composer-dock {
+    padding: 10px 12px 12px;
+    background: var(--bg-panel);
+    border-top: 1px solid var(--border);
+  }
+  .composer-card {
+    background: var(--bg-surface);
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius-lg);
+    padding: 10px 11px 8px;
+    transition: border-color 0.15s, box-shadow 0.15s;
+  }
+  .composer-card:focus-within {
+    border-color: var(--border-focus);
+    box-shadow: 0 0 0 3px rgba(129, 140, 248, 0.12);
+  }
+  .composer-input {
+    width: 100%;
+    min-height: 54px;
+    max-height: 180px;
+    background: transparent;
+    border: none;
+    outline: none;
+    resize: none;
+    color: var(--text);
+    font-family: inherit;
+    font-size: 13.5px;
+    line-height: 1.55;
+  }
+  .composer-input::placeholder { color: var(--text-muted); }
+  .composer-footer {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    margin-top: 8px;
+    padding-top: 7px;
+    border-top: 1px solid rgba(255, 255, 255, 0.05);
+  }
+  .composer-pills { display: flex; align-items: center; gap: 5px; flex-wrap: wrap; }
+  .mini-select {
+    height: 24px;
+    background: var(--bg-elev);
+    color: var(--text-secondary);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 0 6px;
+    font-size: 11px;
+    font-weight: 500;
+    font-family: inherit;
+    cursor: pointer;
+    outline: none;
+  }
+  .mini-select:hover { color: var(--text); border-color: var(--border-strong); }
+  .mini-select option { background: var(--bg-surface); color: var(--text); }
+  .mini-check {
+    display: inline-flex; align-items: center; gap: 4px; height: 24px; padding: 0 7px;
+    border-radius: 6px; font-size: 11px; color: var(--text-secondary);
+    background: var(--bg-elev); border: 1px solid var(--border); cursor: pointer; user-select: none;
+  }
+  .mini-check input { accent-color: var(--accent); cursor: pointer; }
+
+  .send-circle {
+    height: 28px;
+    padding: 0 11px;
+    border-radius: 8px;
+    border: none;
+    background: var(--cta-bg);
+    color: var(--cta-text);
+    font-size: 12px;
+    font-weight: 600;
+    font-family: inherit;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    transition: background 0.14s, transform 0.08s;
+  }
+  .send-circle:hover { background: var(--cta-hover); }
+  .send-circle:active { transform: scale(0.97); }
+  .send-circle.steer { background: var(--amber); color: #111; }
+
+  /* Bottom Status Bar (VS Code / Cursor 26px bar) */
+  .statusbar {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    padding: 0 12px;
+    background: var(--bg-rail);
+    border-top: 1px solid var(--border);
+    font-size: 11px;
+    color: var(--text-secondary);
+    font-variant-numeric: tabular-nums;
+    user-select: none;
+  }
+  .sb-item { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
+  .sb-item.mono { font-family: var(--font-mono); }
+
+  /* Modal & Toast */
+  .modal-backdrop {
+    position: fixed; inset: 0; background: rgba(0, 0, 0, 0.62); backdrop-filter: blur(4px);
+    display: none; align-items: center; justify-content: center; z-index: 50;
+  }
+  .modal-backdrop.open { display: flex; }
+  .modal {
+    width: 380px; max-width: 92vw;
+    background: var(--bg-surface); border: 1px solid var(--border-strong);
+    border-radius: var(--radius-lg); padding: 18px; box-shadow: 0 24px 60px rgba(0,0,0,0.6);
+  }
+  .modal h3 { font-size: 14.5px; font-weight: 600; margin-bottom: 6px; }
+  .modal p { font-size: 12px; color: var(--text-secondary); margin-bottom: 12px; }
+  .toast-wrap {
+    position: fixed; bottom: 38px; left: 50%; transform: translateX(-50%);
+    display: flex; flex-direction: column; gap: 6px; z-index: 60; pointer-events: none;
+  }
+  .toast {
+    background: var(--bg-elev); border: 1px solid var(--border-strong);
+    color: var(--text); padding: 7px 14px; border-radius: 999px;
+    font-size: 12px; box-shadow: 0 10px 30px rgba(0,0,0,0.45);
+  }
+</style>
+</head>
+<body>
+<div class="shell">
+  <!-- TOP TITLEBAR -->
+  <header class="titlebar">
+    <div class="logo">
+      <span class="logo-mark">
+        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
+      </span>
+      <span>Harness</span>
+      <span style="color:var(--text-muted);font-weight:500;">v2</span>
+    </div>
+
+    <span class="divider-v"></span>
+
+    <div class="ws-picker" title="Active Workspace">
+      <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="var(--text-muted)" stroke-width="2"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>
+      <select id="workspaceSelect"></select>
+      <button class="icon-btn" id="newWsBtn" title="New Workspace" style="height:22px;min-width:22px;padding:0 4px;">
+        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+      </button>
+    </div>
+
+    <span class="chip mono clickable" id="previewPill" title="Open Isolated Loopback App Preview">
+      <span class="dot" id="previewDot"></span>
+      <span id="previewPillText">Preview Off</span>
+    </span>
+
+    <span class="spacer"></span>
+
+    <span class="chip" id="runStatePill">
+      <span class="dot" id="runStateDot"></span>
+      <span id="runStateText">Ready</span>
+    </span>
+
+    <span class="chip mono accent" id="uiAddrPill" title="Fixed Loopback Workbench Address">127.0.0.1:8787</span>
+  </header>
+
+  <!-- MAIN WORKSPACE -->
+  <div class="workspace">
+    <!-- ACTIVITY RAIL -->
+    <nav class="rail">
+      <button class="rail-btn active" data-side="files" title="Explorer">
+        <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7v10a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-6l-2-2H5a2 2 0 0 0-2 2z"/></svg>
+      </button>
+      <button class="rail-btn" data-side="memory" title="Persistent Memory">
+        <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2a4 4 0 0 0-4 4v2H6a2 2 0 0 0-2 2v8a4 4 0 0 0 4 4h8a4 4 0 0 0 4-4v-8a2 2 0 0 0-2-2h-2V6a4 4 0 0 0-4-4z"/><circle cx="9.5" cy="14" r="1"/><circle cx="14.5" cy="14" r="1"/></svg>
+      </button>
+      <button class="rail-btn" data-side="controls" title="Ports & Runtime Config">
+        <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.604.852.997 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+      </button>
+    </nav>
+
+    <!-- SIDEBAR PANEL -->
+    <aside class="sidebar" id="sidebar">
+      <!-- Explorer -->
+      <div id="side-files" style="display:flex;flex-direction:column;height:100%;">
+        <div class="pane-header">
+          <span>Explorer</span>
+          <div style="display:flex;gap:2px;">
+            <button class="icon-btn" id="refreshFilesBtn" title="Refresh Files" style="height:22px;min-width:22px;padding:0;">
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>
+            </button>
+            <button class="icon-btn" id="openDiffBtn" title="Git Diff" style="height:22px;min-width:22px;padding:0;">
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="18" cy="18" r="3"/><circle cx="6" cy="6" r="3"/><path d="M13 6h3a2 2 0 0 1 2 2v7"/><line x1="6" y1="9" x2="6" y2="21"/></svg>
+            </button>
+          </div>
+        </div>
+        <div class="sidebar-scroll">
+          <div class="search-box">
+            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="var(--text-muted)" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+            <input type="text" id="fileFilter" placeholder="Filter files..." />
+          </div>
+          <div id="fileTree"></div>
+        </div>
+      </div>
+
+      <!-- Memory -->
+      <div id="side-memory" style="display:none;flex-direction:column;height:100%;">
+        <div class="pane-header">
+          <span>Memory Store</span>
+          <button class="icon-btn success" id="approveMemBtn" style="height:22px;font-size:11px;padding:0 7px;">Approve All</button>
+        </div>
+        <div class="sidebar-scroll">
+          <div class="surface-card">
+            <div style="font-size:12px;font-weight:600;margin-bottom:8px;">Add Preference / Rule</div>
+            <div style="display:flex;flex-direction:column;gap:7px;">
+              <select id="memScope" class="field">
+                <option value="repo">Repo (.harness/repo_memory.json)</option>
+                <option value="user">User (~/.harness_v2/user_preferences.json)</option>
+                <option value="episodic">Episodic (path-scoped lessons)</option>
+              </select>
+              <input type="text" id="memKey" class="field" placeholder="Key (e.g. pkg_manager)" />
+              <input type="text" id="memVal" class="field" placeholder="Value (e.g. pnpm)" />
+              <button class="icon-btn cta" id="saveMemBtn" style="width:100%;height:28px;">Save Preference</button>
+            </div>
+          </div>
+          <div id="memoryList"></div>
+        </div>
+      </div>
+
+      <!-- Ports & Controls -->
+      <div id="side-controls" style="display:none;flex-direction:column;height:100%;">
+        <div class="pane-header"><span>Ports &amp; Runtime</span></div>
+        <div class="sidebar-scroll">
+          <div class="group-label">Loopback 127.0.0.1 Isolation</div>
+          <div class="surface-card" id="portsPanel"></div>
+
+          <div class="group-label">Harness Components (Ablation)</div>
+          <div class="surface-card">
+            <div class="row-between"><span>Planner</span><label class="switch"><input type="checkbox" id="optPlanner" checked /><span class="slider"></span></label></div>
+            <div class="row-between"><span>Contract Negotiation</span><label class="switch"><input type="checkbox" id="optContract" checked /><span class="slider"></span></label></div>
+            <div class="row-between"><span>External Evaluator</span><label class="switch"><input type="checkbox" id="optEvaluator" checked /><span class="slider"></span></label></div>
+            <div class="row-between"><span>Obs Masking (Stage 1)</span><label class="switch"><input type="checkbox" id="optMasking" checked /><span class="slider"></span></label></div>
+            <div class="row-between"><span>Anxiety Guard</span><label class="switch"><input type="checkbox" id="optAnxiety" checked /><span class="slider"></span></label></div>
+          </div>
+
+          <div class="group-label">Safety &amp; Budget</div>
+          <div class="surface-card">
+            <div class="row-between"><span>Approve Risky Shell Cmds</span><label class="switch"><input type="checkbox" id="optInteractive" /><span class="slider"></span></label></div>
+            <div class="row-between"><span>Auto-Launch App Preview</span><label class="switch"><input type="checkbox" id="optAutoPreview" checked /><span class="slider"></span></label></div>
+            <div class="row-between" style="margin-top:4px;">
+              <span>Budget Cap (USD)</span>
+              <input type="number" id="optMaxCost" class="field" step="0.1" min="0" placeholder="Unlimited" style="width:92px;padding:4px 7px;" />
+            </div>
+            <div class="row-between" style="margin-top:4px;">
+              <span>Max Steps / Session</span>
+              <input type="number" id="optMaxIter" class="field" step="10" min="0" placeholder="60" style="width:92px;padding:4px 7px;" />
+            </div>
+          </div>
+        </div>
+      </div>
+    </aside>
+
+    <div class="resizer" id="leftResizer"></div>
+
+    <!-- CENTER STAGE -->
+    <main class="center">
+      <div class="center-tabs">
+        <button class="ctab active" data-center="code">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="16 18 22 12 16 6"/><polyline points="8 6 2 12 8 18"/></svg>
+          Editor
+        </button>
+        <button class="ctab" data-center="preview">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="3" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg>
+          Preview
+        </button>
+        <button class="ctab" data-center="diff">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="18" cy="18" r="3"/><circle cx="6" cy="6" r="3"/><path d="M13 6h3a2 2 0 0 1 2 2v7"/><line x1="6" y1="9" x2="6" y2="21"/></svg>
+          Diff
+        </button>
+        <button class="ctab" data-center="protocol">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>
+          Protocol
+        </button>
+      </div>
+
+      <!-- Code Editor View -->
+      <section class="stage-view active" id="center-code">
+        <div class="subbar">
+          <span class="breadcrumb" id="currentFileLabel">No file open</span>
+          <span id="dirtyDot" style="display:none;color:var(--amber);font-size:10px;">●</span>
+          <span class="spacer"></span>
+          <span id="saveStatus" style="font-size:11px;color:var(--green);"></span>
+          <button class="icon-btn bordered" id="reloadFileBtn" disabled>Reload</button>
+          <button class="icon-btn cta" id="saveFileBtn" disabled>Save</button>
+        </div>
+        <div class="editor-wrap">
+          <div class="gutter" id="editorGutter">1</div>
+          <textarea class="code-input" id="codeEditor" spellcheck="false" placeholder="Select a file from the Explorer on the left, or ask Harness on the right to create one."></textarea>
+        </div>
+      </section>
+
+      <!-- Live Preview View -->
+      <section class="stage-view" id="center-preview">
+        <div class="browser-bar">
+          <button class="icon-btn bordered" id="reloadPreviewBtn" title="Reload Preview" disabled>
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>
+          </button>
+          <div class="url-omnibox">
+            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="var(--green)" stroke-width="2"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+            <input type="text" id="previewCmdInput" placeholder="Auto-detect Vite / index.html, or enter custom start command..." />
+          </div>
+          <div style="display:flex;gap:3px;">
+            <button class="icon-btn bordered vp-btn active" data-vp="desktop" title="Desktop">Desktop</button>
+            <button class="icon-btn bordered vp-btn" data-vp="tablet" title="Tablet">Tablet</button>
+            <button class="icon-btn bordered vp-btn" data-vp="mobile" title="Mobile">Mobile</button>
+          </div>
+          <button class="icon-btn success" id="startPreviewBtn">Start</button>
+          <button class="icon-btn danger" id="stopPreviewBtn" disabled>Stop</button>
+          <a class="icon-btn bordered" id="openPreviewLink" href="#" target="_blank" style="text-decoration:none;display:none;">Open ↗</a>
+        </div>
+        <div class="preview-stage">
+          <div id="previewEmpty" class="empty-state">
+            <div class="empty-icon">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="2" y="3" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg>
+            </div>
+            <div style="font-size:14.5px;font-weight:600;color:var(--text);">Isolated Loopback Preview</div>
+            <div style="max-width:420px;font-size:12.5px;line-height:1.65;">
+              Generated web apps always launch on <code style="font-family:var(--font-mono);color:#c7d2fe;">127.0.0.1</code> using a fresh free port — never conflicting with the fixed Workbench port (<code id="reservedPortHint" style="font-family:var(--font-mono);color:#c7d2fe;">8787</code>) or other occupied ports.
+            </div>
+            <button class="icon-btn cta" id="startPreviewBigBtn" style="height:32px;padding:0 14px;margin-top:4px;">Launch Preview Server</button>
+          </div>
+          <iframe class="preview-iframe" id="previewFrame" style="display:none;"></iframe>
+        </div>
+      </section>
+
+      <!-- Git Diff View -->
+      <section class="stage-view" id="center-diff">
+        <div class="subbar">
+          <span class="breadcrumb" id="gitStatusSummary">Workspace diff</span>
+          <span class="spacer"></span>
+          <button class="icon-btn bordered" id="refreshDiffBtn">Refresh</button>
+        </div>
+        <div class="mono-scroll" id="diffOutput">Open this tab after edits to inspect git diff.</div>
+      </section>
+
+      <!-- Protocol & State View -->
+      <section class="stage-view" id="center-protocol">
+        <div class="subbar">
+          <span class="breadcrumb">.harness/state.json &amp; durable checkpoint</span>
+          <span class="spacer"></span>
+          <button class="icon-btn bordered" id="refreshStateBtn">Refresh</button>
+        </div>
+        <pre class="mono-scroll" id="protocolOutput">{}</pre>
+      </section>
+    </main>
+
+    <div class="resizer" id="rightResizer"></div>
+
+    <!-- RIGHT COMPOSER / AGENT CHAT -->
+    <aside class="chat-pane" id="chatPane">
+      <div class="pane-header">
+        <span>Agent Composer</span>
+        <div style="display:flex;gap:4px;">
+          <button class="icon-btn amber" id="continueRunBtn" style="display:none;height:22px;font-size:11px;padding:0 8px;">Continue</button>
+          <button class="icon-btn danger" id="stopRunBtn" style="display:none;height:22px;font-size:11px;padding:0 8px;">Pause</button>
+          <button class="icon-btn" id="clearChatBtn" title="Clear Chat View" style="height:22px;min-width:22px;padding:0;">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/></svg>
+          </button>
+        </div>
+      </div>
+
+      <div class="chat-feed" id="chatFeed">
+        <div class="welcome" id="welcomeHero">
+          <div class="welcome-badge">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
+          </div>
+          <h2>What shall we build?</h2>
+          <p>Cursor / Codex-style runtime with live steering, durable checkpoints, and automatic 127.0.0.1 isolated port previews.</p>
+          <div class="starters">
+            <button class="starter-btn" data-prompt="生成一个简洁高级、支持自定义专注时长和音效提示的交互式番茄钟单页应用，并自动启动预览">
+              <span>构建交互式番茄钟网页</span>
+              <span style="color:var(--text-muted);">→</span>
+            </button>
+            <button class="starter-btn" data-prompt="检查当前工作区的文件结构与核心代码逻辑，给出简明总结（只读检查）">
+              <span>只读检查当前工作区代码</span>
+              <span style="color:var(--text-muted);">→</span>
+            </button>
+            <button class="starter-btn" data-prompt="Build a clean dark-mode interactive Periodic Table web app with element search, category filters, and detail drawer">
+              <span>Build Interactive Periodic Table</span>
+              <span style="color:var(--text-muted);">→</span>
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Floating Composer Card -->
+      <div class="composer-dock">
+        <div class="composer-card">
+          <textarea class="composer-input" id="promptInput" placeholder="Describe what to build, refactor, or inspect… (Ctrl+Enter to send)"></textarea>
+          <div class="composer-footer">
+            <div class="composer-pills">
+              <select id="modeSelect" class="mini-select" title="Routing Mode">
+                <option value="auto">Auto</option>
+                <option value="fast">Fast</option>
+                <option value="balanced">Balanced</option>
+                <option value="thorough">Thorough</option>
+              </select>
+              <select id="profileSelect" class="mini-select" title="Profile">
+                <option value="">Profile: Auto</option>
+              </select>
+              <label class="mini-check" title="Create an isolated new workspace directory for this run">
+                <input type="checkbox" id="optNewWs" /> New WS
+              </label>
+            </div>
+            <button class="send-circle" id="sendBtn">
+              <span id="sendBtnLabel">Run</span>
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="19" x2="12" y2="5"/><polyline points="5 12 12 5 19 12"/></svg>
+            </button>
+          </div>
+        </div>
+      </div>
+    </aside>
+  </div>
+
+  <!-- BOTTOM STATUS BAR -->
+  <footer class="statusbar">
+    <span class="sb-item mono"><span class="dot green" id="sseDot"></span><span id="sbUiAddr">127.0.0.1:8787</span></span>
+    <span class="sb-item mono" id="sbWorkspace" style="overflow:hidden;text-overflow:ellipsis;max-width:340px;"></span>
+    <span class="spacer"></span>
+    <span class="sb-item mono" id="sbTokens">0 tok</span>
+    <span class="sb-item mono" id="sbCache">cache 0.0%</span>
+    <span class="sb-item mono" id="sbCost">$0.0000</span>
+    <span class="sb-item mono" id="sbModel" style="color:var(--text-secondary);"></span>
+  </footer>
+</div>
+
+<!-- NEW WORKSPACE MODAL -->
+<div class="modal-backdrop" id="wsModal">
+  <div class="modal">
+    <h3>Create Workspace</h3>
+    <p>Create a fresh isolated project folder inside the Harness workspace root.</p>
+    <input type="text" id="newWsName" class="field" placeholder="e.g. pomodoro-app" style="margin-bottom:14px;" />
+    <div style="display:flex;justify-content:flex-end;gap:8px;">
+      <button class="icon-btn bordered" id="cancelWsModal">Cancel</button>
+      <button class="icon-btn cta" id="confirmWsModal">Create</button>
+    </div>
+  </div>
+</div>
+
+<div class="toast-wrap" id="toastWrap"></div>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const state = {
+  running: false,
+  currentFile: null,
+  originalContent: "",
+  allFiles: [],
+  collapsedDirs: new Set(),
+  previewUrl: null,
+  uiPort: 8787,
+  seenSeq: 0,
+};
+
+function esc(s) {
+  return String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+}
+
+function toast(msg) {
+  const el = document.createElement("div");
+  el.className = "toast";
+  el.textContent = msg;
+  $("toastWrap").appendChild(el);
+  setTimeout(() => el.remove(), 2600);
+}
+
+async function api(path, opts = {}) {
+  const res = await fetch(path, {
+    headers: { "Content-Type": "application/json", ...(opts.headers || {}) },
+    ...opts,
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+  return data;
+}
+
+/* Lightweight safe Markdown formatter for assistant prose */
+function renderMarkdown(text) {
+  const parts = String(text || "").split(/(```[\s\S]*?```)/g);
+  return parts.map((chunk) => {
+    if (chunk.startsWith("```") && chunk.endsWith("```")) {
+      const inner = chunk.slice(3, -3).replace(/^[a-zA-Z0-9_-]+\n/, "");
+      return `<pre><code>${esc(inner)}</code></pre>`;
+    }
+    const inlineFmt = (s) => esc(s)
+      .replace(/`([^`\n]+)`/g, "<code>$1</code>")
+      .replace(/\*\*([^*\n]+)\*\*/g, "<strong>$1</strong>")
+      .replace(/(https?:\/\/127\.0\.0\.1:\d+[^\s<]*)/g, '<a href="$1" target="_blank" style="color:#6ee7b7;font-family:var(--font-mono);text-decoration:underline;">$1</a>');
+
+    const lines = chunk.split("\n");
+    const out = [];
+    let listBuf = [];
+    const flushList = () => {
+      if (listBuf.length) {
+        out.push("<ul>" + listBuf.map((li) => `<li>${inlineFmt(li)}</li>`).join("") + "</ul>");
+        listBuf = [];
+      }
+    };
+    for (const line of lines) {
+      const hm = line.match(/^(#{1,3})\s+(.*)$/);
+      const lm = line.match(/^\s*[-*•]\s+(.*)$/);
+      if (hm) {
+        flushList();
+        const sz = hm[1].length === 1 ? "15px" : hm[1].length === 2 ? "14px" : "13.5px";
+        out.push(`<div style="font-size:${sz};font-weight:600;color:var(--text);margin:10px 0 4px;letter-spacing:-0.01em;">${inlineFmt(hm[2])}</div>`);
+      } else if (lm) {
+        listBuf.push(lm[1]);
+      } else if (!line.trim()) {
+        flushList();
+      } else {
+        flushList();
+        out.push(`<p>${inlineFmt(line)}</p>`);
+      }
+    }
+    flushList();
+    return out.join("");
+  }).join("");
+}
+
+/* Activity rail & sidebar collapse */
+let activeSide = "files";
+document.querySelectorAll(".rail-btn").forEach((btn) => {
+  btn.onclick = () => {
+    const target = btn.dataset.side;
+    const sidebar = $("sidebar");
+    if (activeSide === target && !sidebar.classList.contains("collapsed")) {
+      sidebar.classList.add("collapsed");
+      btn.classList.remove("active");
+      return;
+    }
+    sidebar.classList.remove("collapsed");
+    activeSide = target;
+    document.querySelectorAll(".rail-btn").forEach((b) => b.classList.toggle("active", b.dataset.side === target));
+    ["files", "memory", "controls"].forEach((k) => {
+      $(`side-${k}`).style.display = k === target ? "flex" : "none";
+    });
+    if (target === "memory") loadMemory();
+    if (target === "controls") refreshStatus();
+  };
+});
+
+/* Center tabs */
+function switchCenter(tabName) {
+  document.querySelectorAll("[data-center]").forEach((b) => b.classList.toggle("active", b.dataset.center === tabName));
+  ["code", "preview", "diff", "protocol"].forEach((k) => {
+    $(`center-${k}`).classList.toggle("active", k === tabName);
+  });
+  if (tabName === "diff") loadDiff();
+  if (tabName === "protocol") loadProtocolState();
+}
+document.querySelectorAll("[data-center]").forEach((btn) => {
+  btn.onclick = () => switchCenter(btn.dataset.center);
+});
+
+/* Draggable pane resizers */
+function setupResizer(resizerEl, onDrag) {
+  resizerEl.addEventListener("mousedown", (e) => {
+    e.preventDefault();
+    resizerEl.classList.add("dragging");
+    document.body.style.cursor = "col-resize";
+    const move = (ev) => onDrag(ev.clientX);
+    const up = () => {
+      resizerEl.classList.remove("dragging");
+      document.body.style.cursor = "";
+      window.removeEventListener("mousemove", move);
+      window.removeEventListener("mouseup", up);
+    };
+    window.addEventListener("mousemove", move);
+    window.addEventListener("mouseup", up);
+  });
+}
+setupResizer($("leftResizer"), (x) => {
+  const w = Math.max(180, Math.min(420, x - 46));
+  document.documentElement.style.setProperty("--sidebar-w", `${w}px`);
+});
+setupResizer($("rightResizer"), (x) => {
+  const w = Math.max(320, Math.min(680, window.innerWidth - x));
+  document.documentElement.style.setProperty("--chat-w", `${w}px`);
+});
+
+/* Editor line gutter sync */
+function updateGutter() {
+  const lines = ($("codeEditor").value.match(/\n/g) || []).length + 1;
+  let buf = "";
+  for (let i = 1; i <= lines; i++) buf += i + "\n";
+  $("editorGutter").textContent = buf;
+  $("dirtyDot").style.display = state.currentFile && $("codeEditor").value !== state.originalContent ? "inline" : "none";
+}
+$("codeEditor").addEventListener("input", updateGutter);
+$("codeEditor").addEventListener("scroll", () => { $("editorGutter").scrollTop = $("codeEditor").scrollTop; });
+
+/* Hierarchical File Tree */
+function extColor(name) {
+  const ext = (name.split(".").pop() || "").toLowerCase();
+  const map = { py: "#60a5fa", ts: "#38bdf8", tsx: "#38bdf8", js: "#fbbf24", jsx: "#fbbf24", html: "#fb923c", css: "#c084fc", json: "#a3e635", md: "#94a3b8", sh: "#34d399" };
+  return map[ext] || "#64748b";
+}
+
+function renderFileTree() {
+  const q = ($("fileFilter").value || "").trim().toLowerCase();
+  const filtered = q ? state.allFiles.filter((f) => f.path.toLowerCase().includes(q)) : state.allFiles;
+  const container = $("fileTree");
+  if (!filtered.length) {
+    container.innerHTML = `<div style="color:var(--text-muted);padding:12px 6px;font-size:12px;text-align:center;">${state.allFiles.length ? "No matching files" : "Workspace is empty"}</div>`;
+    return;
+  }
+
+  // Build nested folder tree
+  const root = { dirs: {}, files: [] };
+  for (const f of filtered) {
+    const segs = f.path.split("/");
+    let node = root;
+    for (let i = 0; i < segs.length - 1; i++) {
+      node.dirs[segs[i]] = node.dirs[segs[i]] || { dirs: {}, files: [] };
+      node = node.dirs[segs[i]];
+    }
+    node.files.push({ name: segs[segs.length - 1], path: f.path, size: f.size });
+  }
+
+  function renderNode(node, prefix = "") {
+    let html = "";
+    for (const dirName of Object.keys(node.dirs).sort()) {
+      const full = prefix ? `${prefix}/${dirName}` : dirName;
+      const collapsed = state.collapsedDirs.has(full) && !q;
+      html += `
+        <div class="tree-dir" data-dir="${esc(full)}">
+          <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" style="transform:rotate(${collapsed ? "-90" : "0"}deg);transition:0.12s;"><polyline points="6 9 12 15 18 9"/></svg>
+          <span class="tree-name">${esc(dirName)}</span>
+        </div>
+        <div class="tree-children" style="display:${collapsed ? "none" : "block"};">${renderNode(node.dirs[dirName], full)}</div>
+      `;
+    }
+    for (const f of node.files) {
+      html += `
+        <div class="tree-file ${state.currentFile === f.path ? "active" : ""}" data-path="${esc(f.path)}">
+          <span class="tree-ext" style="background:${extColor(f.name)};"></span>
+          <span class="tree-name" title="${esc(f.path)}">${esc(f.name)}</span>
+        </div>
+      `;
+    }
+    return html;
+  }
+
+  container.innerHTML = renderNode(root);
+  container.querySelectorAll(".tree-dir").forEach((el) => {
+    el.onclick = () => {
+      const d = el.dataset.dir;
+      if (state.collapsedDirs.has(d)) state.collapsedDirs.delete(d);
+      else state.collapsedDirs.add(d);
+      renderFileTree();
+    };
+  });
+  container.querySelectorAll(".tree-file").forEach((el) => {
+    el.onclick = () => openFile(el.dataset.path);
+  });
+}
+$("fileFilter").addEventListener("input", renderFileTree);
+
+/* Status, Telemetry & Ports */
+async function refreshStatus() {
+  try {
+    const s = await api("/api/status");
+    state.running = !!s.running;
+    state.uiPort = s.ui.port;
+    const uiAddr = `${s.ui.host}:${s.ui.port}`;
+    $("uiAddrPill").textContent = uiAddr;
+    $("sbUiAddr").textContent = `UI ${uiAddr}`;
+    $("reservedPortHint").textContent = String(s.ui.port);
+    $("sbWorkspace").textContent = s.workspace;
+    $("sbModel").textContent = s.model || "";
+
+    const pill = $("runStatePill");
+    const dot = $("runStateDot");
+    const txt = $("runStateText");
+    const sendBtn = $("sendBtn");
+
+    if (s.running) {
+      pill.className = "chip live";
+      dot.className = "dot green pulse";
+      txt.textContent = `Running · ${(s.current_run && s.current_run.mode) || "agent"}`;
+      $("sendBtnLabel").textContent = "Steer";
+      sendBtn.className = "send-circle steer";
+      $("stopRunBtn").style.display = "inline-flex";
+      $("continueRunBtn").style.display = "none";
+      $("promptInput").placeholder = "Send a live Steer instruction to guide the running agent…";
+    } else if (s.checkpoint && s.checkpoint.resumable) {
+      pill.className = "chip paused";
+      dot.className = "dot amber";
+      txt.textContent = `Paused · ${s.checkpoint.phase}`;
+      $("sendBtnLabel").textContent = "Run";
+      sendBtn.className = "send-circle";
+      $("stopRunBtn").style.display = "none";
+      $("continueRunBtn").style.display = "inline-flex";
+      $("promptInput").placeholder = "Click Continue above to resume checkpoint, or check New WS…";
+    } else {
+      pill.className = "chip";
+      dot.className = s.api_key_configured ? "dot green" : "dot amber";
+      txt.textContent = s.api_key_configured ? "Ready" : "No API Key";
+      $("sendBtnLabel").textContent = "Run";
+      sendBtn.className = "send-circle";
+      $("stopRunBtn").style.display = "none";
+      $("continueRunBtn").style.display = "none";
+      $("promptInput").placeholder = "Describe what to build, refactor, or inspect… (Ctrl+Enter to send)";
+    }
+
+    updateTelemetry(s.metrics);
+    updatePreviewUI(s.preview);
+    renderPortsPanel(s.ports);
+  } catch (e) {
+    console.error(e);
+  }
+}
+
+function updateTelemetry(m) {
+  const tok = Number((m && m.total_tokens) || 0).toLocaleString();
+  const hit = (Number((m && m.cache_hit_ratio) || 0) * 100).toFixed(1);
+  const cost = Number((m && m.total_cost_usd) || 0).toFixed(4);
+  $("sbTokens").textContent = `${tok} tok`;
+  $("sbCache").textContent = `cache ${hit}%`;
+  $("sbCost").textContent = `$${cost}`;
+}
+
+function renderPortsPanel(portsInfo) {
+  if (!portsInfo) return;
+  const allocated = portsInfo.allocated_ports || {};
+  const rows = Object.entries(allocated).map(([p, owner]) => `
+    <div class="row-between">
+      <code style="font-family:var(--font-mono);font-size:11.5px;color:var(--green);">127.0.0.1:${esc(p)}</code>
+      <span class="tag active">${esc(owner.split(/[\\/]/).pop())}</span>
+    </div>
+  `).join("") || `<div style="color:var(--text-muted);font-size:11.5px;padding-top:4px;">No active generated app ports</div>`;
+
+  $("portsPanel").innerHTML = `
+    <div class="row-between">
+      <code style="font-family:var(--font-mono);font-size:11.5px;color:#c7d2fe;">${esc(portsInfo.host)}:${esc(portsInfo.ui_port)}</code>
+      <span class="tag fixed">UI FIXED</span>
+    </div>
+    ${rows}
+  `;
+}
+
+function updatePreviewUI(preview) {
+  const pill = $("previewPill");
+  const dot = $("previewDot");
+  const txt = $("previewPillText");
+  if (preview && preview.running && preview.url) {
+    state.previewUrl = preview.url;
+    pill.className = "chip mono clickable live";
+    dot.className = "dot green";
+    txt.textContent = `${preview.host}:${preview.port}`;
+    $("stopPreviewBtn").disabled = false;
+    $("reloadPreviewBtn").disabled = false;
+    $("openPreviewLink").href = preview.url;
+    $("openPreviewLink").style.display = "inline-flex";
+    $("previewEmpty").style.display = "none";
+    const frame = $("previewFrame");
+    frame.style.display = "block";
+    if (!frame.src || !frame.src.startsWith(preview.url)) frame.src = preview.url;
+  } else {
+    state.previewUrl = null;
+    pill.className = "chip mono clickable";
+    dot.className = "dot";
+    txt.textContent = "Preview Off";
+    $("stopPreviewBtn").disabled = true;
+    $("reloadPreviewBtn").disabled = true;
+    $("openPreviewLink").style.display = "none";
+    $("previewEmpty").style.display = "flex";
+    $("previewFrame").style.display = "none";
+    $("previewFrame").src = "about:blank";
+  }
+}
+$("previewPill").onclick = () => switchCenter("preview");
+
+document.querySelectorAll(".vp-btn").forEach((btn) => {
+  btn.onclick = () => {
+    document.querySelectorAll(".vp-btn").forEach((b) => b.classList.remove("active"));
+    btn.classList.add("active");
+    const frame = $("previewFrame");
+    frame.classList.remove("tablet", "mobile");
+    if (btn.dataset.vp !== "desktop") frame.classList.add(btn.dataset.vp);
+  };
+});
+
+/* Data loaders */
+async function loadWorkspaces() {
+  const data = await api("/api/workspaces");
+  $("workspaceSelect").innerHTML = data.workspaces.map((w) =>
+    `<option value="${esc(w.path)}" ${w.active ? "selected" : ""}>${esc(w.name)}${w.status && w.status !== "idle" ? ` (${w.status})` : ""}</option>`
+  ).join("");
+}
+
+async function loadProfiles() {
+  const data = await api("/api/profiles");
+  $("profileSelect").innerHTML = `<option value="">Profile: Auto</option>` + data.profiles.map((p) =>
+    `<option value="${esc(p.name)}">${esc(p.name)}</option>`
+  ).join("");
+}
+
+async function loadFiles() {
+  const data = await api("/api/files");
+  state.allFiles = data.files || [];
+  renderFileTree();
+}
+
+async function openFile(relPath) {
+  try {
+    const data = await api(`/api/file?path=${encodeURIComponent(relPath)}`);
+    state.currentFile = relPath;
+    state.originalContent = data.content;
+    $("currentFileLabel").textContent = relPath;
+    $("currentFileLabel").style.color = "var(--text)";
+    $("codeEditor").value = data.content;
+    $("saveFileBtn").disabled = false;
+    $("reloadFileBtn").disabled = false;
+    $("saveStatus").textContent = "";
+    updateGutter();
+    switchCenter("code");
+    renderFileTree();
+  } catch (e) { toast(`Open failed: ${e.message}`); }
+}
+
+async function saveCurrentFile() {
+  if (!state.currentFile) return;
+  try {
+    const content = $("codeEditor").value;
+    await api("/api/file", { method: "POST", body: JSON.stringify({ path: state.currentFile, content }) });
+    state.originalContent = content;
+    updateGutter();
+    $("saveStatus").textContent = "Saved";
+    toast(`Saved ${state.currentFile}`);
+    setTimeout(() => { $("saveStatus").textContent = ""; }, 1800);
+    loadFiles();
+  } catch (e) { toast(`Save failed: ${e.message}`); }
+}
+
+async function loadDiff() {
+  const data = await api("/api/git/diff");
+  $("gitStatusSummary").textContent = data.initialized ? (data.status.trim() || "Working tree clean") : "Git not initialized";
+  if (!data.diff) {
+    $("diffOutput").textContent = data.status || "No unstaged changes.";
+    return;
+  }
+  $("diffOutput").innerHTML = data.diff.split("\n").map((line) => {
+    if (line.startsWith("+") && !line.startsWith("+++")) return `<span class="d-add">${esc(line)}</span>`;
+    if (line.startsWith("-") && !line.startsWith("---")) return `<span class="d-del">${esc(line)}</span>`;
+    if (line.startsWith("@@")) return `<span class="d-hunk">${esc(line)}</span>`;
+    return `<span>${esc(line)}\n</span>`;
+  }).join("");
+}
+
+async function loadProtocolState() {
+  const data = await api("/api/state");
+  $("protocolOutput").textContent = JSON.stringify(data, null, 2);
+}
+
+async function loadMemory() {
+  const data = await api("/api/memory");
+  $("memoryList").innerHTML = ["user", "repo", "episodic"].map((scope) => {
+    const entries = data[scope] || [];
+    const cards = entries.map((e) => `
+      <div class="surface-card" style="padding:8px 10px;">
+        <div class="row-between" style="padding:0 0 3px;">
+          <code style="font-family:var(--font-mono);font-size:11.5px;color:var(--text);">${esc(e.key)}</code>
+          <span class="tag ${e.status === "active" ? "active" : "proposed"}">${esc(e.status)}</span>
+        </div>
+        <div style="font-size:12px;color:var(--text-secondary);">${esc(e.value)}</div>
+      </div>
+    `).join("") || `<div style="color:var(--text-muted);font-size:11.5px;padding:2px 4px 8px;">Empty</div>`;
+    return `<div class="group-label">${scope} (${entries.length})</div>${cards}`;
+  }).join("");
+}
+
+/* Chat Stream Rendering */
+function hideWelcome() {
+  const hero = $("welcomeHero");
+  if (hero) hero.remove();
+}
+function scrollChat() {
+  const feed = $("chatFeed");
+  feed.scrollTop = feed.scrollHeight;
+}
+
+const liveMessages = new Map();
+
+function handleEvent(ev) {
+  if (ev.seq && ev.seq <= state.seenSeq) return;
+  if (ev.seq) state.seenSeq = ev.seq;
+
+  const { type, payload } = ev;
+  const feed = $("chatFeed");
+
+  if (type === "user.prompt") {
+    liveMessages.clear();
+    hideWelcome();
+    const el = document.createElement("div");
+    el.className = "bubble-user";
+    el.innerHTML = `<div class="meta-line"><span>You · ${esc(payload.mode)}</span>${payload.continue_run ? "<span>Resumed</span>" : ""}</div><div>${esc(payload.prompt)}</div>`;
+    feed.appendChild(el);
+    refreshStatus();
+    loadWorkspaces();
+  } else if (type === "steer.queued") {
+    hideWelcome();
+    const el = document.createElement("div");
+    el.className = "bubble-steer";
+    el.innerHTML = `<div class="meta-line" style="color:#fcd34d;">Steer</div><div>${esc(payload.message)}</div>`;
+    feed.appendChild(el);
+  } else if (type === "phase.changed") {
+    hideWelcome();
+    const el = document.createElement("div");
+    el.className = "phase-sep";
+    el.textContent = `${payload.phase.toUpperCase()} · Round ${payload.round}`;
+    feed.appendChild(el);
+  } else if (type === "agent.delta") {
+    hideWelcome();
+    const key = `${payload.agent}/${payload.step}`;
+    let body = liveMessages.get(key);
+    if (!body) {
+      const el = document.createElement("div");
+      el.className = "assistant-block";
+      el.innerHTML = `<div class="meta-line"><span>${esc(payload.agent)}</span><span>Step ${esc(payload.step)} · streaming</span></div><div class="prose" style="white-space:pre-wrap"></div>`;
+      body = el.querySelector(".prose");
+      liveMessages.set(key, body);
+      feed.appendChild(el);
+    }
+    body.append(document.createTextNode(payload.content));
+  } else if (type === "agent.message") {
+    hideWelcome();
+    const el = document.createElement("div");
+    el.className = "assistant-block";
+    el.innerHTML = `<div class="meta-line"><span>${esc(payload.agent)}</span><span>Step ${esc(payload.step)}</span></div><div class="prose">${renderMarkdown(payload.content)}</div>`;
+    const key = `${payload.agent}/${payload.step}`;
+    const pending = liveMessages.get(key);
+    if (pending) {
+      pending.parentElement.replaceWith(el);
+      liveMessages.delete(key);
+    } else {
+      feed.appendChild(el);
+    }
+  } else if (type === "tool.result") {
+    hideWelcome();
+    const card = document.createElement("div");
+    card.className = `tool-step ${payload.is_error ? "err" : ""}`;
+    const fileChip = payload.args && payload.args.path
+      ? `<span class="file-pill" data-open-file="${esc(payload.args.path)}">${esc(payload.args.path)}</span>` : "";
+    const parTag = payload.parallel ? `<span class="tag active">parallel</span>` : "";
+    const icon = payload.is_error
+      ? `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="var(--red)" stroke-width="2.2" style="flex-shrink:0;"><circle cx="12" cy="12" r="10"/><line x1="15" y1="9" x2="9" y2="15"/><line x1="9" y1="9" x2="15" y2="15"/></svg>`
+      : `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="var(--green)" stroke-width="2.2" style="flex-shrink:0;"><polyline points="20 6 9 17 4 12"/></svg>`;
+    const chev = `<svg class="tool-chev" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><polyline points="9 18 15 12 9 6"/></svg>`;
+    card.innerHTML = `
+      <button type="button" class="tool-head">
+        ${chev}
+        ${icon}
+        <span class="tool-name">${esc(payload.tool)}</span>
+        ${fileChip}
+        <span class="spacer"></span>
+        ${parTag}
+      </button>
+      <pre class="tool-body">${esc(payload.result)}</pre>
+    `;
+    card.querySelector(".tool-head").onclick = () => card.classList.toggle("open");
+    card.querySelectorAll("[data-open-file]").forEach((chip) => {
+      chip.onclick = (e) => { e.preventDefault(); e.stopPropagation(); openFile(chip.dataset.openFile); };
+    });
+    feed.appendChild(card);
+    if (["write_file", "edit_file"].includes(payload.tool)) loadFiles();
+  } else if (type === "approval.requested") {
+    hideWelcome();
+    const el = document.createElement("div");
+    el.className = "notice-card approval";
+    el.innerHTML = `
+      <div class="meta-line" style="color:#fde68a;">Safety Approval Required</div>
+      <div style="margin-bottom:8px;">${esc(payload.reason)}<div style="margin-top:4px;font-family:var(--font-mono);font-size:11.5px;color:#fff;">${esc(payload.command)}</div></div>
+      <div style="display:flex;gap:8px;">
+        <button class="icon-btn success" data-appr="1">Approve</button>
+        <button class="icon-btn danger" data-appr="0">Reject</button>
+      </div>
+    `;
+    el.querySelectorAll("button").forEach((b) => {
+      b.onclick = async () => {
+        await api(`/api/approvals/${payload.id}`, { method: "POST", body: JSON.stringify({ approved: b.dataset.appr === "1" }) });
+        el.querySelectorAll("button").forEach((x) => (x.disabled = true));
+      };
+    });
+    feed.appendChild(el);
+  } else if (type === "telemetry.update") {
+    updateTelemetry(payload.metrics);
+  } else if (type === "preview.started") {
+    updatePreviewUI(payload);
+    hideWelcome();
+    const el = document.createElement("div");
+    el.className = "notice-card preview-note";
+    el.innerHTML = `Live preview ready on <a href="${esc(payload.url)}" target="_blank" style="color:#6ee7b7;font-family:var(--font-mono);">${esc(payload.url)}</a> (isolated loopback, separate from UI :${state.uiPort}). <span class="file-pill" id="openPrevInline">Open Preview</span>`;
+    el.querySelector("#openPrevInline").onclick = () => switchCenter("preview");
+    feed.appendChild(el);
+    refreshStatus();
+  } else if (type === "preview.stopped") {
+    updatePreviewUI({ running: false });
+    refreshStatus();
+  } else if (type === "run.completed") {
+    updateTelemetry(payload.metrics);
+    toast(payload.status ? payload.status.replaceAll("_", " ") : "Agent run completed");
+    refreshStatus();
+    loadFiles();
+    loadWorkspaces();
+  } else if (type === "run.stopped" || type === "run.paused") {
+    hideWelcome();
+    const el = document.createElement("div");
+    el.className = "notice-card approval";
+    el.textContent = `Paused (${payload.reason || payload.status}). Checkpoint saved — click Continue anytime.`;
+    feed.appendChild(el);
+    refreshStatus();
+    loadWorkspaces();
+  } else if (type === "run.error" || type === "run.failed") {
+    hideWelcome();
+    const el = document.createElement("div");
+    el.className = "notice-card error";
+    el.textContent = payload.error || "Run failed";
+    feed.appendChild(el);
+    refreshStatus();
+  } else if (type === "files.updated") {
+    loadFiles();
+    refreshStatus();
+  }
+  scrollChat();
+}
+
+function connectSSE() {
+  const es = new EventSource("/api/events");
+  es.onopen = () => { $("sseDot").className = "dot green"; };
+  es.onmessage = (e) => { try { handleEvent(JSON.parse(e.data)); } catch (_) {} };
+  es.onerror = () => {
+    $("sseDot").className = "dot amber";
+    es.close();
+    setTimeout(connectSSE, 2000);
+  };
+}
+
+/* Composer & Controls */
+async function sendOrSteer() {
+  const text = $("promptInput").value.trim();
+  if (!text) return;
+  try {
+    if (state.running) {
+      await api("/api/runs/steer", { method: "POST", body: JSON.stringify({ message: text }) });
+      $("promptInput").value = "";
+      return;
+    }
+    const body = {
+      prompt: text,
+      mode: $("modeSelect").value,
+      profile: $("profileSelect").value || null,
+      new_workspace: $("optNewWs").checked,
+      disable_planner: !$("optPlanner").checked,
+      disable_contract: !$("optContract").checked,
+      disable_evaluator: !$("optEvaluator").checked,
+      disable_masking: !$("optMasking").checked,
+      disable_anxiety: !$("optAnxiety").checked,
+      interactive_approval: $("optInteractive").checked,
+      auto_preview: $("optAutoPreview").checked,
+      max_cost: $("optMaxCost").value ? Number($("optMaxCost").value) : null,
+      max_iterations: $("optMaxIter").value !== "" ? Number($("optMaxIter").value) : null,
+    };
+    await api("/api/runs/start", { method: "POST", body: JSON.stringify(body) });
+    $("promptInput").value = "";
+    refreshStatus();
+  } catch (e) { toast(e.message); }
+}
+
+$("sendBtn").onclick = sendOrSteer;
+$("promptInput").addEventListener("keydown", (e) => {
+  if ((e.ctrlKey || e.metaKey) && e.key === "Enter") { e.preventDefault(); sendOrSteer(); }
+});
+$("codeEditor").addEventListener("keydown", (e) => {
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") { e.preventDefault(); saveCurrentFile(); }
+});
+
+document.querySelectorAll(".starter-btn").forEach((btn) => {
+  btn.onclick = () => {
+    $("promptInput").value = btn.dataset.prompt;
+    $("promptInput").focus();
+  };
+});
+
+$("stopRunBtn").onclick = async () => { await api("/api/runs/stop", { method: "POST" }); toast("Pausing at next safe point…"); };
+$("continueRunBtn").onclick = async () => {
+  try {
+    await api("/api/runs/continue", {
+      method: "POST",
+      body: JSON.stringify({
+        auto_preview: $("optAutoPreview").checked,
+        interactive_approval: $("optInteractive").checked,
+        max_cost: $("optMaxCost").value ? Number($("optMaxCost").value) : null,
+        max_iterations: $("optMaxIter").value !== "" ? Number($("optMaxIter").value) : null,
+      }),
+    });
+    refreshStatus();
+  } catch (e) { toast(e.message); }
+};
+$("clearChatBtn").onclick = () => { $("chatFeed").innerHTML = ""; };
+
+$("workspaceSelect").onchange = async (e) => {
+  try {
+    await api("/api/workspaces/select", { method: "POST", body: JSON.stringify({ path: e.target.value }) });
+    state.currentFile = null;
+    state.originalContent = "";
+    $("codeEditor").value = "";
+    $("currentFileLabel").textContent = "No file open";
+    $("saveFileBtn").disabled = true;
+    $("reloadFileBtn").disabled = true;
+    updateGutter();
+    await Promise.all([loadFiles(), refreshStatus(), loadMemory()]);
+    toast("Switched workspace");
+  } catch (err) { toast(err.message); loadWorkspaces(); }
+};
+
+/* New Workspace Modal */
+$("newWsBtn").onclick = () => { $("wsModal").classList.add("open"); $("newWsName").value = ""; $("newWsName").focus(); };
+$("cancelWsModal").onclick = () => $("wsModal").classList.remove("open");
+$("wsModal").onclick = (e) => { if (e.target === $("wsModal")) $("wsModal").classList.remove("open"); };
+async function createWorkspace() {
+  const name = $("newWsName").value.trim();
+  if (!name) return;
+  try {
+    await api("/api/workspaces/select", { method: "POST", body: JSON.stringify({ create_name: name }) });
+    $("wsModal").classList.remove("open");
+    await Promise.all([loadWorkspaces(), loadFiles(), refreshStatus()]);
+    toast(`Created workspace: ${name}`);
+  } catch (err) { toast(err.message); }
+}
+$("confirmWsModal").onclick = createWorkspace;
+$("newWsName").addEventListener("keydown", (e) => { if (e.key === "Enter") createWorkspace(); });
+
+$("refreshFilesBtn").onclick = loadFiles;
+$("openDiffBtn").onclick = () => switchCenter("diff");
+$("refreshDiffBtn").onclick = loadDiff;
+$("refreshStateBtn").onclick = loadProtocolState;
+$("saveFileBtn").onclick = saveCurrentFile;
+$("reloadFileBtn").onclick = () => state.currentFile && openFile(state.currentFile);
+
+$("saveMemBtn").onclick = async () => {
+  try {
+    await api("/api/memory/set", {
+      method: "POST",
+      body: JSON.stringify({ scope: $("memScope").value, key: $("memKey").value, value: $("memVal").value }),
+    });
+    $("memKey").value = ""; $("memVal").value = "";
+    loadMemory();
+    toast("Preference saved");
+  } catch (e) { toast(e.message); }
+};
+$("approveMemBtn").onclick = async () => {
+  const res = await api("/api/memory/approve", { method: "POST", body: JSON.stringify({}) });
+  toast(`Approved ${res.approved} memory rule(s)`);
+  loadMemory();
+};
+
+async function startPreview() {
+  try {
+    const cmd = $("previewCmdInput").value.trim() || null;
+    const res = await api("/api/preview/start", { method: "POST", body: JSON.stringify({ command: cmd }) });
+    updatePreviewUI(res.preview);
+    renderPortsPanel(res.ports);
+    switchCenter("preview");
+    toast(`Preview running on ${res.preview.url}`);
+  } catch (e) { toast(e.message); }
+}
+$("startPreviewBtn").onclick = startPreview;
+$("startPreviewBigBtn").onclick = startPreview;
+$("stopPreviewBtn").onclick = async () => {
+  const res = await api("/api/preview/stop", { method: "POST" });
+  updatePreviewUI(res.preview);
+  renderPortsPanel(res.ports);
+  toast("Preview stopped");
+};
+$("reloadPreviewBtn").onclick = () => {
+  if (state.previewUrl) $("previewFrame").src = state.previewUrl + "?t=" + Date.now();
+};
+
+/* Boot */
+(async function init() {
+  updateGutter();
+  await Promise.all([loadProfiles(), loadWorkspaces(), loadFiles(), refreshStatus()]);
+  connectSSE();
+})();
+</script>
+</body>
+</html>

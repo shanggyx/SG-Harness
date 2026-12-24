@@ -1,0 +1,185 @@
+"""Project public execution events onto a bounded, display-only timeline."""
+import json
+import re
+import threading
+from queue import Empty, Queue
+
+
+def brief(value, size=420):
+    if not isinstance(value, str):
+        return ""
+    value = re.sub(r"(?i)\b(?:sk-[\w-]{9,}|gh[pousr]_\w+|github_pat_\w+|Bearer\s+\S+)", "[已隐藏]", value)
+    value = re.sub(r'(?i)(?:password|token|secret|api[_-]?key)\s*["\x27]?\s*[:=]\s*\S+', "[已隐藏]", value)
+    value = re.sub(r"(?i)https?://\S+", "[链接]", value)
+    return " ".join(value.split())[:size]
+
+
+def command_kind(cmd):
+    # Labels are inferred. The expandable detail carries the actual evidence.
+    for pattern, label in (
+        (r"\b(?:pytest|unittest|vitest|jest|test)\b", "运行测试"),
+        (r"\b(?:get-content|cat|head|tail)\b", "读取文件"),
+        (r"\b(?:rg|grep|select-string)\b", "搜索代码"),
+        (r"\b(?:get-childitem|ls|dir)\b", "浏览目录"),
+        (r"\bgit\s+(?:diff|status|log|show)\b", "查看 Git 状态"),
+        (r"\b(?:build|compile|tsc)\b", "构建项目"),
+    ):
+        if re.search(pattern,cmd,re.I):
+            return label
+    return "运行命令"
+
+
+class ClientEvents:
+    def __init__(self, provider, emit, workspace=None, snapshots=None):
+        self.workspace,self.snapshots=workspace,snapshots
+        self.commands={}
+        self.provider, self.emit = provider, emit
+        self.last = ""
+        self.comment = ""
+        self.count = 0
+
+    def step(self, title, detail="", state="info", key="", evidence=None):
+        self.count += 1
+        if self.count <= 300:
+            self.emit("activity", dict(title=title, detail=brief(detail), state=state, key=brief(key, 80), evidence=evidence))
+
+    def accept(self, line):
+        try:
+            frame = json.loads(line)
+        except (ValueError, UnicodeError, RecursionError):
+            return
+        if not isinstance(frame, dict):
+            return
+        event = frame.get("type") or frame.get("event")
+        if self.provider == "agy":
+            if event == "result":
+                self.last = json.dumps(frame,ensure_ascii=False)
+            elif event == "init":
+                self.step("Gemini 已连接")
+            elif event in ("tool_use","tool_result","tool_call"):
+                self.step("工具返回" if event == "tool_result" else "调用工具", frame.get("tool_name") or frame.get("name"))
+            return
+        if event == "turn.started":
+            self.step("Codex 已接收任务")
+        usage = frame.get("usage")
+        if isinstance(usage,dict) and "input_tokens" in usage:
+            self.emit("model.usage",dict(model=frame.get("model"),reportedModel=bool(frame.get("model")),
+                input=usage.get("input_tokens"),output=usage.get("output_tokens"),
+                cached=usage.get("cached_input_tokens"),reasoning=usage.get("reasoning_output_tokens")))
+        item = frame.get("item")
+        if not isinstance(item,dict) or event not in ("item.started","item.updated","item.completed"):
+            return
+        kind = item.get("type")
+        end = event == "item.completed"
+        key = item.get("id") or ""
+        if kind == "agent_message":
+            if not end or not isinstance(item.get("text"),str):
+                return
+            if self.last:
+                self.step("进度说明",self.last)
+                self.last = ""
+            if item.get("phase") == "commentary":
+                self.comment = item["text"]
+                self.step("进度说明",self.comment)
+            else:
+                self.last = item["text"]
+            return
+        if self.last:
+            self.step("进度说明",self.last)
+            self.last = ""
+        if kind == "reasoning":
+            # Only an explicit public summary is accepted, never item.text.
+            if end and isinstance(item.get("summary"),str) and item["summary"]:
+                self.step("推理摘要",item["summary"])
+            elif event != "item.updated":
+                self.step("模型分析",state="ok" if end else "live",key=key)
+            return
+        failed = item.get("status") in ("failed","error","declined") or item.get("exit_code") not in (None,0)
+        state = ("error" if failed else "ok") if end else "live"
+        if kind == "command_execution":
+            from execution_details import command_data
+            code=item.get("exit_code")
+            cmd=item.get("command") or self.commands.get(key,"")
+            if not end:
+                self.commands[key]=cmd
+            else:
+                self.commands.pop(key,None)
+            output=item.get("aggregated_output") or "\n".join(v for v in (item.get("stdout"),item.get("stderr")) if isinstance(v,str)) or item.get("output") or ""
+            error=item.get("error")
+            if isinstance(error,dict):
+                error=error.get("message")
+            if not output and isinstance(error,str):
+                output=error
+            if end and code is None and not failed:
+                state="unknown"
+            evidence=command_data(cmd,output,code,failed,item.get("cwd") or self.workspace)
+            if item.get('status')=='declined':
+                evidence['reason']='执行端拒绝了该命令，没有成功执行记录。'
+            summary=" · ".join(evidence["paths"][:2]+([f"退出码 {code}"] if isinstance(code,int) else []))
+            self.step(command_kind(str(cmd)),summary,state,key,evidence)
+        elif kind == "file_change":
+            from execution_details import safe
+            files,changes=[],[]
+            for change in (item.get("changes") or [])[:8]:
+                if not isinstance(change,dict) or not isinstance(change.get("path"),str):
+                    continue
+                name,action=change["path"],change.get("kind")
+                files.append({"add":"新增","update":"修改","delete":"删除"}.get(action,"变更")+" "+brief(name,110))
+                if not end:
+                    continue
+                if self.snapshots and not failed:
+                    changes.append(self.snapshots.change(name,action))
+                else:
+                    changes.append(dict(path=safe(name,250),note="没有可用的写入前快照。"))
+            self.step("文件变更"," · ".join(files),state,key,dict(changes=changes,paths=files))
+        elif kind == "todo_list":
+            tasks=[r for r in (item.get("items") or []) if isinstance(r,dict)]
+            done=sum(bool(r.get("completed")) for r in tasks)
+            self.step(f"计划 {done}/{len(tasks)}"," · ".join(brief(r.get("text"),80) for r in tasks if not r.get("completed")),state,key)
+        elif kind in ("web_search","mcp_tool_call","collab_tool_call","image_view","dynamic_tool_call"):
+            title={"web_search":"搜索网页","collab_tool_call":"协作委派","image_view":"查看图片"}.get(kind,"调用工具")
+            self.step(title,item.get("tool") or item.get("name") or "",state,key)
+
+
+class LiveOutput:
+    """Drain stdout independently while leaving cancellation on the process owner."""
+    def __init__(self, stream, events):
+        self.events = events
+        self.lines = Queue(maxsize=128)
+        self.closed = threading.Event()
+        self.worker = threading.Thread(target=self.read, args=(stream,),daemon=True)
+        self.worker.start()
+
+    def read(self, stream):
+        from queue import Full
+        try:
+            with stream:
+                while not self.closed.is_set():
+                    line = stream.readline(4_000_001)
+                    if not line:
+                        break
+                    if len(line) > 4_000_000:
+                        while line and not line.endswith(b"\n"):
+                            line = stream.readline(65536)
+                        continue
+                    while not self.closed.is_set():
+                        try:
+                            self.lines.put(line,timeout=.1)
+                            break
+                        except Full:
+                            pass
+        finally:
+            self.closed.set()
+
+    def pump(self, final=False):
+        for _ in range(100000 if final else 64):
+            try:
+                line = self.lines.get(timeout=.05 if final else 0)
+            except Empty:
+                if final and not self.closed.is_set() and self.worker.is_alive():
+                    self.worker.join(.15)
+                    if self.worker.is_alive():
+                        self.closed.set()
+                    continue
+                return
+            self.events.accept(line)

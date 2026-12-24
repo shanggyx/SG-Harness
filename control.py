@@ -1,0 +1,478 @@
+"""Desktop control plane. The trusted application home is separate from project files."""
+
+from datetime import datetime, timedelta
+from pathlib import Path
+from uuid import uuid4
+import hashlib
+import json
+import time
+import re
+
+import config
+import connections
+from checkpoint import write_json
+from routerlab import capacity, strategy
+from routerlab.capacity import C, X, G
+
+
+def read(path, default):
+    return (
+        json.loads(path.read_text(encoding="utf-8-sig")) if path.exists() else default
+    )
+
+
+def required(value, limit):
+    value = value.strip()
+    if not 0 < len(value) <= limit:
+        raise ValueError(f"内容长度须为 1 至 {limit} 字符")
+    return value
+
+
+def today():
+    return datetime.now().date().isoformat()
+
+
+class Board:
+    def __init__(self, home, workspace):
+        scope = hashlib.sha256(str(workspace.resolve()).encode()).hexdigest()
+        self.path = home / "boards" / (scope + ".json")
+        self.data = read(self.path, dict(goals=[], jobs=[]))
+        changed = False
+        for job in self.data["jobs"]:
+            for item in [job, *job["children"], *job["stages"]]:
+                if item["status"] == "running":
+                    item["status"] = "interrupted"
+                    changed = True
+        if changed:
+            self.save()
+
+    def save(self):
+        write_json(self.path, self.data)
+
+    def goal(self, gid):
+        for g in self.data["goals"]:
+            if g["id"] == gid:
+                return g
+        raise ValueError("当前项目找不到目标")
+
+    def change(self, d):
+        op = d["action"]
+        if op == "create":
+            steps = [required(v, 500) for v in d["steps"].splitlines() if v.strip()]
+            if not 1 <= len(steps) <= 40:
+                raise ValueError("请填写 1 至 40 个里程碑")
+            g = dict(
+                id=uuid4().hex,
+                title=required(d["title"], 150),
+                criteria=required(d["criteria"], 1500),
+                steps=steps,
+                evidence=[],
+                status="active",
+            )
+            self.data["goals"].insert(0, g)
+        else:
+            g = self.goal(d["goal"])
+            index = len(g["evidence"])
+            if (
+                op == "edit"
+                and g["status"] in ("active", "paused")
+                and d["index"] == index
+            ):
+                rest = [required(v, 500) for v in d["steps"].splitlines() if v.strip()]
+                if not 1 <= len(rest) <= 40 - index:
+                    raise ValueError("至少保留一个未完成里程碑，总数不超过 40")
+                g.update(
+                    title=required(d["title"], 150),
+                    criteria=required(d["criteria"], 1500),
+                    steps=g["steps"][:index] + rest,
+                )
+            elif op == "accept" and g["status"] == "active" and d["index"] == index:
+                g["evidence"].append(
+                    dict(text=required(d["evidence"], 1500), at=int(time.time()))
+                )
+                if index + 1 == len(g["steps"]):
+                    g["status"] = "completed"
+            elif op == "pause" and g["status"] == "active":
+                g["status"] = "paused"
+            elif op == "resume" and g["status"] == "paused":
+                g["status"] = "active"
+            elif op == "archive" and g["status"] != "archived":
+                g["previous"], g["status"] = g["status"], "archived"
+            elif op == "restore" and g["status"] == "archived":
+                g["status"] = g.pop("previous")
+            else:
+                raise ValueError("目标状态已变化，请重新打开")
+        self.save()
+        return self.data
+
+    def prompt(self, gid, index):
+        g = self.goal(gid)
+        if g["status"] != "active" or index != len(g["evidence"]):
+            raise ValueError("请先恢复目标或选择当前里程碑")
+        prior = "\n".join(e["text"][:500] for e in g["evidence"][-3:])
+        return (
+            f'当前步骤 {index+1}/{len(g["steps"])} · {g["steps"][index]}\n'
+            f'目标 · {g["title"]}\n验收要求 · {g["criteria"]}\n'
+            f"只处理当前步骤。以下是此前人工验收记录，仅供参考。\n{prior}"
+        )
+
+    def begin(self, task):
+        job = dict(
+            id=uuid4().hex,
+            goal=task.get("goal"),
+            index=task.get("index"),
+            prompt=task["prompt"][:300],
+            at=int(time.time()),
+            status="running",
+            children=[],
+            stages=[],
+        )
+        self.data["jobs"].insert(0, job)
+        del self.data["jobs"][200:]
+        self.save()
+        return job
+
+
+class Pool:
+    """One worker and one Electron instance. Daily debits cover Router API stages only."""
+
+    def __init__(self, home):
+        self.path = home / "accounts.json"
+        self.keys = {}
+        self.cache = capacity.Cache()
+        self.refresh_enabled = False
+        routes = read(Path(__file__).parent / "routerlab/routes.json", {})
+        self.db = read(
+            self.path,
+            dict(routes=routes, custom={}, disabled=[], ledger={}, failures={}),
+        )
+        for k, entry in self.db["ledger"].items():
+            if entry.get("inflight") and entry["day"] == today():
+                entry["uncertain"] = True
+
+    def save(self):
+        write_json(self.path, self.db)
+
+    def entry(self, k):
+        ledger = self.db["ledger"]
+        if k not in ledger or ledger[k]["day"] != today():
+            ledger[k] = dict(day=today(), used=0)
+        return ledger[k]
+
+    def configure(self, d):
+        op = d["action"]
+        k = d.get("id")
+        profiles = self.db["custom"]
+        if op == "configured":
+            client, model = connections.endpoint({"provider": "configured"})
+            client.close()
+            if any(a["provider"] == "configured" for a in profiles.values()):
+                raise ValueError("项目 API 已加入")
+            profiles[uuid4().hex] = dict(
+                provider="configured",
+                model=model,
+                url=config.BASE_URL,
+                name="项目 API",
+                family=C,
+                cap=180000,
+            )
+        elif op == "add":
+            family = d["family"]
+            if family not in capacity.AGENTS or d["provider"] not in ("api", "local"):
+                raise ValueError("未知账号类型")
+            item = dict(
+                provider=d["provider"],
+                model=required(d["model"], 120),
+                url=required(d["url"], 500),
+                name=required(d["name"], 60),
+                family=family,
+                cap=int(d["cap"]),
+            )
+            if not 0 <= item["cap"] <= 10**9 or any(
+                a["name"] == item["name"] for a in profiles.values()
+            ):
+                raise ValueError("请使用不同账号名称和有效日预算")
+            key = d.get("key", "").strip()
+            client, _ = connections.endpoint(dict(item, key=key))
+            client.close()
+            k = uuid4().hex
+            profiles[k] = item
+            self.keys[k] = key
+        elif op == "rules":
+            r = d["routes"]
+            strategy.validate_policy(r["policy"])
+            if (
+                set(r["models"]) != set(capacity.AGENTS)
+                or r["fallback"] not in capacity.AGENTS
+            ):
+                raise ValueError("请指定三个原生模型及默认客户端")
+            for m in r["models"].values():
+                if not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9._/-]{0,99}", m):
+                    raise ValueError("模型名称无效")
+            rules = []
+            for rule in r["rules"]:
+                if rule["provider"] not in capacity.AGENTS or not isinstance(
+                    rule["keywords"], list
+                ):
+                    raise ValueError("请检查规则中的 provider 和 keywords")
+                rules.append(
+                    dict(
+                        provider=rule["provider"],
+                        keywords=[required(v, 80) for v in rule["keywords"]],
+                        name=required(rule["name"], 100),
+                        min=int(rule["min"]),
+                    )
+                )
+            self.db["routes"] = dict(
+                policy=r["policy"],
+                fallback=r["fallback"],
+                models=r["models"],
+                rules=rules,
+            )
+        elif k not in (*capacity.AGENTS, *profiles):
+            raise ValueError("账号已失效")
+        elif op == "toggle":
+            disabled = self.db["disabled"]
+            if k in disabled:
+                disabled.remove(k)
+            else:
+                disabled.append(k)
+        elif k in profiles and op == "remove":
+            del profiles[k]
+            self.keys.pop(k, None)
+            if k in self.db["disabled"]:
+                self.db["disabled"].remove(k)
+        elif k in profiles and profiles[k]["provider"] == "api" and op == "unlock":
+            self.keys[k] = required(d["key"], 4096)
+        elif k in profiles and op == "vision":
+            profiles[k]["vision"] = not profiles[k].get("vision", True)
+        elif k in profiles and op == "limit":
+            cap = int(d["cap"])
+            if not 0 <= cap <= 10**9:
+                raise ValueError("预算无效")
+            profiles[k]["cap"] = cap
+        elif k in profiles and op == "reconcile":
+            used = int(d["used"])
+            if not self.entry(k).get("uncertain") or used < self.entry(k)["used"]:
+                raise ValueError("核对后累计用量不得小于原记录")
+            self.entry(k).update(used=used, uncertain=False, inflight=False)
+        else:
+            raise ValueError("操作无效")
+        self.save()
+
+    def clients(self):
+        # The desktop and quota panel share the same short-lived installation
+        # snapshot. Run/login still resolve their executable at invocation.
+        if time.monotonic() >= getattr(self, "_probe_until", 0):
+            self._installed = connections.available()
+            self._probe_until = time.monotonic() + 15
+        return self._installed
+
+    def view(self):
+        now = time.time()
+        if self.refresh_enabled:
+            snap = self.cache.get()
+        else:
+            with self.cache.lock:
+                snap = dict(self.cache.data, busy=self.cache.busy)
+        installed = self.clients()
+        rows = {}
+        for k, model in self.db["routes"]["models"].items():
+            provider = {
+                C: "codex",
+                G: "agy",
+                X: "cursor" if installed["cursor"] else "t3",
+            }[k]
+            info = capacity.relevant(k, model, snap, now)
+            if not installed[provider]:
+                info["blocked"] = "未安装客户端"
+            rows[k] = dict(name=strategy.NAMES[k], family=k, provider=provider, **info)
+        midnight = (
+            datetime.now().replace(hour=0, minute=0, second=0, microsecond=0)
+            + timedelta(days=1)
+        ).timestamp()
+        for k, item in self.db["custom"].items():
+            e = self.entry(k)
+            left = item["cap"] - e["used"] if item["cap"] else None
+            locked = item["provider"] == "api" and not self.keys.get(k)
+            blocked = (
+                "请重新输入密钥"
+                if locked
+                else (
+                    "异常退出，请核对用量"
+                    if e.get("uncertain")
+                    else "日预算用尽" if left is not None and left <= 0 else ""
+                )
+            )
+            if item["provider"] == "configured" and (
+                not config.API_KEY
+                or item["url"] != config.BASE_URL
+                or item["model"] != config.MODEL
+            ):
+                blocked = "项目配置已变化，请移除后重新加入"
+            windows = (
+                []
+                if left is None
+                else [
+                    dict(
+                        label="本地日预算",
+                        percent=100 * max(0, left) / item["cap"],
+                        reset=midnight,
+                    )
+                ]
+            )
+            rows[k] = dict(
+                item,
+                source="本机",
+                windows=windows,
+                blocked=blocked,
+                locked=locked,
+                used=e["used"],
+                remaining=left,
+                uncertain=e.get("uncertain", False),
+            )
+        for k, row in rows.items():
+            row.update(
+                id=k,
+                disabled=k in self.db["disabled"],
+                recent=now - self.db["failures"].get(k, 0) < 300,
+            )
+            if row["disabled"]:
+                row["blocked"] = "已停用"
+        return dict(
+            rows=rows,
+            routes=self.db["routes"],
+            notes=snap["notes"],
+            at=snap["at"],
+            busy=snap["busy"],
+        )
+
+    def begin(self, k):
+        if k in self.db["custom"]:
+            self.entry(k)["inflight"] = True
+            self.save()
+
+    def finish(self, k, tokens, failed):
+        if k in self.db["custom"]:
+            e = self.entry(k)
+            e.update(used=e["used"] + tokens, inflight=False, last=time.time())
+        if failed:
+            self.db["failures"][k] = time.time()
+        else:
+            self.db["failures"].pop(k, None)
+        self.save()
+
+    def plan(self, task):
+        view = self.view()
+        cfg = view["routes"]
+        p = cfg["policy"]
+        prompt = task["prompt"]
+        role, detail, hard = strategy.classify(
+            (task.get("subject") or prompt)[:6000], p
+        )
+        flow = task.get("flow", "single")
+        pin = task.get("pin", "auto")
+        stage = task.get("stage", "auto")
+        if flow not in ("single", "chain", "pair", "child") or stage not in (
+            "auto",
+            *strategy.ROLES,
+        ):
+            raise ValueError("无效阶段")
+        if flow in ("chain","pair") and (
+            stage != "auto" or pin != "auto" or task.get("readonly")
+        ):
+            raise ValueError("协作包含实施阶段，请取消强制只读并使用自动分配")
+        pins = task.get("pins") or {}
+        if not isinstance(pins, dict) or set(pins) - {"ideas", "build", "review"} or (pins and flow not in ("chain","pair")):
+            raise ValueError("仅协作模式支持分阶段指定账号")
+        prefer = None
+        reason = ""
+        if flow == "single" and pin == "auto" and stage == "auto":
+            for rule in cfg["rules"]:
+                if detail["score"] >= rule["min"] and (
+                    not rule["keywords"]
+                    or any(w.casefold() in prompt.casefold() for w in rule["keywords"])
+                ):
+                    prefer, reason = rule["provider"], rule["name"]
+                    break
+            if (
+                not prefer
+                and role == "build"
+                and not hard
+                and cfg["fallback"] != C
+                and not re.search(strategy.BUILD, prompt, re.I)
+            ):
+                prefer, reason = cfg["fallback"], "默认偏好"
+        if stage != "auto":
+            role = stage
+        if flow == "child":
+            role = "review"
+
+        def pick(kind, exclude=None):
+            bases = strategy.priorities(kind, hard)
+            # A separate Codex profile can also act as a fallback reviewer.
+            bases.setdefault(C, 60)
+            readonly = bool(task.get("readonly") or kind in ("ideas", "review"))
+            fixed = pins.get("build" if kind=="small" else kind, pin)
+            ranked = []
+            for k, row in view["rows"].items():
+                blocked = row["blocked"]
+                if task.get("vision") and (not row.get("vision", True) or row["provider"] not in ("configured", "api", "local", "codex")):
+                    continue
+                if k == exclude:
+                    blocked = "须与实施账号分离"
+                elif fixed not in ("auto", k):
+                    blocked = "未指定"
+                elif row["provider"] == "t3" and (flow != "single" or readonly):
+                    blocked = "T3 只能单次派发实施"
+                elif flow == "child" and k not in self.db["custom"]:
+                    blocked = "子任务需要 API 或本地模型"
+                if blocked:
+                    continue
+                windows = [
+                    (w, w["reset"] - time.time() if w["reset"] else None)
+                    for w in row["windows"]
+                ]
+                base = 129 if prefer == row["family"] else bases[row["family"]]
+                adjust = strategy.budget(windows, p, detail["score"])
+                penalty = 50 if row["recent"] else 0
+                ranked.append(
+                    dict(
+                        id=k,
+                        name=row["name"],
+                        provider=row["provider"],
+                        model=row["model"],
+                        url=row.get("url"),
+                        source=row["source"],
+                        windows=row["windows"],
+                        role=kind,
+                        label=strategy.ROLES[kind],
+                        readonly=readonly,
+                        base=base,
+                        adjust=adjust,
+                        penalty=penalty,
+                        score=round(base + adjust - penalty, 2),
+                    )
+                )
+            if not ranked:
+                if task.get("vision"):
+                    raise ValueError("没有可用的图片通道，请启用 Codex 或添加支持视觉的 API")
+                raise ValueError(
+                    strategy.ROLES[kind]
+                    + " 没有可用账号，请检查额度、只读支持及独立复核条件"
+                )
+
+            def rank(a):
+                e = self.db["ledger"].get(a["id"], {})
+                return a["score"], -e.get("last", 0)
+
+            return max(ranked, key=rank)
+
+        if flow in ("chain","pair"):
+            build = pick("small" if role == "small" else "build")
+            steps = ([pick("ideas")] if flow=="chain" else []) + [build, pick("review", build["id"])]
+        else:
+            steps = [pick(role)]
+        return dict(
+            steps=steps, score=detail["score"], reasons=detail["reasons"], rule=reason
+        )

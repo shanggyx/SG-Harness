@@ -1,0 +1,32 @@
+const fs=require('node:fs'), path=require('node:path')
+const releases=require('./desktop/releases.js')
+if(releases[0]?.version!==require('./package.json').version||releases.some(r=>!r.title||!r.version||!r.features?.length||!r.fixes?.length))throw Error('请先补全 desktop/releases.js 中的版本、功能与修复')
+const dep=name=>require.resolve(name)
+const icons=path.dirname(dep('lucide/package.json'))
+if(process.argv.includes('--icons')){
+  fs.copyFileSync(path.join(icons,'dist/umd/lucide.min.js'),path.join(__dirname,'desktop/lucide.min.js'))
+  fs.copyFileSync(path.join(icons,'LICENSE'),path.join(__dirname,'desktop/LICENSE'))
+  process.exit(0)
+}
+const runtime=process.env.SG_ELECTRON_DIST||path.dirname(require(dep('electron')))
+const target=process.env.SG_BUILD_STAGE||path.join(__dirname,'dist','SG Harness')
+const dest=path.join(target,'resources','app')
+fs.mkdirSync(dest,{recursive:true})
+if(!process.argv.includes('--app-only')){
+  for(const f of fs.readdirSync(runtime)){
+    fs.cpSync(path.join(runtime,f),path.join(target,f==='electron.exe'?'SG Harness.exe':f),{recursive:true})
+  }
+}
+const files=['package.json','ui','main.cjs','preload.cjs','lib','desktop','intent_weights.json.gz','profiles','skills','routerlab',
+             ...fs.readdirSync(__dirname).filter(f=>f.endsWith('.py')&&f!=='runtime.py')]
+for(const file of files){
+  fs.cpSync(path.join(__dirname,file),path.join(dest,file),{recursive:true,filter:f=>!f.includes('__pycache__')&&!/\.(?:dpapi|env|pyc|log|key|sqlite)$/i.test(f)})
+}
+for(const f of ['dist/umd/lucide.min.js','LICENSE']){
+  fs.copyFileSync(path.join(icons,f),path.join(dest,'desktop',path.basename(f)))
+}
+for(const name of ['koffi','@koromix/koffi-win32-x64']){
+  const own=path.resolve(__dirname,'node_modules',name)
+  fs.cpSync(own,path.join(dest,'node_modules',name),{recursive:true})
+}
+console.log(path.join(target,'SG Harness.exe'))

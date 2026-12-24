@@ -1,0 +1,273 @@
+"""Approval-bound desktop dispatch. No implicit failover after a stage starts."""
+
+import time
+import re
+from uuid import uuid4
+
+from checkpoint import RunCheckpoint, RunPaused, TERMINAL_STATUSES
+from control import Board, Pool, required
+from routerlab.strategy import role_prompt
+from telemetry import BudgetExceededError
+
+
+class Dispatch:
+    def init_dispatch(self):
+        self.pool = Pool(self.home)
+        self.board = Board(self.home, self.active_workspace)
+        self.ticket = self.job = self.stage = None
+
+    def control(self, op, data):
+        if op == "board":
+            return self.board.data
+        if op == "goal":
+            self.ticket = None
+            return self.board.change(data)
+        if op == "accounts":
+            if data.get("refresh"):
+                self.pool.refresh_enabled = True
+                self.pool.cache.get(force=True)
+            return self.pool.view()
+        if op == "account":
+            self.ticket = None
+            self.pool.configure(data)
+            return self.pool.view()
+        if op == "routePreview":
+            return self.preview_task(data)
+        raise ValueError("未知操作")
+
+    def preview_task(self, d):
+        self.ticket = None
+        task = {k: d.get(k) for k in ("goal", "index", "readonly", "resume")}
+        task.update(
+            vision=d.get("vision") is True,
+            flow=d.get("flow", "single"),
+            pin=d.get("pin", "auto"),
+            pins=dict(d.get("pins") or {}),
+            compact=d.get("compact") is True,
+            adaptive=d.get('adaptive') is True and d.get('flow') in ('pair','chain'),
+            stage=d.get("stage", "auto"),
+            mode=d.get("mode", "auto"),
+        )
+        cp = RunCheckpoint(self.active_workspace).load()
+        if cp and cp["status"] in TERMINAL_STATUSES:
+            cp = None
+        if task["resume"]:
+            account = (cp or {}).get("settings", {}).get("ROUTER_ACCOUNT")
+            if not account:
+                raise ValueError("没有可续跑的路由任务")
+            prev = next(
+                (
+                    j
+                    for j in self.board.data["jobs"]
+                    if any(
+                        s.get("run_id") == cp["run_id"] and s.get("id") == account
+                        for s in j["stages"]
+                    )
+                ),
+                None,
+            )
+            if not prev:
+                raise ValueError("本机没有对应的派发记录，请检查工作区")
+            old = next(s for s in prev["stages"] if s.get("run_id") == cp["run_id"])
+            task.update(
+                compact=bool(cp["settings"].get("COMPACT_DEEPSEEK",False)),
+                goal=prev["goal"],
+                index=prev["index"],
+                pin=account,
+                stage=old["role"],
+                flow="single",
+                pins={},
+                prompt=cp["prompt"],
+                run_id=cp["run_id"],
+            )
+            if task["goal"]:
+                self.board.prompt(task["goal"], task["index"])
+            if cp["plan"]["intent"] == "inspect":
+                task["readonly"] = True
+            elif task["readonly"]:
+                raise ValueError("原任务允许写入，无法只读续跑")
+        elif cp:
+            raise ValueError("请先续跑或归档未结束的任务")
+        elif task["goal"]:
+            task["prompt"] = self.board.prompt(task["goal"], task["index"])
+            task["subject"] = self.board.goal(task["goal"])["steps"][task["index"]]
+        else:
+            task["prompt"] = required(d["prompt"], 50000)
+            if task["prompt"].startswith("/"):
+                raise ValueError("本地命令请在主窗口直接运行")
+        if not task["resume"]:
+            from router import route_task
+
+            subject = task.get("subject") or task["prompt"]
+            # A review-only qualifier is local to the review stage. Keep every
+            # global restriction, and always pass the original prompt to agents.
+            if task["flow"] in ("pair","chain") and re.search(r"(?:修复|实现|修改|新增|改为)",subject):
+                task["subject"] = re.sub(
+                    r"((?:复核|验收|审查)阶段(?:独立|仅)?)[ ]*只读(?=核对|检查|验证|审查)",
+                    r"\1",subject)
+            detected = route_task(
+                task.get("subject") or task["prompt"], "fast", resuming_existing=True
+            )
+            task["readonly"] = bool(
+                task["readonly"] or detected.intent in ("inspect", "explain")
+            )
+        plan = self.pool.plan(task)
+        stamp = uuid4().hex
+        self.ticket = (stamp, time.monotonic(), task, plan)
+        return dict(plan, ticket=stamp, prompt=task["prompt"])
+
+    def redeem(self, data):
+        ticket, self.ticket = self.ticket, None
+        if (
+            not ticket
+            or ticket[0] != data.get("ticket")
+            or time.monotonic() - ticket[1] > 120
+        ):
+            raise ValueError("请重新预览路由")
+        _, _, task, plan = ticket
+        new = self.pool.plan(task)
+
+        def identity(item):
+            return [
+                (s["id"], s["provider"], s["model"], s["readonly"])
+                for s in item["steps"]
+            ]
+
+        if identity(plan) != identity(new):
+            raise ValueError("候选账号已变化，请重新确认")
+        return dict(task, provider="router", steps=plan["steps"])
+
+    def record_event(self, event, payload):
+        if not self.job:
+            return
+        if event in ("run.started", "run.resumed"):
+            self.stage["run_id"] = payload["run_id"]
+            self.board.save()
+        elif event == "agent.message" and not payload.get("agent", "").startswith(
+            "sub_"
+        ):
+            self.last_answer = payload.get("content", "")
+        elif event == "child.start":
+            self.job["children"].append(
+                dict(
+                    id=uuid4().hex,
+                    stage=len(self.job["stages"]),
+                    task=payload["task"][:500],
+                    role=payload["role"],
+                    status="running",
+                    at=time.time(),
+                )
+            )
+            self.board.save()
+        elif event == "child.end":
+            row = self.job["children"][-1]
+            row.update(payload, ms=round(1000 * (time.time() - row["at"])))
+            self.board.save()
+        elif event == "model.unreported":
+            self.stage["unreported"] = self.stage.get("unreported", 0) + 1
+        elif event == "model.usage":
+            self.stage["requests"]=self.stage.get("requests",0)+1
+            for key in ("input","output","cached"):
+                previous=self.stage.get(key,0)
+                value=payload.get(key)
+                self.stage[key]=previous+value if previous is not None and value is not None else None
+            self.stage["reported"] = (
+                (self.stage.get("reported") or 0)
+                + (payload.get("input") or 0)
+                + (payload.get("output") or 0)
+            )
+
+    def dispatch(self, task, plan):
+        if (
+            task["provider"] != "router"
+            and task["prompt"].strip().startswith("/")
+            and not task.get("resume")
+        ):
+            return self.execute(task, plan)
+        routed = task["provider"] == "router"
+        self.job = self.board.begin(task)
+        history = []
+        status = "error"
+        try:
+            stages = (
+                task["steps"]
+                if routed
+                else [
+                    dict(
+                        name=task["provider"], provider=task["provider"], role="direct"
+                    )
+                ]
+            )
+            for step in stages:
+                if self._stop_event.is_set():
+                    raise RunPaused("已停止后续派发")
+                status = "error"
+                data = task.copy()
+                if routed:
+                    k = step["id"]
+                    row = self.pool.view()["rows"].get(k)
+                    if not row or row["blocked"] or row["provider"] != step["provider"]:
+                        raise ValueError("账号不可用或预算不足，未自动切换账号")
+                    data.update(
+                        provider=row["provider"],
+                        model=row["model"],
+                        url=row.get("url"),
+                        key=self.pool.keys.get(k, ""),
+                        account=k,
+                        remaining=row.get("remaining"),
+                        readonly=step["readonly"],
+                        child=task["flow"] == "child",
+                    )
+                    if not task["resume"] and not task.get("chat"):
+                        data["prompt"] = role_prompt(
+                            task["prompt"], step["role"], history
+                        )
+                    self.emit("stage.start", dict(step, chat=bool(task.get("chat")), primaryChild=bool(data.get("child"))))
+                self.stage = dict(step, status="running")
+                self.job["stages"].append(self.stage)
+                self.board.save()
+                self.last_answer = ""
+                start = time.perf_counter()
+                try:
+                    if routed:
+                        self.pool.begin(k)
+                    status = self.execute(data, plan)
+                except (RunPaused, BudgetExceededError):
+                    status = "paused"
+                    raise
+                finally:
+                    self.stage.update(
+                        status=status, ms=round(1000 * (time.perf_counter() - start))
+                    )
+                    if routed:
+                        self.pool.finish(
+                            k,
+                            data.get("_debit", 0),
+                            status == "error" and not self._stop_event.is_set(),
+                        )
+                        if "_debit" in data:
+                            self.stage["tokens"] = data["_debit"]
+                    self.board.save()
+                    if routed:
+                        self.emit("stage.end", dict(label=step.get("label"), status=status, ms=self.stage["ms"]))
+                if status not in ("completed_passed", "completed_unverified"):
+                    break
+                if (routed and task.get("adaptive") and status == "completed_passed"
+                        and step["role"] in ("build","small") and stages[-1]["role"] == "review"):
+                    self.stage["review_skipped"] = "acceptance_passed"
+                    self.emit("agent.message", {"content":"实施阶段已通过验收，按需策略跳过复核。"})
+                    break
+                if len(stages) > 1 and not self.last_answer.strip():
+                    raise ValueError("阶段没有返回可交接的内容，已停止")
+                history.append((step["role"], self.last_answer))
+            return status
+        except (RunPaused, BudgetExceededError):
+            status = "paused"
+            raise
+        except Exception:
+            status = "error"
+            raise
+        finally:
+            self.job["status"] = status
+            self.stage = self.job = None
+            self.board.save()

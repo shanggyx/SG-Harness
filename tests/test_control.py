@@ -1,0 +1,469 @@
+from pathlib import Path
+from tempfile import TemporaryDirectory
+import json
+import time
+from unittest import TestCase
+from unittest.mock import patch
+
+from checkpoint import RunCheckpoint, RunPaused
+from control import Pool, Board
+from desk import Desktop, plan_for
+import connections
+from routerlab.capacity import C, G, X, relevant
+from test_harness_v2 import _FakeResponse, _FakeToolCall, _ScriptedClient
+
+
+class Client(_ScriptedClient):
+    base_url = "http://localhost:1024/v1/"
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *args):
+        pass
+
+
+def tool(name, **args):
+    return _FakeResponse(None, [_FakeToolCall("cid", name, args)], "tool_calls")
+
+
+class Studio(TestCase):
+    def setUp(self):
+        temp = TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.home = Path(temp.name)
+        self.app = Desktop(self.home)
+        self.pool = self.app.pool
+        self.ws = self.app.active_workspace
+        for name, value in [
+            ("connections.available", dict(codex=None, agy=None, cursor=None, t3=None)),
+            ("desk.send", None),
+        ]:
+            mock = patch(name, return_value=value)
+            mock.start()
+            self.addCleanup(mock.stop)
+
+    def test_workspace_identity_and_shared_discovery(self):
+        with patch("connections.available", return_value=dict(codex=None, agy=None, cursor=None, t3=None)) as probe:
+            self.app.handle("info", {})
+            self.app.handle("accounts", {})
+            self.assertEqual(probe.call_count, 1)
+            self.pool._probe_until = 0
+            self.app.handle("accounts", {})
+            self.assertEqual(probe.call_count, 2)
+        view = self.app.handle("files", {})
+        with patch.object(self.app, "list_files", side_effect=AssertionError("tree rescan")):
+            identity = self.app.handle("workspaceIdentity", {})
+        self.assertEqual(identity, {k: view[k] for k in ("workspace", "projectKey")})
+
+    def profile(self, name, family=C, cap=100000, remote=False):
+        self.pool.configure(
+            dict(
+                action="add",
+                provider="api" if remote else "local",
+                model="fixture",
+                name=name,
+                cap=cap,
+                url="https://remote.example/v1" if remote else Client.base_url,
+                key="secret-marker" if remote else "",
+                family=family,
+            )
+        )
+        return next(reversed(self.pool.db["custom"]))
+
+    def task(self, **kwargs):
+        d = dict(prompt="Build a small timer", mode="fast")
+        d.update(kwargs)
+        preview = self.app.handle("routePreview", d)
+        return self.app.redeem(dict(ticket=preview["ticket"]))
+
+    def run_model(self, task, client):
+        with patch("connections.endpoint", return_value=(client, "fixture")):
+            return self.app.dispatch(task, plan_for(task))
+
+    def test_goal_lifecycle_isolation_and_evidence(self):
+        board = self.app.board
+        gid = board.change(
+            dict(action="create", title="goal", criteria="tests", steps="one\ntwo")
+        )["goals"][0]["id"]
+
+        def change(action, **d):
+            board.change(dict(action=action, goal=gid, **d))
+
+        with self.assertRaises(ValueError):
+            board.prompt(gid, 1)
+        change("pause")
+        with self.assertRaises(ValueError):
+            board.prompt(gid, 0)
+        change("resume")
+        with self.assertRaises(ValueError):
+            change("accept", index=0, evidence=" ")
+        change("accept", index=0, evidence="passed check")
+        self.assertIn("passed check", Board(self.home, self.ws).prompt(gid, 1))
+        self.assertEqual(Board(self.home, self.home).data["goals"], [])
+        change("accept", index=1, evidence="passed")
+        change("archive")
+        change("restore")
+        self.assertEqual(board.goal(gid)["status"], "completed")
+
+    def test_goal_edit_preserves_evidence(self):
+        board = self.app.board
+        g = board.change(
+            dict(action="create", title="goal", criteria="tests", steps="one\ntwo")
+        )["goals"][0]
+        board.change(dict(action="accept", goal=g["id"], index=0, evidence="ok"))
+        board.change(
+            dict(
+                action="edit",
+                goal=g["id"],
+                index=1,
+                title="goal",
+                criteria="tests",
+                steps="new",
+            )
+        )
+        self.assertEqual(g["steps"], ["one", "new"])
+        self.assertEqual(g["evidence"][0]["text"], "ok")
+
+    def test_stage_rechecks_budget(self):
+        c, g = self.profile("c"), self.profile("g", G)
+        t = self.task(flow="chain")
+
+        def run(data, plan):
+            self.pool.finish(c, 100000, False)
+            self.app.last_answer = "options"
+            return "completed_unverified"
+
+        with patch.object(self.app, "execute", side_effect=run) as fn:
+            with self.assertRaises(ValueError):
+                self.app.dispatch(t, plan_for(t))
+            self.assertEqual(fn.call_count, 1)
+
+    def test_quick_dispatch_single_redeemed_once(self):
+        account = self.profile("quick")
+        with patch.object(self.app, "execute", return_value="completed_unverified") as run:
+            self.app.launch(dict(provider="router", prompt="Implement a simple form", autoDispatch=True,
+                                 permission="readonly", pins={"build":"fake"}, flow="chain"))
+            self.app._run_thread.join(5)
+            self.assertEqual(run.call_count, 1)
+            self.assertEqual(run.call_args.args[0]["account"], account)
+            self.assertTrue(run.call_args.args[0]["readonly"])
+            self.assertIsNone(self.app.ticket)
+        with self.assertRaises(ValueError):
+            self.app.launch(dict(provider="router",prompt="run",autoDispatch=True,permission="full"))
+
+    def test_quick_dispatch_preserves_dialogue_without_affecting_routing(self):
+        self.profile("quick")
+        client = Client([_FakeResponse("answer")])
+        turns = [dict(user="previous private request", assistant="previous answer")]
+        with patch("connections.endpoint", return_value=(client, "fixture")):
+            self.app.launch(dict(provider="router", prompt="不使用工具，继续上轮", autoDispatch=True,
+                                 permission="default", context=turns))
+            self.app._run_thread.join(5)
+        self.assertEqual(len(client.calls), 1)
+        request = client.calls[0]
+        self.assertNotIn("tools", request)
+        self.assertEqual(request["messages"][1:3], [dict(role="user", content=turns[0]["user"]),
+            dict(role="assistant", content=turns[0]["assistant"])])
+        job = self.app.board.data["jobs"][0]
+        self.assertEqual(job["status"], "completed_unverified")
+        self.assertNotIn("previous private request", str(job))
+        self.assertTrue(job["stages"][0]["readonly"])
+        self.assertGreater(next(iter(self.pool.db["ledger"].values()))["used"], 0)
+
+    def test_retry_is_not_a_second_measured_response(self):
+        from llm_gateway import IncompleteStream
+        self.profile("quick")
+        client = Client([])
+        with patch("connections.endpoint", return_value=(client, "fixture")), \
+                patch("llm_gateway._wait"), patch("config.LLM_ATTEMPTS", 2), \
+                patch.object(client.chat.completions, "create",
+                             side_effect=[IncompleteStream("missing end"), _FakeResponse("ok")]):
+            self.app.launch(dict(provider="router", prompt="仅依据上文回复", autoDispatch=True))
+            self.app._run_thread.join(6)
+        stage = self.app.board.data["jobs"][0]["stages"][0]
+        self.assertEqual(stage["unreported"], 1)
+        self.assertEqual(stage["requests"], 1)
+        self.assertEqual(stage["status"], "completed_unverified")
+
+    def test_history_rejects_system_role_and_oversize(self):
+        for bad in [[dict(system="x")], [dict(user="x", assistant="y"*12001)],
+                    [dict(user="x", assistant="y")]*62, "raw text"]:
+            with self.assertRaises(ValueError):
+                self.app.launch(dict(provider="local", prompt="hi", context=bad))
+
+    def test_code_context_keeps_current_permission(self):
+        self.profile("quick")
+        with patch("connections.run_cli", return_value="ok") as cli:
+            self.app.launch(dict(provider="codex", prompt="inspect current files", permission="readonly",
+                                 context=[dict(user="previous task", assistant="previous response")]))
+            self.app._run_thread.join(5)
+            self.assertIn("previous response", cli.call_args.args[1])
+            self.assertTrue(cli.call_args.args[3])
+            self.assertFalse(cli.call_args.kwargs["full_access"])
+
+    def test_goal_marks_interrupted_without_replay(self):
+        self.app.board.begin(dict(prompt="run"))
+        self.assertEqual(
+            Board(self.home, self.ws).data["jobs"][0]["status"], "interrupted"
+        )
+
+    def test_quota_uses_right_pool_and_blocks_zero(self):
+        now = time.time()
+        ws = [
+            dict(id="autoPercentUsed", at=now, reset=0, percent=0),
+            dict(id="apiPercentUsed", at=now, reset=0, percent=70),
+        ]
+        snap = dict(providers={X: dict(windows=ws)})
+        self.assertTrue(relevant(X, "default", snap, now)["blocked"])
+        self.assertFalse(relevant(X, "paid", snap, now)["blocked"])
+        self.assertTrue(relevant(X, "default", snap, now + 3600)["blocked"])
+
+    def test_fairness_depletion_penalty_and_rollover(self):
+        a, b = self.profile("a"), self.profile("b")
+        pick = lambda: self.task()["steps"][0]["id"]
+        self.assertEqual(pick(), a)
+        self.pool.finish(a, 150, False)
+        self.assertEqual(pick(), b)
+        self.pool.finish(b, 200, True)
+        self.assertEqual(pick(), a)
+        self.pool.finish(a, 99850, False)
+        self.assertEqual(pick(), b)
+        with self.assertRaises(ValueError):
+            self.task(pin=a)
+        self.pool.entry(a)["day"] = "2000-01-01"
+        self.assertEqual(self.pool.entry(a)["used"], 0)
+
+    def test_profile_key_not_serialized_and_crash_reconciliation(self):
+        k = self.profile("a", remote=True)
+        self.pool.begin(k)
+        self.assertNotIn(
+            "secret-marker",
+            self.pool.path.read_text(encoding="utf8") + json.dumps(self.pool.view()),
+        )
+        restarted = Pool(self.home)
+        self.assertTrue(restarted.view()["rows"][k]["locked"])
+        restarted.configure(dict(action="unlock", id=k, key="fresh"))
+        self.assertTrue(restarted.view()["rows"][k]["blocked"])
+        restarted.configure(dict(action="reconcile", id=k, used=250))
+        self.assertEqual(restarted.view()["rows"][k]["remaining"], 99750)
+
+    def test_config_requires_opt_in(self):
+        with patch("config.BASE_URL", "https://remote.example/v1"), patch(
+            "config.API_KEY", "secret-marker"
+        ):
+            self.assertEqual(len(self.pool.view()["rows"]), 3)
+            self.pool.configure(dict(action="configured"))
+            self.assertEqual(self.task()["steps"][0]["provider"], "configured")
+            self.assertNotIn("secret-marker", self.pool.path.read_text(encoding="utf8"))
+            with patch("config.MODEL", "changed"):
+                with self.assertRaises(ValueError):
+                    self.task()
+
+    def test_rules_and_hard_gates(self):
+        self.profile("c")
+        g = self.profile("g", G)
+        rules = dict(
+            self.pool.db["routes"],
+            rules=[dict(name="timer", provider=G, min=0, keywords=["timer"])],
+        )
+        self.pool.configure(dict(action="rules", routes=rules))
+        self.assertEqual(self.task()["steps"][0]["id"], g)
+        self.pool.configure(dict(action="toggle", id=g))
+        self.assertNotEqual(self.task()["steps"][0]["id"], g)
+        with self.assertRaises(ValueError):
+            self.task(flow="chain")
+        with self.assertRaises(ValueError):
+            self.task(flow="chain", readonly=True)
+
+    def test_ticket_stale_replay_and_selection_change(self):
+        a = self.profile("a")
+        self.profile("b")
+        p = self.app.preview_task(dict(prompt="build timer"))
+        self.pool.finish(a, 100000, False)
+        with self.assertRaises(ValueError):
+            self.app.redeem(p)
+        p = self.app.preview_task(dict(prompt="build timer"))
+        self.app.redeem(p)
+        with self.assertRaises(ValueError):
+            self.app.redeem(p)
+        p = self.app.preview_task(dict(prompt="build timer"))
+        with patch("dispatch.time.monotonic", return_value=time.monotonic() + 121):
+            with self.assertRaises(ValueError):
+                self.app.redeem(p)
+
+    def test_chain_handoff_and_accounting(self):
+        c, g, x = self.profile("c"), self.profile("g", G), self.profile("x", X)
+        t = self.task(flow="chain")
+        self.assertEqual([s["id"] for s in t["steps"]], [g, c, x])
+        client = Client(
+            [
+                _FakeResponse("options"),
+                _FakeResponse("changes"),
+                _FakeResponse("review"),
+            ]
+        )
+        self.assertEqual(self.run_model(t, client), "completed_unverified")
+        self.assertEqual(len(client.calls), 3)
+        self.assertIn("options", str(client.calls[1]["messages"]))
+        self.assertIn("changes", str(client.calls[2]["messages"]))
+        for i in (0, 2):
+            self.assertNotIn(
+                "write_file", [s["function"]["name"] for s in client.calls[i]["tools"]]
+            )
+        self.assertEqual([self.pool.entry(k)["used"] for k in (g, c, x)], [150] * 3)
+
+    def test_no_failover_after_failure(self):
+        self.profile("c")
+        self.profile("g", G)
+        t = self.task(flow="chain")
+        with patch.object(
+            self.app, "execute", side_effect=RuntimeError("offline")
+        ) as fn:
+            with self.assertRaises(RuntimeError):
+                self.app.dispatch(t, plan_for(t))
+            self.assertEqual(fn.call_count, 1)
+            self.assertEqual(self.app.board.data["jobs"][0]["status"], "error")
+
+    def test_child_forbidden_write_and_recursive_tool(self):
+        k = self.profile("a")
+        client = Client(
+            [
+                tool("write_file", path="bad.txt", content="bad"),
+                tool("delegate_task", task="nested"),
+                _FakeResponse("investigated"),
+            ]
+        )
+        with patch.object(self.app, "request_approval") as gate:
+            self.assertEqual(
+                self.run_model(self.task(flow="child"), client), "completed_unverified"
+            )
+            gate.assert_not_called()
+        self.assertFalse((self.ws / "bad.txt").exists())
+        for req in client.calls[1:]:
+            self.assertIn("unavailable", req["messages"][-1]["content"])
+        self.assertEqual(self.pool.entry(k)["used"], 450)
+        job = self.app.board.data["jobs"][0]
+        self.assertEqual(len(job["children"]), 1)
+        self.assertEqual(job["children"][0]["tokens"], 450)
+
+    def test_denied_child_skips_execution(self):
+        self.profile("a")
+        client = Client([tool("delegate_task", task="inspect"), _FakeResponse("done")])
+        with patch.object(self.app, "request_approval", return_value=False) as gate:
+            self.run_model(self.task(), client)
+            gate.assert_called_once()
+        self.assertIn("declined", client.calls[-1]["messages"][-1]["content"])
+        self.assertEqual(self.app.board.data["jobs"][0]["children"], [])
+
+    def test_parent_charge_includes_child_once(self):
+        k = self.profile("a")
+        client = Client(
+            [
+                tool("delegate_task", task="inspect"),
+                _FakeResponse("findings"),
+                _FakeResponse("done"),
+            ]
+        )
+        with patch.object(self.app, "request_approval", return_value=True):
+            self.run_model(self.task(), client)
+        self.assertEqual(self.pool.entry(k)["used"], 450)
+        job = self.app.board.data["jobs"][0]
+        self.assertEqual(job["children"][0]["tokens"], 150)
+        self.assertIn("findings", client.calls[-1]["messages"][-1]["content"])
+
+    def test_remaining_cap_stops_before_request_and_resume_same_id(self):
+        k = self.profile("a", cap=1)
+        client = Client([_FakeResponse("done")])
+        with self.assertRaises(RunPaused):
+            self.run_model(self.task(), client)
+        self.assertFalse(client.calls)
+        cp = RunCheckpoint(self.ws).load()
+        self.pool.configure(dict(action="limit", id=k, cap=150000))
+        self.profile("other")
+        t = self.task(resume=True)
+        self.assertEqual(t["steps"][0]["id"], k)
+        self.run_model(t, client)
+        self.assertEqual(cp["run_id"], RunCheckpoint(self.ws).load()["run_id"])
+        self.assertEqual(self.pool.entry(k)["used"], 150)
+
+    def test_resume_delta(self):
+        k = self.profile("a")
+        client = Client(
+            [_FakeResponse("partial", finish_reason="length"), _FakeResponse("done")]
+        )
+        with self.assertRaises(RunPaused):
+            self.run_model(self.task(), client)
+        self.assertEqual(self.pool.entry(k)["used"], 150)
+        self.run_model(self.task(resume=True), client)
+        self.assertEqual(self.pool.entry(k)["used"], 300)
+
+    def test_sql_artifact_does_not_mean_workspace_readonly(self):
+        p="Implement the following. Produce exactly one read-only SQLite SELECT"
+        self.assertEqual(plan_for(dict(prompt=p)).intent,"build")
+        for warning in ["Do not modify files. ","只读，", "Read-only. "]:
+            self.assertEqual(plan_for(dict(prompt=warning+p)).intent,"inspect")
+        self.assertEqual(plan_for(dict(prompt=p,readonly=True)).intent,"inspect")
+
+    def test_adaptive_review_stops_only_after_verified_build(self):
+        a,b=self.profile("writer"),self.profile("reviewer",G)
+        for adaptive,first,count in ((True,"completed_passed",1),(False,"completed_passed",2),
+                                     (True,"completed_unverified",2),(True,"completed_failed_acceptance",1)):
+            t=self.task(flow="pair",pins=dict(build=a,review=b),adaptive=adaptive)
+            def fake(data,plan):
+                self.app.last_answer="handoff"
+                return first if data["account"]==a else "completed_unverified"
+            with patch.object(self.app,"execute",side_effect=fake) as fn:
+                self.app.dispatch(t,plan_for(t))
+                self.assertEqual(fn.call_count,count)
+                stage=self.app.board.data["jobs"][0]["stages"][0]
+                self.assertEqual(bool(stage.get("review_skipped")),adaptive and first=="completed_passed")
+
+    def test_pair_pins_and_account_usage(self):
+        c,g=self.profile("writer"),self.profile("checker",G)
+        t=self.task(flow="pair",pins=dict(build=g,review=c),compact=True)
+        self.assertEqual([s["id"] for s in t["steps"]],[g,c])
+        client=Client([_FakeResponse("draft"),_FakeResponse("checked")])
+        self.run_model(t,client)
+        self.assertIn("draft",str(client.calls[1]["messages"]))
+        self.assertNotIn("write_file",[t["function"]["name"] for t in client.calls[1]["tools"]])
+        for s in self.app.board.data["jobs"][0]["stages"]:
+            self.assertEqual((s["input"],s["output"],s["cached"]),(100,50,60))
+        for pins in ({"build":c,"review":c},{"build":"missing"}):
+            with self.assertRaises(ValueError):
+                self.task(flow="pair",pins=pins)
+        with self.assertRaises(ValueError):
+            self.task(flow="pair",readonly=True)
+
+    def test_three_stage_pin_enforces_separate_review(self):
+        a,b,c=self.profile("a"),self.profile("b"),self.profile("c")
+        t=self.task(flow="chain",pins={"ideas":b,"build":a,"review":c})
+        self.assertEqual([s["id"] for s in t["steps"]],[b,a,c])
+        with self.assertRaises(ValueError):
+            self.task(flow="chain",pins=dict(ideas=b,build=c,review=c))
+
+    def test_agy_structured_stdin_and_usage(self):
+        prompt="中文\nsecond line & quotes ' "
+        with patch("connections.locate",return_value=("agy.exe","agy")):
+            cmd=connections.command("agy",True,"gemini-4-neon")
+        self.assertIn("plan",cmd)
+        self.assertEqual(cmd.count("stream-json"),2)
+        body=connections.cli_input("agy",prompt)
+        self.assertEqual(len(body.splitlines()),1)
+        self.assertEqual(json.loads(body),{"event":"user","message":{"content":prompt}})
+        frame={"event":"result","result":{"status":"SUCCESS","response":"ok",
+            "usage":{"input_tokens":100,"output_tokens":33,"thinking_tokens":23,"cache_read_tokens":50,"total_tokens":133}}}
+        events=[]
+        text=connections.agy_result('{"event":"init"}\n'+json.dumps(frame),lambda k,d:events.append(d))
+        self.assertEqual(text,"ok")
+        self.assertEqual(events,[dict(input=100,output=33,cached=50,total=133)])
+        with self.assertRaises(RuntimeError):
+            connections.agy_result('{"event":"result","result":{"status":"ERROR"}}',lambda *_:None)
+
+    def test_safe_cli_model(self):
+        with patch("connections.locate", return_value=("t3.cmd", "t3")):
+            with self.assertRaises(ValueError):
+                connections.command("t3", False, "bad & echo")
+            with self.assertRaises(ValueError):
+                connections.command("t3", True, "default")
+            self.assertEqual(connections.command("t3", False, "test").count("test"), 1)

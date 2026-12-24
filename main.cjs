@@ -1,0 +1,302 @@
+const {app,protocol,safeStorage,BrowserWindow,ipcMain,dialog,shell}=require('electron')
+const {spawn}=require('node:child_process')
+const path=require('node:path'),fs=require('node:fs'),readline=require('node:readline')
+protocol.registerSchemesAsPrivileged([{scheme:'harness-media',privileges:{standard:true,secure:true,stream:true}}])
+const smoke=process.argv.includes('--smoke')
+const embedded=path.join(__dirname,'..','python','python.exe')
+const bundled=app.isPackaged&&fs.existsSync(embedded)
+const root=bundled&&!smoke?__dirname:app.isPackaged?path.resolve(__dirname,'../../../..'):__dirname
+app.setAppUserModelId('local.sg.harness')
+if(smoke){fs.mkdirSync(path.join(root,'.smoke'),{recursive:true});app.setPath('userData',path.join(root,'.smoke'))}
+const storage=require('./lib/storage.cjs')
+const legacy=path.join(app.getPath('appData'),'Harness')
+const locationStore=require('./lib/location.cjs')
+const runtimePython=process.env.HARNESS_PYTHON||(bundled?embedded:'python')
+const pointer=path.join(app.getPath('appData'),'Harness.location.json')
+let selectedLocation,proposed,scheduled
+// Keep the instance lock stable even when the data directory changes.
+if(!smoke){fs.mkdirSync(legacy,{recursive:true});app.setPath('userData',legacy)}
+if(!app.requestSingleInstanceLock())process.exit(0)
+let home=smoke?path.join(app.getPath('userData'),'case-'+Date.now()):storage.defaultHome
+if(!smoke&&!fs.existsSync(pointer)&&!fs.existsSync(path.parse(home).root)){
+  home=path.join(process.env.LOCALAPPDATA,'SG Harness Data')
+}
+if(!smoke){
+  try{
+    selectedLocation=locationStore.resolveLocation(pointer,legacy,home,runtimePython)
+    home=selectedLocation.home
+    if(!fs.existsSync(pointer))locationStore.save(pointer,home)
+    if(selectedLocation.error)dialog.showErrorBox('SG Harness · 存储迁移',selectedLocation.error)
+    app.setPath('userData',home)
+    app.setPath('sessionData',home)
+    app.setAppLogsPath(path.join(home,'logs'))
+    for(const [key,sub] of [['crashDumps','Crashpad'],['temp','tmp']]){
+      const dir=path.join(home,sub)
+      fs.mkdirSync(dir,{recursive:true})
+      app.setPath(key,dir)
+    }
+  }catch(e){
+    dialog.showErrorBox('SG Harness · 存档不可用','请检查 '+home+' 的空间和访问权限。原存档未删除，不会自动切回 C 盘。\n'+e.message)
+    process.exit(1)
+  }
+}
+let worker,win,n=0,dead=false,busy=false
+const pending=new Map()
+function fail(err){
+  dead=true
+  for(const item of pending.values())item.reject(err)
+  pending.clear()
+  if(win&&!win.isDestroyed())win.webContents.send('update',{event:'fatal',data:{error:err.message}})
+}
+let accounts,library,closing=false
+const assets=()=>library??=new (require('./lib/assets.cjs').Library)(accounts)
+async function serveAsset(op,data){
+  const store=assets(),id=data.id
+  switch(op){
+    case 'assetBegin':return store.begin(data)
+    case 'assetAppend':return store.append(data)
+    case 'assetFinish':return store.finish(id)
+    case 'assetAbort':return store.abort(id)
+    case 'assetList':return store.list()
+    case 'assetRemove':return store.remove(id)
+    case 'assetExport':{
+      const a=store.get(id)
+      const res=await dialog.showSaveDialog(win,{defaultPath:a.name,title:'将附件另存为新文件'})
+      if(!res.canceled)await store.export(id,res.filePath)
+      return !res.canceled
+    }
+    case 'assetPdf':{
+      const a=store.get(id)
+      if(!/\.pdf$/i.test(a.name)||a.size>16*1024*1024)throw Error('PDF 单文件上限 16 MB')
+      return Buffer.concat([...store.read(a)])
+    }
+    default:throw Error('未知附件操作')
+  }
+}
+function stop(){
+  if(busy)throw Error('请等待任务结束后再切换账户')
+  library?.close();library=null;proposed=null
+  const prev=worker
+  worker=null
+  prev?.stdin.end()
+  for(const item of pending.values())item.reject(Error('已退出账户'))
+  pending.clear()
+}
+function boot(){
+  dead=false
+  const folder=accounts.user.id==='owner'?home:path.join(home,'profiles',accounts.user.id)
+  fs.mkdirSync(folder,{recursive:true})
+  const python=runtimePython
+  let configDir=bundled?folder:root
+  const link=path.join(folder,'config-source.json')
+  if(bundled&&fs.existsSync(link)){
+    const source=JSON.parse(fs.readFileSync(link,'utf8')).directory
+    if(typeof source==='string'&&/^[a-z]:[\\/]/i.test(source))configDir=source
+  }
+  worker=spawn(python,['-B','-u',path.join(__dirname,'desk.py'),folder],{
+    cwd:__dirname,windowsHide:true,env:{...process.env,...(bundled?{TIKTOKEN_CACHE_DIR:path.join(path.dirname(embedded),'encodings')}:{}),PYTHONUTF8:'1',HARNESS_CONFIG_DIR:configDir,...(smoke?{}:{TEMP:app.getPath('temp'),TMP:app.getPath('temp')})}
+  })
+  const proc=worker
+  const report=e=>{if(worker===proc)fail(e)}
+  worker.stderr.on('data',b=>{if(smoke)process.stderr.write(b)})
+  worker.on('error',report)
+  worker.on('exit',()=>report(Error('Python 服务已退出，请检查 HARNESS_PYTHON 和 requirements.txt 并重新启动')))
+  worker.stdin.on('error',report)
+  readline.createInterface({input:worker.stdout}).on('line',line=>{
+    if(worker!==proc)return
+    let msg
+    try{msg=JSON.parse(line)}catch{return}
+    if(msg.event){
+      if(msg.event==='done')busy=false
+      if(win&&!win.isDestroyed())win.webContents.send('update',msg)
+      return
+    }
+    const h=pending.get(msg.id)
+    if(h){
+      pending.delete(msg.id)
+      if(msg.error)h.reject(Error(msg.error))
+      else h.resolve(msg.result)
+    }
+  })
+}
+ipcMain.handle('desk',async(e,op,data,generation)=>{
+  if(e.senderFrame!==win.webContents.mainFrame)throw Error('Invalid frame')
+  if(['register','switchAccount','logout','updateProfile'].includes(op)){
+    // Let pending reads and history writes finish. Never switch an executing task.
+    for(let t=0;accounts.active&&!busy&&t<120;t++)await new Promise(r=>setTimeout(r,50))
+    if(busy)throw Error('请等待任务结束')
+  }
+  const result=await accounts.dispatch(op,data,generation,serve,stop)
+  if(op==='session')result.smoke=smoke&&!process.argv.includes('--quota-check')
+  return result
+})
+const updates=require('./lib/update.cjs')
+const currentVersion=require('./package.json').version
+let offer,checking,upgrading=false
+const fetchUpdate=(...args)=>require('electron').net.fetch(...args)
+async function checkForUpdates(){
+  if(smoke)return null
+  if(!checking)checking=updates.online(fetchUpdate,currentVersion).then(r=>offer=r).finally(()=>{checking=null})
+  return (await checking)?.version||null
+}
+async function installUpdate(version){
+  if(!bundled||smoke||upgrading||busy||scheduled||!offer||version!==offer.version)throw Error('请在安装版空闲时重新检查更新')
+  const next=offer
+  upgrading=true
+  let download
+  try{
+    download=await updates.download(fetchUpdate,next,app.getPath('temp'),percent=>{
+      if(!win.isDestroyed())win.webContents.send('update',{event:'upgrade.progress',data:{percent}})
+    })
+    if(busy||scheduled||win.isDestroyed())throw Error('有任务执行中，已取消更新')
+    accounts.saveForReopen()
+    await updates.launch(download,app)
+    closing=true
+    setImmediate(()=>app.quit())
+    return true
+  }catch(error){
+    upgrading=false
+    updates.discard(download)
+    throw error
+  }
+}
+async function serve(op,data){
+  if(op==='checkUpdates')return checkForUpdates()
+  if(op==='installUpdate')return installUpdate(data.version)
+  if(upgrading&&['start','moveStorage'].includes(op))throw Error('更新中，请稍候')
+  if(op.startsWith('asset'))return serveAsset(op,data)
+  if(op==='quit'){closing=true;setImmediate(()=>win.close());return true}
+  if(op==='history'){
+    const history=require('./lib/vault.cjs').history
+    const value=history(accounts,data)
+    if(smoke||data.value!==undefined)return value
+    const mapped=locationStore.remapHistory(value,data.name,accounts.user.id,home,selectedLocation.meta)
+    if(mapped!==value)history(accounts,{name:data.name,value:mapped})
+    return mapped
+  }
+  const owner=accounts.user.id==='owner'
+  const folder=owner?home:path.join(home,'profiles',accounts.user.id)
+  if(op==='storage')return {home:folder,scheduled:owner?scheduled:null}
+  if(['chooseStorage','moveStorage','cancelStorage'].includes(op)){
+    if(!owner||smoke||busy)throw Error('只能由主账户在空闲时迁移')
+    if(op==='chooseStorage'){
+      proposed=null
+      const res=await dialog.showOpenDialog(win,{title:'选择父目录，将新建 Harness 文件夹',properties:['openDirectory','createDirectory']})
+      if(!res.canceled)proposed=locationStore.target(home,res.filePaths[0])
+      return proposed
+    }
+    const dest=op==='cancelStorage'?null:proposed
+    if(op==='moveStorage'&&(!dest||dest!==data.target))throw Error('请重新选择目录')
+    locationStore.save(pointer,home,dest)
+    scheduled=dest
+    proposed=null
+    return true
+  }
+  if(!worker)boot()
+  if(op==='findDirectory'||op==='revealDirectory'){
+    const finder=require('./lib/folders.cjs')
+    const roots=smoke?[home]:finder.fixed()
+    if(op==='findDirectory'){
+      return finder.findFolders(data.query,{roots,
+        projects:[...(Array.isArray(data.projects)?data.projects.slice(0,10):[]),root],
+        personal:smoke?[]:['desktop','documents','downloads'].map(key=>app.getPath(key))})
+    }
+    const dir=await finder.directory(data.path,roots)
+    if(!dir)throw Error('目录已失效，或不在本机固定磁盘')
+    if(!smoke){
+      const error=await shell.openPath(dir)
+      if(error)throw Error(error)
+    }
+    return true
+  }
+  if(op==='pick'){
+    const res=await dialog.showOpenDialog(win,{defaultPath:data.defaultPath||path.join(folder,'projects'),properties:['openDirectory','createDirectory']})
+    return res.filePaths[0]
+  }
+  if(op==='openLink'){
+    const url=new URL(data.href)
+    if(!['http:','https:'].includes(url.protocol)||url.username||url.password)throw Error('链接不可用')
+    return shell.openExternal(url.href)
+  }
+  if(op==='visit'){
+    const u=new URL(data.url)
+    if(u.hostname!=='127.0.0.1'||u.protocol!=='http:'||!u.port)throw Error('Invalid preview')
+    return shell.openExternal(u.href)
+  }
+  if(dead)throw Error('无法启动 Python，请检查环境')
+  if(op==='start'){
+    if(busy)throw Error('正在执行其他任务')
+    const {assetInputs=[],...task}=data
+    delete task.attachmentData
+    if(!Array.isArray(assetInputs)||assetInputs.length>8)throw Error('最多 8 个附件')
+    let total=0
+    if(assetInputs.length)task.attachmentData=assetInputs.map(({id,text})=>{
+      const store=assets(),a=store.get(id)
+      total+=a.size
+      if(total>24*1024*1024)throw Error('每轮分析最多 24 MB')
+      if(/\.pdf$/i.test(a.name)){
+        if(typeof text!=='string'||!text.trim()||text.length>40000)throw Error('PDF 正文不可用')
+        return {name:a.name,text}
+      }
+      return {name:a.name,mime:a.mime,content:Buffer.concat([...store.read(a)]).toString('base64')}
+    })
+    data=task
+    busy=true
+  }
+  return new Promise((resolve,reject)=>{
+    const id=++n
+    pending.set(id,{resolve,reject})
+    worker.stdin.write(JSON.stringify({id,op,data})+'\n')
+  }).catch(err=>{if(op==='start')busy=false;throw err})
+}
+{
+  app.on('second-instance',()=>{if(win){win.restore();win.focus()}})
+  app.whenReady().then(async()=>{
+    const identity=path.join(home,'identity')
+    fs.mkdirSync(identity,{recursive:true})
+    accounts=new (require('./lib/accounts.cjs').Accounts)(identity,safeStorage,Date.now,()=>require('./lib/hello.cjs').verifyHello(win))
+    await accounts.restoreOnOpen()
+    protocol.handle('harness-media',async req=>{
+      const match=/^harness-media:\/\/local\/(\d+)\/([a-f0-9-]{36})$/.exec(req.url)
+      if(!match||!['GET','HEAD'].includes(req.method))return new Response(null,{status:404})
+      try{return await accounts.dispatch('previewAsset',{},Number(match[1]),()=>assets().response(req,match[2]),stop)}
+      catch{return new Response(null,{status:403})}
+    })
+    setInterval(async()=>{
+      if(!accounts.expired()||win.isDestroyed())return
+      if(busy){worker?.kill();busy=false}
+      if(await accounts.expire(stop))win.reload()
+    },1500).unref()
+    win=new BrowserWindow({width:1370,height:895,minWidth:930,minHeight:650,show:!smoke,
+      icon:path.join(__dirname,'desktop','icon.png'),backgroundColor:'#fafaf9',autoHideMenuBar:true,titleBarStyle:'hidden',
+      titleBarOverlay:{color:'#ffffff',symbolColor:'#555555',height:48},
+      webPreferences:{preload:path.join(__dirname,'preload.cjs'),backgroundThrottling:!smoke,sandbox:true,contextIsolation:true,nodeIntegration:false}})
+    win.webContents.setWindowOpenHandler(()=>({action:'deny'}))
+    win.webContents.on('will-navigate',(e,url)=>{if((e.url||url)!==win.webContents.getURL())e.preventDefault()})
+    win.webContents.session.setPermissionRequestHandler((_,__,cb)=>cb(false))
+    win.on('close',e=>{
+      if(upgrading&&!closing){e.preventDefault();return}
+      if(!smoke&&busy&&!closing){
+        e.preventDefault()
+        win.webContents.send('update',{event:'quit.request',data:{}})
+        return
+      }
+      if(!e.defaultPrevented&&!smoke)accounts.saveForReopen()
+    })
+    if(smoke){
+      win.webContents.on('console-message',event=>console.log(event.message))
+      setTimeout(()=>app.exit(2),125000).unref()
+    }
+    if(smoke)await win.webContents.session.clearStorageData({storages:['localstorage']})
+    await win.loadFile('desktop/index.html')
+    if(smoke){
+      try{
+        await require('./desktop/smoke.cjs')(win,home)
+        console.log('Desktop smoke PASS')
+        app.quit()
+      }catch(e){console.error(e);app.exit(1)}
+    }
+  })
+  app.on('window-all-closed',()=>app.quit())
+  app.on('will-quit',()=>worker?.stdin.end())
+}

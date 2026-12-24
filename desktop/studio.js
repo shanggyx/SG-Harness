@@ -1,0 +1,337 @@
+'use strict'
+function ask(label,initial=''){
+  $('entryLabel').textContent=label
+  $('entryText').value=initial
+  $('entry').returnValue=''
+  $('entry').showModal()
+  $('entryText').focus()
+  return new Promise(resolve=>{
+    $('entry').onclose=()=>resolve($('entry').returnValue==='ok'?$('entryText').value.trim():null)
+  })
+}
+let target={}, decision=null, quotaTimer, lastView
+function drawMeter(card,a,view,mini){
+  const windows=[...a.windows].sort((a,b)=>a.percent-b.percent)
+  if(mini){
+    const head=el(card,'div','','row')
+    el(head,'div',a.name[0],'badge '+a.family)
+    el(head,'strong',a.name)
+    el(head,'b',windows.length?windows[0].percent.toFixed(2)+'%':'—')
+  }
+  if(!windows.length&&!a.url){
+    const message=a.stale?'数据已过期，等待更新':view.busy?'正在同步额度…':profile.smoke?'隔离测试 · 未读取':a.blocked||({cursor:'T3 未返回当前用量池',codex:'T3 未返回订阅窗口','antigravity-cli':'T3 和 agy 均未返回额度'})[a.family]||'客户端未返回额度'
+    el(card,mini?'small':'p',message)
+  }
+  for(const w of mini?windows.slice(0,1):windows){
+    const row=mini?card:el(card,'div','','meterRow')
+    const label=({Weekly:'每周',Daily:'每日',primary:'主额度',secondary:'次额度',autoPercentUsed:'自动池',apiPercentUsed:'API 池'})[w.label||w.id]||w.label||w.id
+    if(!mini)el(row,'span',label)
+    const bar=el(row,'progress','',w.percent<20?'low':'')
+    bar.max=100;bar.value=w.percent;bar.setAttribute('aria-label',label+'剩余')
+    if(!mini)el(row,'b','剩 '+w.percent.toFixed(2)+'%')
+    el(row,'small',mini?label+' · '+a.source:(w.reset?fmtTime(w.reset)+' 重置':'未提供重置时间'))
+    if(w.at)row.title='数据时间 '+fmtTime(w.at)
+
+  }
+}
+function paintMeters(view){
+  clearTimeout(quotaTimer)
+  $('meters').replaceChildren()
+  for(const a of Object.values(view.rows).filter(a=>!a.url)){
+    const button=action($('meters'),'',()=>$('quota').click(),'')
+    drawMeter(button,a,view,true)
+  }
+  if(!profile.smoke)quotaTimer=setTimeout(syncQuota,view.busy?1500:185000)
+}
+async function syncQuota(){
+  clearTimeout(quotaTimer)
+  if(!ready||running)return void(quotaTimer=setTimeout(syncQuota,1500))
+  try{
+    const view=await call('accounts',{refresh:!profile.smoke&&!lastView})
+    lastView=view
+    paintMeters(view)
+    if($('studio').open&&!$('accountPage').hidden)renderAccounts(view)
+  }catch(e){
+    if(!running)$('meters').textContent='额度同步失败 · '+e.message
+    quotaTimer=setTimeout(syncQuota,30000)
+  }
+}
+syncQuota()
+const fmtTime=stamp=>new Date(1000*stamp).toLocaleString()
+const taskState=s=>states[s]||({interrupted:'中断待核对',returned:'已返回',incomplete:'未完成',running:'执行中'})[s]||s
+function el(parent,tag,text='',css=''){
+  const item=document.createElement(tag)
+  item.textContent=text
+  item.className=css
+  parent.append(item)
+  return item
+}
+function action(parent,text,fn,css='outlined'){
+  const b=el(parent,'button',text,css)
+  b.type='button'
+  b.onclick=fn
+  return b
+}
+function invalidate(){
+  decision=null
+  $('decision').replaceChildren()
+  $('dispatch').disabled=true
+}
+function tab(id){
+  if(!ready||running)return false
+  invalidate()
+  for(const n of ['goal','task','route','account']){
+    $(n+'Page').hidden=n!==id
+    $(n+'Tab').classList.toggle('chosen',n===id)
+  }
+  if(!$('studio').open)$('studio').showModal()
+  $('studio').scrollTop=0
+  return true
+}
+$('studio').onclose=()=>{
+  target={}
+  resetGoalForm()
+  $('requestText').value=''
+  $('credential').value=''
+  $('accountList').replaceChildren()
+  invalidate()
+}
+$('goals').onclick=$('goalTab').onclick=async()=>{
+  if(tab('goal'))renderGoals(await call('board'))
+}
+$('taskTab').onclick=async()=>{
+  if(!tab('task'))return
+  const board=await call('board')
+  $('taskList').replaceChildren()
+  if(!board.jobs.length)el($('taskList'),'p','还没有模型任务。')
+  for(const j of board.jobs){
+    const node=el($('taskList'),'details')
+    el(node,'summary',taskState(j.status)+' · '+j.prompt.slice(0,52))
+    const goal=board.goals.find(g=>g.id===j.goal)
+    el(node,'p',fmtTime(j.at)+(goal?' · '+goal.title+' / 第 '+(j.index+1)+' 步':'')+'\n'+j.prompt)
+    j.stages.forEach((s,i)=>{
+      el(node,'strong',(s.label||'直连')+' · '+(labels[s.name]||s.name)+' · '+taskState(s.status))
+      if(s.review_skipped)el(node,'p','验收通过，按需策略已跳过复核')
+      el(node,'p',[s.model,duration(s.ms),(s.tokens??s.reported??'—')+' tokens',s.run_id].filter(Boolean).join(' · '))
+      if(s.requests)el(node,'p',s.requests+' 次用量回报 · 输入 '+(s.input??'—')+' · 输出 '+(s.output??'—')+' · 缓存 '+(s.cached??'—')+' · 命中率 '+(s.input&&s.cached!=null?(100*s.cached/s.input).toFixed(2)+'%':'—'))
+      for(const c of j.children.filter(c=>c.stage===i+1)){
+        el(node,'p','↳ '+c.role+' · '+taskState(c.status)+' · '+duration(c.ms)+' · '+(c.tokens??'—')+' tokens\n'+c.task+'\n'+(c.summary||''))
+      }
+    })
+  }
+}
+async function goalAction(action,goal,extra={}){
+  renderGoals(await call('goal',{action,goal,...extra}))
+}
+$('createForm').onsubmit=async e=>{
+  e.preventDefault()
+  const form=$('createForm')
+  await goalAction(form.dataset.goal?'edit':'create',form.dataset.goal,{index:Number(form.dataset.index),title:$('goalTitle').value,criteria:$('criteria').value,steps:$('milestones').value})
+  resetGoalForm()
+  $('createGoal').open=false
+}
+function resetGoalForm(){
+  const form=$('createForm')
+  form.reset()
+  delete form.dataset.goal
+  delete form.dataset.index
+  $('createGoal').querySelector('summary').textContent='＋ 新建目标'
+}
+$('cancelEdit').onclick=()=>{resetGoalForm();$('createGoal').open=false}
+function renderGoals({goals,jobs}){
+  $('goalList').replaceChildren()
+  if(!goals.length)$('createGoal').open=true
+  for(const g of goals){
+    const n=g.evidence.length, id=g.id
+    const status={active:'进行中',paused:'暂停',archived:'归档',completed:'已验收'}[g.status]
+    const card=el($('goalList'),'div','','card')
+    el(card,'strong',g.title+'  ·  '+status+'  '+n+'/'+g.steps.length)
+    const progress=el(card,'progress')
+    progress.max=g.steps.length
+    progress.value=n
+    el(card,'p','验收要求 · '+g.criteria)
+    g.steps.forEach((v,i)=>el(card,'p',(i<n?'✓ ':i===n?'→ ':'○ ')+v+(i<n?'\n    '+g.evidence[i].text:''),i===n?'warn':''))
+    const latest=jobs.find(j=>j.goal===id&&j.index===n)
+    if(latest)el(card,'p','本步最近执行 · '+taskState(latest.status)+' · '+fmtTime(latest.at))
+    const row=el(card,'div','','row')
+    if(g.status==='active'){
+      action(row,'执行本步',()=>openRouter({goal:id,index:n,title:g.title,text:g.steps[n],criteria:g.criteria}),'primary')
+      action(row,'委派调查',()=>openRouter({goal:id,index:n,title:g.title,text:g.steps[n],criteria:g.criteria,child:true}))
+      action(row,'暂停',()=>goalAction('pause',id))
+      action(row,'人工验收',async()=>{
+        const evidence=await ask('确认已完成「'+g.steps[n]+'」？请填写测试结果或其他验收证据。')
+        if(evidence?.trim())goalAction('accept',id,{index:n,evidence})
+      })
+    }
+    if(['active','paused'].includes(g.status))action(row,'编辑',()=>{
+      const form=$('createForm')
+      form.dataset.goal=g.id
+      form.dataset.index=n
+      $('goalTitle').value=g.title
+      $('milestones').value=g.steps.slice(n).join('\n')
+      $('criteria').value=g.criteria
+      $('createGoal').querySelector('summary').textContent='修改目标与剩余里程碑'
+      $('createGoal').open=true
+      $('studio').scrollTop=0
+    })
+    if(g.status==='paused')action(row,'继续',()=>goalAction('resume',id))
+    if(g.status==='archived')action(row,'恢复目标',()=>goalAction('restore',id))
+    else action(row,'归档',()=>goalAction('archive',id))
+  }
+}
+$('router').onclick=()=>openRouter({})
+$('routeTab').onclick=()=>openRouter($('studio').open&&target.goal?target:{text:$('requestText').value||$('input').value})
+async function openRouter(options={}){
+  if(!tab('route'))return
+  target=options
+  $('requestText').readOnly=!!(target.goal||target.resume)
+  $('requestText').value=target.resume?pending:target.goal?target.text+'\n验收要求 · '+target.criteria:options.text||$('input').value
+  $('goalTag').textContent=target.resume?'续跑原账号的当前阶段，后续阶段需重新派发':target.goal?'· '+target.title:''
+  $('modeNote').textContent=(readonly?'强制只读':'默认权限')+' · API '+(modes[$('mode').value]||'自动深度')+' · 完全访问仅用于直连 Codex'
+  $('flow').value=options.child?'child':'single'
+  $('flow').disabled=!!target.resume
+  $('adaptive').checked=false
+  $('compact').checked=false
+  $('compact').closest('label').hidden=!!target.resume
+  $('stage').value='auto'
+  $('pin').replaceChildren(new Option('自动分配','auto'))
+  $('compute').disabled=true
+  $('flow').onchange()
+  let view
+  try{view=await call('accounts',{})}
+  finally{$('compute').disabled=false}
+  if(!$('studio').open||$('routePage').hidden||target!==options)return
+  for(const row of Object.values(view.rows)){
+    const opt=new Option(row.name+(row.blocked?' · '+row.blocked:''),row.id)
+    opt.disabled=!!row.blocked
+    $('pin').add(opt)
+  }
+  for(const k of ['ideas','build','review']){
+    const pick=$(k+'Pin')
+    pick.replaceChildren(...Array.from($('pin').options,o=>o.cloneNode(true)))
+    pick.value='auto'
+  }
+  $('flow').onchange()
+  if(target.resume)$('compute').click()
+}
+$('flow').onchange=()=>{
+  const chain=['chain','pair'].includes($('flow').value)
+  $('ideasPin').closest('label').hidden=$('flow').value==='pair'
+  $('adaptiveRow').hidden=!chain
+  $('stagePins').hidden=!chain
+  $('stage').disabled=$('flow').value!=='single'||!!target.resume
+  $('pin').disabled=chain||!!target.resume
+  if($('stage').disabled)$('stage').value='auto'
+  if($('pin').disabled)$('pin').value='auto'
+  invalidate()
+}
+$('routeForm').oninput=invalidate
+$('routeForm').onsubmit=async e=>{
+  e.preventDefault()
+  invalidate()
+  const args=()=>({prompt:$('requestText').value,mode:$('mode').value,readonly,flow:$('flow').value,
+    compact:$('compact').checked,adaptive:!$('adaptiveRow').hidden&&$('adaptive').checked,
+    pins:['chain','pair'].includes($('flow').value)?Object.fromEntries(($('flow').value==='chain'?['ideas','build','review']:['build','review']).map(k=>[k,$(k+'Pin').value])):{},
+    pin:$('pin').value,stage:$('stage').value,goal:target.goal,index:target.index,resume:!!target.resume})
+  const original=args()
+  const result=await call('routePreview',original)
+  if(JSON.stringify(original)!==JSON.stringify(args())||$('routePage').hidden||!$('studio').open)return
+  invalidate()
+  decision=result
+  el($('decision'),'p','复杂度 '+result.score+' · '+(result.reasons.map(r=>r.label).join('、')||'常规任务')+(result.rule?' · 规则 '+result.rule:''))
+  if(original.adaptive)el($('decision'),'p','按需复核已开启 · 仅在实施结果未验证时交给复核账号。')
+  for(const s of result.steps){
+    const node=el($('decision'),'div','','card')
+    el(node,'strong',s.label+' → '+s.name+' / '+s.model+(s.readonly?' · 只读':''))
+    el(node,'p',s.source+' · '+(s.windows.length?s.windows.map(w=>(w.label||w.id)+' 剩 '+w.percent.toFixed(2)+'%').join(' / '):'无额度数据'))
+    el(node,'p',(s.url||labels[s.provider])+' · 总分 '+s.score+'（角色 '+s.base+'，额度 '+s.adjust+'，失败扣分 '+s.penalty+'）')
+  }
+  if(target.goal){
+    const detail=el($('decision'),'details')
+    el(detail,'summary','查看实际目标与此前验收记录')
+    el(detail,'p',decision.prompt)
+  }
+  $('dispatch').disabled=false
+}
+$('dispatch').onclick=()=>{
+  if(!decision)return
+  const {prompt,ticket}=decision
+  $('studio').close()
+  submit(prompt,!!target.resume,ticket)
+}
+$('toAccounts').onclick=$('accountTab').onclick=async()=>{
+  if(tab('account')){
+    const view=await call('accounts',{refresh:!profile.smoke&&!lastView?.at})
+    $('policy').value=JSON.stringify(view.routes,null,2)
+    renderAccounts(view)
+  }
+}
+async function account(action,id,extra={}){
+  const view=await call('account',{action,id,...extra})
+  renderAccounts(view)
+}
+$('includeConfig').onclick=()=>account('configured',null)
+$('refreshQuota').onclick=async()=>renderAccounts(await call('accounts',{refresh:true}))
+function renderAccounts(view){
+  if(!$('studio').open||$('accountPage').hidden)return
+  lastView=view
+  $('includeConfig').hidden=!info.configured||Object.values(view.rows).some(a=>a.provider==='configured')
+  $('includeConfig').textContent='加入项目 API · '+info.host+' / '+info.model
+  $('refreshQuota').disabled=view.busy
+  $('quotaNote').textContent=(view.busy?'正在同步本机客户端…':view.at?'上次同步 '+fmtTime(view.at):profile.smoke?'隔离测试 · 未查询真实客户端':'正在连接本机客户端…')+'  '+view.notes.join(' · ')
+  paintMeters(view)
+  const active=document.activeElement
+  const fields=new Map([...$('accountList').querySelectorAll('input[data-id]')].map(i=>[i.dataset.id,i]))
+  $('accountList').replaceChildren()
+  for(const a of Object.values(view.rows)){
+    const card=el($('accountList'),'div','','card')
+    const row=el(card,'div','','row')
+    el(row,'div',a.name[0],'badge '+a.family)
+    el(row,'strong',a.name+' · '+a.model)
+    el(row,'div','','grow')
+    action(row,a.disabled?'启用':'停用',()=>account('toggle',a.id))
+    if(a.url){
+      const vision=action(row,a.vision===false?'文字模式':'图文模式',()=>account('vision',a.id))
+      if(vision)vision.title='图片任务仅分配给图文模式。纯文本模型请切换为文字模式。'
+      action(row,'预算',async()=>{
+        const cap=await ask('每日 Token 上限，0 表示不限',String(a.cap))
+        if(cap!==null)account('limit',a.id,{cap})
+      })
+      action(row,'移除',async()=>{if(await consent('移除 '+a.name+'？','本次会话的密钥也会一并移除。','移除'))account('remove',a.id)})
+      el(card,'p',a.url+' · '+a.family+' · 今日 '+a.used+' / '+(a.cap||'不限')+' tokens')
+      if(a.locked){
+        const line=el(card,'div','','row')
+        const key=el(line,'input')
+        key.placeholder='本次会话 API Key'
+        key.type='password'
+        key.dataset.id=a.id
+        key.value=fields.get(a.id)?.value||''
+        if(fields.get(a.id)===active)key.focus({preventScroll:true})
+        key.autocomplete='off'
+        action(line,'解锁',()=>account('unlock',a.id,{key:key.value}))
+      }
+      if(a.uncertain)action(card,'核对用量',async()=>{
+        const used=await ask('请查阅服务商账单，填写今天该账号在 Router 的累计用量')
+        if(used)account('reconcile',a.id,{used})
+      })
+     }else{
+      const stamp=Math.min(...a.windows.map(w=>w.at))
+      el(card,'p',labels[a.provider]+' · '+(a.source==='未知'?'未获得来源':a.source)+(Number.isFinite(stamp)?' · 数据时间 '+fmtTime(stamp):''))
+    }
+    drawMeter(card,a,view,false)
+    if(a.blocked||a.recent)el(card,'p',[a.blocked,a.recent?'近 5 分钟失败过，降权中':''].filter(Boolean).join(' · '),'warn')
+  }
+}
+$('accountForm').onsubmit=async e=>{
+  e.preventDefault()
+  const d={provider:$('source').value,name:$('alias').value,model:$('modelName').value,url:$('endpoint').value,
+    key:$('credential').value,family:$('family').value,cap:$('cap').value}
+  await account('add',null,d)
+  $('accountForm').reset()
+  $('createAccount').open=false
+}
+$('saveRules').onclick=async()=>{
+  await account('rules',null,{routes:JSON.parse($('policy').value)})
+  $('policy').value=JSON.stringify(lastView.routes,null,2)
+  $('policy').closest('details').open=false
+}
