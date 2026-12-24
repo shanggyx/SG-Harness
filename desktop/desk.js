@@ -59,9 +59,11 @@ function planHistory(prompt=''){
   const budget=conn.provider==='local'?Math.min(choice,4096):choice
   return contextPlan(session,projectKey,prompt,{budget})
 }
-function consent(title,text,label){
+function consent(title,text,label,destructive=false){
   const d=$('consent')
   if(d.open)return false
+  d.classList.toggle('destructive',destructive)
+  d.querySelector('.seal').replaceChildren(lucide.createElement(destructive?lucide.icons.Trash2:lucide.icons.ShieldCheck))
   $('question').textContent=title
   const [note,...lines]=text.split('\n')
   $('detail').textContent=note
@@ -90,25 +92,16 @@ function button(parent,label,action,css=''){
   $(parent).append(b)
 }
 let switchingChat=false,queuedChat
-function history(){
-  const list=$('history')
-  list.replaceChildren()
-  list.setAttribute('aria-busy','false')
-  for(const r of historyRows){
-    button('history',r.title,()=>switchChat(r),session?.id===r.id?'active':'')
-    list.lastChild.dataset.id=r.id
-  }
-  if(!historyRows.length)list.innerHTML='<div class="empty">新任务会保存在这里</div>'
-}
+const history=createChatSidebar(prefs.sidebar??={})
 async function switchChat(row){
   if(running)return toast('请等待当前任务结束')
   if(!ready||switchingChat){queuedChat=row;return}
-  if(row===session)return
+  if(row===session||!historyRows.includes(row))return
   switchingChat=true
   const loading=setTimeout(()=>document.body.classList.add('switchWait'),85)
   const previous=workspace
   $('feed').setAttribute('aria-busy','true')
-  for(const b of $('history').children)if(b.dataset.id===row.id)b.classList.add('pending')
+  for(const b of $('history').querySelectorAll('[data-id]'))if(b.dataset.id===row.id)b.classList.add('pending')
   for(const node of document.querySelectorAll('main,nav>button,.foot'))node.inert=true
   try{
     // Never change workspaces until the encrypted records have been read.
@@ -146,7 +139,7 @@ function displayPage(row){
 }
 function persist(){
   if(!session.items.length)return
-  historyRows=[session,...historyRows.filter(r=>r.id!==session.id)].slice(0,40)
+  historyRows=[session,...historyRows.filter(r=>r.id!==session.id)]
   try{
     const changed=historyRows.filter(row=>row===session||!row.paged)
     const pages=changed.map(displayPage)
@@ -164,7 +157,7 @@ async function branchAt(item){
   switchingChat=true
   try{
     const fork=forkChat(session,item,crypto.randomUUID())
-    const rows=[fork,session,...historyRows.filter(r=>r!==session)].slice(0,40)
+    const rows=[fork,session,...historyRows.filter(r=>r!==session)]
     const pages=rows.filter(r=>!r.paged).map(displayPage)
     const index=rows.map(({items,...r})=>({...r,paged:true}))
     const journal=JSON.stringify([{key:projectKey,entries:fork.journal}])

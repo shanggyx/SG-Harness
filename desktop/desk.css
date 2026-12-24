@@ -183,10 +183,12 @@ pre{max-height:55vh;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere}
 .brand{white-space:nowrap;gap:7px;padding:0 5px}
 
 .msg:has(.messageActions){position:relative;margin-bottom:36px}
-.messageActions{display:flex;gap:2px;position:absolute;bottom:-31px;left:-5px;opacity:.68;transition:opacity .14s;user-select:none}
+.messageActions{display:flex;gap:2px;position:absolute;bottom:-31px;left:-5px;opacity:0;pointer-events:none;transition:opacity .14s;user-select:none}
 .msg.user .messageActions{left:auto;right:0}
 .msg.tool .messageActions{position:sticky;bottom:0;background:#f7f7f6;width:fit-content}
-.msg:hover .messageActions,.messageActions:focus-within{opacity:1}
+.msg:has(.messageActions):not(.tool)::after{content:"";position:absolute;left:0;right:0;top:100%;height:5px}
+.msg:hover .messageActions,.messageActions:has(:focus-visible){opacity:1;pointer-events:auto}
+@media(hover:none){.messageActions{opacity:1;pointer-events:auto}}
 .messageActions button{padding:6px;color:#776c63;border-radius:7px}
 .messageActions button:hover{background:#fbede4;color:#b3441f}
 .messageActions button.copied{color:#238659}
