@@ -276,6 +276,35 @@ module.exports=async({win,home,run,wait})=>{
     assert.equal(probes,0)
   }finally{lookup.inspectLocal=original}
   console.log('PASS explanation, denied recovery, no filesystem or model retry')
+  {
+    const {dialog}=require('electron'),openDialog=dialog.showOpenDialog
+    const button="Array.from(document.querySelectorAll('.dirResult>.failureLink')).at(-1)"
+    const before=await run('session.items.length')
+    let picks=0
+    try{
+      dialog.showOpenDialog=async()=>++picks===1?{canceled:true}:{filePaths:[path.join(scenes,'demo.json')]}
+      await run(button+".click()")
+      await wait("!running")
+      assert.equal(picks,1)
+      assert.equal(await run('session.items.length'),before)
+      await run(button+".click()")
+      await wait("!running&&session.items.at(-1).hint.includes('仅本次读取')")
+      assert(await run("session.items.at(-1).rows[0].reference.endsWith('logo.png')&&!session.items.at(-1).rows[0].missing"))
+      await run("submit('重新检查').then(()=>true)")
+      assert(await run("session.items.at(-1).savedOnly&&!session.journal.length"))
+      assert.equal(picks,2)
+    }finally{dialog.showOpenDialog=openDialog}
+    await run("submit('只看上次的检查结果').then(()=>true)")
+    assert(await run("session.items.at(-1).historyOnly&&session.items.at(-1).hint.includes('demo.json')&&!session.items.at(-1).rows.length"))
+    const blockedPath=JSON.stringify(path.join(scenes,'demo.json'))
+    await run("for(const m of session.items)for(const r of m.rows||[])if(r.evidence?.tool==='read_file')r.evidence.fields['文件路径']="+blockedPath+";session.items=JSON.parse(displayPage(session).items);reset(session);true")
+    await run("submit("+JSON.stringify(why)+").then(()=>true)")
+    assert(await run("session.items.at(-1).partial&&!session.items.at(-1).rows.length&&session.items.at(-1).hint.includes('demo.json')"))
+    fs.writeFileSync(path.join(scenes,'second.json'),JSON.stringify({sources:[{name:'另一来源',settings:{file:path.join(root,'logo.png')}}]}))
+    await run("submit('再查一次').then(()=>true)")
+    assert(await run("session.items.at(-1).rows.length===1&&session.items.at(-1).rows[0].target.endsWith('logo.png')&&session.items.at(-1).partial&&!session.journal.length"))
+    console.log('PASS picker cancel, one-time grant, restricted reload and live refresh of other scenes')
+  }
   await run("reset();current={turn:'oldSearch',provider:'codex',source:'Codex'};add('user','看看有没有 logo.png');beginActivity({});endActivity({status:'error'});add('error','Codex 退出码 1');reset(session);document.querySelectorAll('.failureLink')[1].click()")
   await wait("session.items.at(-1).kind==='folder'&&session.items.at(-1).rows.some(r=>r.path.endsWith('logo.png'))")
   console.log('PASS local recovery from a failed Codex lookup')

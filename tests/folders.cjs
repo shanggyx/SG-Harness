@@ -2,7 +2,7 @@
 const assert=require('node:assert/strict'),fs=require('node:fs/promises'),os=require('node:os'),path=require('node:path')
 const {findFolders,directory}=require('../lib/folders.cjs')
 const {inspectLocal}=require('../lib/inspect.cjs')
-const {folderIntent,inspectionIntent,localIntent,savedDiagnosis,deniedLookup}=require('../desktop/folders.js')
+const {folderIntent,inspectionIntent,localIntent,savedDiagnosis,deniedLookup,guardInspection}=require('../desktop/folders.js')
 ;(async()=>{
   assert.deepEqual(folderIntent('帮我打开华为文件夹'),{query:'华为',open:true})
   assert.deepEqual(folderIntent('请打开“工作 文档”目录'),{query:'工作 文档',open:true})
@@ -59,6 +59,32 @@ const {folderIntent,inspectionIntent,localIntent,savedDiagnosis,deniedLookup}=re
   assert.equal(saved.rows.length,0)
   assert.equal(deniedLookup({kind:'activity',rows:[{evidence:{failure:'permission check failed'}}]}),true)
   assert(!savedDiagnosis(localIntent(prompt),recent.map(m=>({...m,excluded:true}))).hint.includes('C:/old'))
+  const request=localIntent(prompt)
+  const savedTurn={kind:'folder',...request,...saved}
+  const archived=[{kind:'folder',...request,at:1000,message:'已检查 2 项',rows:[{reference:'D:/asset/logo.png'}]},savedTurn]
+  const historyRequest=inspectionIntent('只看上次的检查结果',archived)
+  assert(historyRequest.savedOnly)
+  const past=savedDiagnosis(historyRequest,archived)
+  assert.match(past.hint,/已检查 2 项/)
+  assert.equal(past.rows.length,0)
+  const blockedRead=(p,tool='read_file')=>({kind:'activity',turn:'denied',rows:[
+    {evidence:{tool,problem:'denied',fields:{'文件路径':p}}},
+    {evidence:{diagnostic:{code:'denied',facts:{'工具拒绝访问':1}}}}
+  ]})
+  const user={kind:'user',turn:'denied',text:prompt}
+  assert.deepEqual(guardInspection(request,[savedTurn,savedTurn]),request)
+  for(const text of ['再查一次','现在呢','重新检查','请再看一下','刷新']){
+    const d=inspectionIntent(text,[savedTurn])
+    assert.equal(d?.action,'obs',text)
+    assert.equal(d.query,'logo.png')
+  }
+  assert.equal(inspectionIntent('重新检查',[savedTurn,{kind:'bot',text:'其他话题'}]),null)
+  assert.equal(guardInspection(request,[user,blockedRead('relative/test.json')]).savedOnly,true)
+  assert.deepEqual(guardInspection(request,[user,blockedRead('x','write_file')]),request)
+  assert.deepEqual(guardInspection(request,[user,{kind:'activity',turn:'denied',rows:[{evidence:{diagnostic:{code:'permission'}}}]}]),request)
+  assert.deepEqual(guardInspection(localIntent('为什么 VLC 找不到 film.mp4'),[user,blockedRead('')]).savedOnly,undefined)
+  const legacy={kind:'activity',turn:'denied',rows:[{evidence:{failure:'permission check failed for read_file "C:\\Apps\\Demo\\app.ini": user denied permission'}}]}
+  assert.deepEqual(guardInspection(request,[user,legacy]).excludedPaths,['C:/Apps/Demo/app.ini'])
   const home=await fs.mkdtemp(path.join(os.tmpdir(),'localFolders-'))
   const a=path.join(home,'面试','华为'),b=path.join(home,'文档','华为')
   try{
@@ -128,6 +154,41 @@ const {folderIntent,inspectionIntent,localIntent,savedDiagnosis,deniedLookup}=re
       await fs.writeFile(cfg,JSON.stringify({sources:[{name:'图像',settings:{file:target}}],token:'private_marker logo.png',other:'mylogo.png'}))
       await fs.writeFile(ini,'SceneCollectionFile=test.json')
       await fs.writeFile(secret,'private_marker logo.png')
+      const other=path.join(scene,'else.json')
+      const guarded=guardInspection(request,[user,blockedRead(cfg.toUpperCase()),blockedRead(ini),savedTurn])
+      const originalOpen=fs.open,opened=[]
+      fs.open=async(file,...args)=>{opened.push(file);return originalOpen(file,...args)}
+      try{
+        await fs.writeFile(other,JSON.stringify({sources:[{name:'其他场景',settings:{file:target}}]}))
+        const inventory=await inspectLocal(inspectionIntent('列出 OBS 配置文件'),opts)
+        assert.equal(inventory.rows.length,2)
+        assert.match(inventory.hint,/列出 2 个/)
+        assert.deepEqual(opened,[])
+        const partial=await inspectLocal(guarded,opts)
+        assert.equal(partial.partial,true)
+        assert.equal(partial.rows.length,1)
+        assert.match(partial.rows[0].detail,/其他场景/)
+        assert.match(partial.hint,/跳过 1 个未授权路径/)
+        assert.deepEqual(opened,[other])
+        opened.length=0
+        await inspectLocal({...guarded,explain:false},opts)
+        assert.deepEqual(opened,[other])
+        const allBlocked=await inspectLocal({...guarded,excludedPaths:[cfg,other]},opts)
+        assert.equal(allBlocked.rows.length,0)
+        assert.match(allBlocked.message,/无法确认/)
+        const allowed=await inspectLocal({...guarded,excludedPaths:[target]},opts)
+        assert(allowed.rows.every(r=>!r.target&&!r.missing&&r.status.includes('未授权')))
+        opened.length=0
+        const pick={...guarded,pickConfig:true,savedOnly:true}
+        await assert.rejects(inspectLocal({...pick,selectedFile:other},opts))
+        const chosen=await inspectLocal(pick,{...opts,selectedFile:other})
+        assert.deepEqual(opened,[other])
+        assert.equal(chosen.rows[0].reference,target)
+        assert.equal(chosen.rows[0].missing,undefined)
+        await assert.rejects(inspectLocal(pick,{...opts,selectedFile:secret}))
+        assert.deepEqual(opened,[other])
+      }finally{fs.open=originalOpen;await fs.unlink(other)}
+      console.log('PASS scoped read exclusions, independent scenes, old answers, explicit one-file consent')
       const absent=await lookup()
       assert.equal(absent.rows.length,1)
       assert.equal(absent.rows[0].reference,target)

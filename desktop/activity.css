@@ -83,6 +83,7 @@ button.actLine:not(:last-child):before{left:11px;top:17px}
 .dirHint{margin-top:10px;white-space:pre-line;line-height:1.65}
 .dirPath{white-space:normal;text-align:left;justify-content:space-between;width:100%;background:#f7f4f0;margin-top:10px;overflow-wrap:anywhere;font-size:13px}
 .failureLink{display:inline-flex;margin-left:8px;color:#a53d19;padding:2px 6px;border-radius:6px;font-size:12px;background:#fff2e9}
+.dirResult>.failureLink{margin:10px 0 0;padding:6px 10px}
 .failureLink:hover{background:#ffe4d3}
 .failureFacts{display:grid;grid-template-columns:minmax(118px,auto) 1fr;margin:16px 0;font-size:13px;line-height:1.5}
 .failureFacts dt,.failureFacts dd{border-bottom:1px solid #eee7e1;padding:7px 8px;overflow-wrap:anywhere}

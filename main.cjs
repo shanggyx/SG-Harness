@@ -295,7 +295,18 @@ async function serve(op,data){
     const workspace=await finder.directory(data.workspace,roots)
     if(!workspace)throw Error('当前工作区不可用')
     const appDirs=smoke?[home]:[app.getPath('appData'),process.env.LOCALAPPDATA]
-    return require('./lib/inspect.cjs').inspectLocal(data.request,{roots,workspace,appDirs,
+    let selectedFile
+    if(data.request?.pickConfig){
+      const media=data.request.action==='obs'
+      const pick=await dialog.showOpenDialog(win,{
+        title:media?'仅本次读取所选 OBS 场景集，提取素材引用':'仅本次读取所选配置，提取文件引用',
+        buttonLabel:'允许读取一次',properties:['openFile'],
+        filters:[{name:media?'OBS 场景集':'文本配置',extensions:media?['json']:['json','jsonc','ini','cfg','conf','yaml','yml','toml','xml','properties']}]
+      })
+      if(pick.canceled||!pick.filePaths[0])return {cancelled:true}
+      selectedFile=pick.filePaths[0]
+    }
+    return require('./lib/inspect.cjs').inspectLocal(data.request,{roots,workspace,appDirs,selectedFile,
       projects:[workspace,...(Array.isArray(data.projects)?data.projects.slice(0,9):[]),root],
       personal:smoke?[]:['desktop','documents','downloads'].map(key=>app.getPath(key))})
   }

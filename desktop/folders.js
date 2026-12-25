@@ -76,7 +76,7 @@ function referenceLookup(text,items){
   const follow=lookupScope(last)&&!items.slice(items.lastIndexOf(last)+1).some(m=>m.kind==='bot'&&!m.old&&!m.excluded)&&/^(?:那|这个|它|为啥|为什么|怎么|还是|所以|刚才|上面|哪个|换成|再查)/.test(text)&&
     !/项目|工作区|依赖|编译|构建|仓库|脚本|代码/.test(text)&&
     (/^(?:那|这个|它|所以)?(?:是)?(?:为什么|为啥|怎么回事|是什么原因)$/.test(text)||/这个文件|这张|同名|它|引用|换成|再查|素材/.test(text))
-  const subject=text.replace(/^(?:(?:请|你|麻烦|帮我|帮忙|给我|能否|能不能|直接|我想|可以|再|为什么|为何|为啥|在|那|打开|检查|看看|查看|看下|看一下|查一下|查找|查查|查下|找一下|列出|定位|搜索|确认|一下|我的|我用的)\s*)+/,'')
+  const subject=text.replace(/^(?:(?:请|你|麻烦|帮我|帮忙|给我|能否|能不能|直接|我想|可以|现在|重新|核对|再|为什么|为何|为啥|在|那|打开|检查|看看|查看|看下|看一下|查一下|查找|查查|查下|找一下|列出|定位|搜索|确认|一下|我的|我用的)\s*)+/,'')
   const path=text.match(/["“]([a-z]:[\\/][^"”]+)["”]|([a-z]:[\\/][^，,。]*?)(?=下的|里的|中的|目录|文件夹|[，,\s])/i)
   const app=subject.match(/^["“「]([^"”」]{2,45})["”」]|^(visual studio code|vs code|[a-z][\w+-]{1,45})(?![\w.-])|^([\u4e00-\u9fff]{2,10}?)(?=(?:里|中|内|下)?的?(?:配置|设置|引用|加载|找不到|丢失|缺失|无法加载))/i)
   let scope=config&&(path?.[1]||path?.[2]||(/(?:项目|工作区|当前目录)/.test(subject)?'.':''))
@@ -121,6 +121,15 @@ function inspectionIntent(input,items=[]){
   if(unsafeLookup(input))return null
   const text=input.trim().replace(/[。！!？?]+$/,'')
   if(!text.startsWith('/')&&/脚本|代码|教程|原理|写个|实现|开发|安装|重装|运行命令|改成|改为|移动|复制到|(?<!怎么|如何)修复|帮我恢复|自动修复|生成|创建|批量|^启动|一般来说|举例|假设|假如|如何防止|讲讲|教程|写一|写个|帮我写|写段|如何实现/.test(text)&&/缺失|丢失|找不到|加载|配置|设置|引用|\bobs\b|\.[a-z0-9]{1,12}/i.test(text))return null
+  // A request for history must never trigger a new read.
+  const historyOnly=/^(?:请|帮我|你)?(?:只看|查看|回顾|看看|只用|仅用)?(?:上次|上回|之前|刚才|历史|已有)(?:的)?(?:检查|查询|查找|核对)?(?:结果|记录|查到了什么|查到什么了|查到的是什么)$/.test(text)
+  // Resolve terse refresh requests only against the most recent local result.
+  if(historyOnly||/^(?:(?:请|你|帮我|麻烦|那|现在)\s*)*(?:现在呢|刷新|(?:重新|再|重)\s*(?:检查|核对|查|看看|看|试试|试))(?:一下|一遍|一次|下)?(?:呢|吧)?$/.test(text)){
+    const last=items.findLast(m=>!m.excluded&&!m.old&&['bot','folder','error'].includes(m.kind))
+    if(last?.kind==='folder'&&['refs','obs','configs'].includes(last.action)&&lookupScope(last)&&last.query)
+      return historyOnly?{action:last.action,scope:lookupScope(last),query:last.query,savedOnly:true,historyOnly:true}:
+        {action:last.action,scope:lookupScope(last),query:last.query,drive:last.drive,explain:last.action!=='configs',missing:last.missing}
+  }
   const diagnostic=referenceLookup(text,items)
   if(diagnostic)return diagnostic
   if(/为什么|怎么用|如何|为何|为啥/.test(text))return null
@@ -165,12 +174,13 @@ function inspectionIntent(input,items=[]){
   if(!query||/^(?:当前|本|项目|这个项目|本项目|当前项目|当前工作区|工作区|项目根|当前项目根|根|默认工作区)$/.test(query))query=drive?drive+':\\':'.'
   return {action:'list',query,drive,only:/文件夹和文件|文件和文件夹/.test(cleaned)?'':/(?:子目录|子文件夹|(?:所有|哪些|什么|的)文件夹)$/.test(cleaned)?'dirs':/(?:所有|哪些|什么|的)文件$/.test(cleaned)?'files':''}
 }
+function deniedRead(row){
+  const e=row.evidence||{}
+  return e.status==='DENIED'||e.problem==='denied'||/permission check failed|user denied permission|permission_denied|用户拒绝|拒绝了工具调用/i.test(e.failure||row.detail||'')||
+    /^(read_file|readfile)$/i.test(e.tool)&&(e.problem==='permission'||/permission denied|拒绝访问|EACCES|EPERM/i.test(e.failure))
+}
 function deniedLookup(log){
-  return log?.kind==='activity'&&log.rows?.some(r=>{
-    const e=r.evidence
-    return ['denied','permission'].includes(e?.diagnostic?.code)||e?.status==='DENIED'||
-      /permission check failed|user denied permission|permission denied|拒绝访问|拒绝了工具调用/i.test(e?.failure||r.detail||'')
-  })
+  return log?.kind==='activity'&&log.rows?.some(r=>deniedRead(r)||['denied','permission'].includes(r.evidence?.diagnostic?.code)||r.evidence?.problem==='permission')
 }
 // After a denial this is a strictly in-memory explanation. Do not turn the
 // transcript into new file reads, clickable targets, shell commands or model input.
@@ -179,9 +189,14 @@ function savedDiagnosis(request,items){
   const same=m=>scopeKey(lookupScope(m))===scopeKey(request.scope)
   const matches=p=>query==='场景素材'||lookupLeaf(p)===query||!query.includes('.')&&lookupLeaf(p).split('.')[0]===query
   const prior=items.filter(m=>m.kind==='folder'&&!m.excluded&&!m.old&&!m.savedOnly)
+  if(request.historyOnly){
+    const record=prior.findLast(m=>same(m)&&m.action===request.action&&m.query===request.query)
+    const lines=record?[record.at&&'记录时间 · '+new Date(record.at).toLocaleString('zh-CN'),record.message,...inspectionLines(record).slice(0,5),record.hint]:['没有可用的历史核查结果。']
+    return {message:request.scope+' · 历史结果，未重新检查',hint:lines.filter(Boolean).join('\n'),rows:[],savedOnly:true,historyOnly:true}
+  }
   const known=prior.findLast(m=>['refs','obs'].includes(m.action)&&same(m)&&m.rows?.some(r=>matches(r.reference)&&r.reference))
   const refs=known?.rows.filter(r=>r.reference&&matches(r.reference))||[]
-  const lines=['仅依据本会话已有记录，未重新访问文件。']
+  const lines=['之前的执行端拒绝了读取，但未记录完整路径。为避免重复访问，本次只整理历史信息。']
   if(known?.at)lines.push('引用记录时间 · '+new Date(known.at).toLocaleString('zh-CN'))
   for(const r of refs.slice(0,5))lines.push([r.detail,r.reference,r.status].filter(Boolean).join(' · '))
   const names=new Set(refs.map(r=>lookupLeaf(r.reference)))
@@ -191,30 +206,51 @@ function savedDiagnosis(request,items){
   if(refs.some(r=>r.status?.includes('不可访问')))lines.push('当时无法区分原文件缺失和访问受限，不能断定文件已被删除。')
   if(refs.length)lines.push('其他目录的同名文件不一定是原文件。请核对配置中的引用路径。')
   else lines.push('缺少可核对的引用记录，无法确定原因。可提供来源属性截图或已脱敏的配置路径。')
-  return {message:request.scope+' · 读取受限，未重新检查',hint:lines.join('\n'),rows:[],savedOnly:true}
+  return {message:request.scope+' · 无法确认被拒绝的路径',hint:lines.join('\n'),rows:[],savedOnly:true,allowPick:true}
 }
-function restrictedLookup(request,items){
-  const key=scopeKey(request.scope)
-  if(!key)return false
-  return items.some(m=>{
-    if(m.savedOnly)return scopeKey(lookupScope(m))===key
-    if(!deniedLookup(m))return false
-    const user=items.find(u=>u.kind==='user'&&u.turn===m.turn)
-    const original=user&&referenceLookup(user.text||'',[])
-    return scopeKey(original?.scope)===key||scopeKey(user?.text).includes(key)||
-      m.rows.some(r=>scopeKey(r.evidence?.failure||r.detail).includes(key))
-  })
+// Only original tool events grant evidence of a refusal. A displayed diagnosis
+// is never itself a permission decision. Paths are exclusions, never read targets.
+function deniedPath(e){
+  const fields=e.fields||{}
+  const raw=fields['文件路径']||fields['绝对路径']||fields['路径']||fields['目标文件']||
+    e.failure?.match(/permission check failed for read_file\s+"([^"]+)"|user denied permission for read_file\(([^)\r\n]+)\)/i)?.slice(1).find(Boolean)||fields['文件名']
+  if(typeof raw!=='string'||!/^(?:[a-z]:[\\/]|\/(?!\/))/i.test(raw)||/[\x00-\x1f*?"<>|…]|隐藏|省略|\.\.\./.test(raw))return
+  return raw.replace(/[\\/]+/g,'/')
+}
+function guardInspection(request,items){
+  if(request.historyOnly||!['obs','refs'].includes(request.action))return request
+  const key=scopeKey(request.scope),blocked=new Set()
+  let unknown=false
+  for(const log of items){
+    if(log.kind!=='activity'||!log.rows?.length)continue
+    let unresolved=false,events=0,reported=0
+    for(const r of log.rows){
+      const e=r.evidence||{}
+      if(e.diagnostic){
+        if(e.diagnostic.code==='denied')reported=Math.max(reported,Number(e.diagnostic.facts?.['工具拒绝访问'])||1)
+        if(!e.tool)continue
+      }
+      if(!deniedRead(r))continue
+      events++
+      if(/^(?:write_file|edit_file|replace_file|apply_patch|delete_file)$/i.test(e.tool))continue
+      const path=deniedPath(e)
+      if(path)blocked.add(path)
+      else unresolved=true
+    }
+    if(!unresolved&&reported<=events)continue
+    const user=items.find(u=>u.kind==='user'&&u.turn===log.turn)
+    const original=user&&inspectionIntent(user.text||'',items.slice(0,items.indexOf(user)))
+    if(scopeKey(original?.scope)===key||!original?.scope&&scopeKey(user?.text).includes(key)||
+      log.rows.some(r=>scopeKey(r.evidence?.failure||r.detail).includes(key)))unknown=true
+  }
+  return {...request,...(blocked.size?{excludedPaths:[...blocked]}:{}),...(unknown?{savedOnly:true}:{})}
 }
 function localIntent(text){
   if(unsafeLookup(text))return null
   const row=typeof session==='undefined'?null:session
   const prior=row&&!row.noHistory?(typeof pendingEdit!=='undefined'&&pendingEdit?row.items.slice(0,row.items.findIndex(m=>m.turn===pendingEdit.turn)):row.items):[]
   const request=inspectionIntent(text,prior)
-  if(request){
-    if(restrictedLookup(request,row?.items||[]))
-      return {...request,savedOnly:true}
-    return request
-  }
+  if(request)return guardInspection(request,row?.items||[])
   return !/[a-z]\s*盘|为什么|如何|为何|为啥/i.test(text)?folderIntent(text):null
 }
 // Offer an explicit, read-only recovery for old failed turns. Re-evaluate only
@@ -225,11 +261,8 @@ function localRecovery(item){
   const prompt=session.items[i].text
   const request=inspectionIntent(prompt,session.noHistory?[]:session.items.slice(0,i))
   if(!request||request.open||!['find','obs','refs','configs','list'].includes(request.action))return
-  if(restrictedLookup(request,session.items)||deniedLookup(session.items.find(m=>m.kind==='activity'&&m.turn===item.turn))){
-    if(!request.scope)return
-    return {prompt,request:{...request,savedOnly:true}}
-  }
-  return {prompt,request}
+  if(!request.scope&&deniedLookup(session.items.find(m=>m.kind==='activity'&&m.turn===item.turn)))return
+  return {prompt,request:guardInspection(request,session.items)}
 }
 function inspectionLines(item){
   return (item.rows||[]).map(r=>[r.detail,r.path,r.reference,r.status].filter(Boolean).join(' · '))
@@ -265,7 +298,7 @@ function drawInspection(box,item){
     }
   }
 }
-if(typeof module!=='undefined')module.exports={folderIntent,inspectionIntent,localIntent,savedDiagnosis,deniedLookup}
+if(typeof module!=='undefined')module.exports={folderIntent,inspectionIntent,localIntent,savedDiagnosis,deniedLookup,guardInspection}
 function drawFolder(host,item){
   const box=document.createElement('section')
   box.className='dirResult'
@@ -289,23 +322,33 @@ function drawFolder(host,item){
   }
   if(item.rows?.length)drawInspection(box,item)
   if(item.hint)actElement(box,'div','dirHint',item.hint)
+  if((item.allowPick||item.savedOnly&&!item.historyOnly)&&['refs','obs'].includes(item.action)&&lookupScope(item)&&item.query){
+    const pick=actElement(box,'button','failureLink','选择配置文件，仅授权本次读取')
+    pick.type='button'
+    pick.onclick=()=>{
+      if(!ready||running||pendingEdit||switchingChat||window.uploading||queuedAssets.length||outbox.queued||$('input').value.trim()||!session.items.includes(item)||session.projectKey!==projectKey)
+        return toast('请先完成当前输入或任务')
+      const request=guardInspection({scope:lookupScope(item),action:item.action,query:item.query,explain:true},session.items)
+      return runFolder('核对 '+request.scope+' 所选配置中的「'+item.query+'」',{...request,pickConfig:true},null)
+    }
+  }
   if(item.turn||item.at)messageActions(box,item,[item.message,...(item.paths||[]),...inspectionLines(item),item.hint].filter(Boolean).join('\n'))
   return box
 }
 async function runFolder(prompt,request,turn){
   delete session.draftOnly
-  autoTitle(session,prompt)
+  if(!request.pickConfig)autoTitle(session,prompt)
   current={local:true,hiddenTurn:true,turn:turn||crypto.randomUUID(),provider:'offline',at:Date.now()}
-  if(!turn){add('user',prompt);clearSentDraft()}
+  if(!turn&&!request.pickConfig){add('user',prompt);clearSentDraft()}
   setBusy(true)
   $('stop').hidden=true
-  $('route').textContent=request.savedOnly?'仅分析已有记录 · 不访问文件':'本机文件搜索 · 不调用模型'
-  const loading=drawFolder($('messages'),{message:request.savedOnly?'正在整理已有记录…':'正在本机查找「'+request.query+'」…'})
+  $('route').textContent=request.pickConfig?'只读核对所选配置':request.savedOnly?'仅分析已有记录 · 不访问文件':'本机文件搜索 · 不调用模型'
+  const loading=drawFolder($('messages'),{message:request.pickConfig?'请选择本次允许读取的配置文件…':request.savedOnly?'正在整理已有记录…':'正在本机查找「'+request.query+'」…'})
   $('feed').scrollTop=$('feed').scrollHeight
-  const item={kind:'folder',query:request.query,action:request.action,scope:request.scope,drive:request.drive,file:!!request.file,at:Date.now(),hiddenTurn:true,turn:current.turn,paths:[],message:'',text:''}
-  let status='local'
+  const item={kind:'folder',query:request.query,action:request.action,scope:request.scope,drive:request.drive,missing:request.missing,file:!!request.file,at:Date.now(),hiddenTurn:true,turn:current.turn,paths:[],message:'',text:''}
+  let status='local',cancelled=false
   try{
-    if(request.savedOnly){
+    if(request.savedOnly&&!request.pickConfig){
       Object.assign(item,savedDiagnosis(request,session.noHistory?[]:session.items))
       return
     }
@@ -323,6 +366,7 @@ async function runFolder(prompt,request,turn){
     }
     if(request.action){
       const data=await call('inspectLocal',{request,workspace,projects:historyRows.map(x=>x.workspace)})
+      if(request.pickConfig&&data.cancelled){cancelled=true;return}
       Object.assign(item,data)
       if(request.action==='find'&&request.open){
         item.open=true
@@ -358,15 +402,18 @@ async function runFolder(prompt,request,turn){
     item.hint=e.message.replace(/^Error invoking remote method.*?Error: /,'')
   }finally{
     loading.remove()
-    item.at=Date.now()
-    if(item.rows)item.text=[item.message,...inspectionLines(item),item.hint].filter(Boolean).join('\n').slice(0,1500)
-    session.items.push(item)
-    if(session.items.length>80)session.items.shift()
-    drawFolder($('messages'),item)
-    $('feed').scrollTop=$('feed').scrollHeight
-    session.stats={...current,status,ms:Date.now()-current.at}
-    metrics(session.stats)
-    persist()
+    if(!cancelled){
+      if(request.pickConfig)add('user',prompt)
+      item.at=Date.now()
+      if(item.rows)item.text=[item.message,...inspectionLines(item),item.hint].filter(Boolean).join('\n').slice(0,1500)
+      session.items.push(item)
+      if(session.items.length>80)session.items.shift()
+      drawFolder($('messages'),item)
+      $('feed').scrollTop=$('feed').scrollHeight
+      session.stats={...current,status,ms:Date.now()-current.at}
+      metrics(session.stats)
+      persist()
+    }
     setBusy(false)
     focusComposer()
   }
