@@ -31,6 +31,43 @@ const u=require('../lib/update.cjs')
   u.discard(release)
   await assert.rejects(u.download(async()=>new Response(Buffer.alloc(bin.length)),result,temp),/校验/)
   assert.deepEqual(fs.readdirSync(temp),[])
+  // Failed TLS/HTTP handshakes create a file before the first body byte.
+  const part=release.setup+'.part'
+  let hits=0
+  await assert.rejects(u.download(async()=>{
+    hits++
+    throw Error('network down')
+  },result,temp),/network down/)
+  assert.equal(hits,3)
+  assert.equal(fs.statSync(part).size,0)
+  const beforeFirst=new AbortController()
+  await assert.rejects(u.download(async()=>{throw Error('unexpected request')},result,temp,
+    ()=>beforeFirst.abort(),beforeFirst.signal),/暂停/)
+  let restarted=0
+  const empty=await u.download(async(url,{headers})=>{
+    assert.equal(headers.Range,undefined)
+    if(!restarted++)throw Error('network')
+    return new Response(bin)
+  },result,temp)
+  assert.equal(restarted,2)
+  assert.equal(await u.hash(empty.setup),result.sha256)
+  u.discard(empty)
+  // A server can ignore Range and then close the new response before writing.
+  let replaced=0
+  const retried=await u.download(async(url,{headers})=>{
+    replaced++
+    if(replaced===1)return new Response(bin.subarray(0,3))
+    if(replaced===2){
+      assert.equal(headers.Range,'bytes=3-')
+      return new Response(new Uint8Array(0))
+    }
+    assert.equal(headers.Range,undefined)
+    return new Response(bin)
+  },{...result,standalone:true},temp)
+  assert.equal(replaced,3)
+  assert.equal(await u.hash(retried.setup),result.sha256)
+  u.discard(retried)
+  console.log('PASS zero-byte retries, early pause, full package fallback interrupted before first byte')
   const stop=new AbortController()
   await assert.rejects(u.download(async()=>new Response(bin.subarray(0,4)),result,temp,p=>{if(p>0)stop.abort()},stop.signal),/暂停/)
   const resumed=await u.download(async(url,options)=>{
@@ -73,6 +110,9 @@ const u=require('../lib/update.cjs')
     const update={setup:helper,sha256:await u.hash(helper)}
     await staged.launch(update,app)
     assert.deepEqual(next,{execPath:path.join(temp,'sg-restart-'+update.sha256+'.exe'),args:[]})
+    assert.equal(await u.hash(next.execPath),update.sha256)
+    fs.truncateSync(next.execPath,0)
+    await staged.launch(update,app)
     assert.equal(await u.hash(next.execPath),update.sha256)
     fs.appendFileSync(next.execPath,'modified')
     await assert.rejects(staged.launch(update,app),/更新助手校验失败/)

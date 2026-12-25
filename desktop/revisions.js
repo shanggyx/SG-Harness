@@ -250,7 +250,6 @@ function revisionButtons(actions,item,control){
   if(!options||options.length<2)return
   const pos=options.indexOf(choice.id)
   const nav=actElement(actions.parentElement,'span','messageVersions')
-  actions.before(nav)
   nav.dataset.version=choice.id
   const back=actButton(nav,'上一个版本','ChevronLeft')
   back.disabled=pos<=0

@@ -9,6 +9,23 @@ async function test(root){
   const src=path.join(root,meta.name)
   fs.writeFileSync(src,bytes)
   let store=new Library(account)
+  const empty=store.transfer(meta)
+  assert.equal(store.pause(empty.id),false)
+  assert(!fs.existsSync(store.path(empty.id)))
+  for(const suffix of ['.meta','.meta.tmp']){
+    const small={name:'recover.bin',size:4}
+    const transfer=store.transfer(small)
+    store.append({...transfer,bytes:bytes.subarray(0,4)})
+    fs.writeFileSync(store.path(transfer.id,suffix),Buffer.alloc(0))
+    store.close()
+    store=new Library(account)
+    const resumed=store.transfer(small)
+    assert.deepEqual(resumed,{id:transfer.id,offset:4})
+    const info=store.finish(resumed.id)
+    assert.deepEqual(Buffer.concat([...store.read(info)]),bytes.subarray(0,4))
+    assert(!fs.existsSync(store.path(info.id,'.meta.tmp')))
+    store.remove(info.id)
+  }
   const {id}=store.transfer(meta),first=bytes.subarray(0,chunk)
   store.append({id,offset:0,bytes:first})
   assert(store.pause(id))

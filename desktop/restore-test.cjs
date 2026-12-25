@@ -77,4 +77,18 @@ module.exports=async({win,home,run,wait})=>{
   await run("importAssets([resumableFile]).then(()=>true)")
   assert.equal(await run("queuedAssets.at(-1).id"),saved.id)
   console.log('PASS file import pause and resume in composer')
+  await run("reset();current={turn:'layout'};session.switches={group:['one','two']};add('user','打开 transformer 文件夹');session.items[0].choice={group:'group',id:'one'};add('bot','请选择目录');reset(session);true")
+  await wait("document.querySelectorAll('.messageVersions').length===2")
+  const layout=()=>run("Array.from(document.querySelectorAll('#messages .msg'),m=>{const box=s=>m.querySelector(s).getBoundingClientRect(),v=box('.messageVersions'),t=box('.messageTime'),a=box('.messageActions');return [m.getBoundingClientRect().right-v.right,v.left-t.right,t.left-a.right,v.left,v.top]})")
+  const move=(x,y)=>win.webContents.sendInputEvent({type:'mouseMove',x,y})
+  move(2,2)
+  await wait("getComputedStyle(document.querySelector('.msg.user .messageTime')).opacity==='0'")
+  const before=await layout()
+  assert(before.every(([edge,gap,actions])=>Math.abs(edge)<1&&gap>0&&actions>0),JSON.stringify(before))
+  const [x,y]=await run("(()=>{const b=document.querySelector('.msg.user').getBoundingClientRect();return [Math.round(b.left+15),Math.round(b.top+10)]})()")
+  move(x,y)
+  await wait("getComputedStyle(document.querySelector('.msg.user .messageTime')).opacity==='1'")
+  assert.deepEqual(await layout(),before)
+  console.log('PASS version controls flush right, time before versions, stable on hover',before)
+
 }

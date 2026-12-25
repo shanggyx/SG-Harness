@@ -255,8 +255,8 @@ function messageTime(parent,item){
 function messageActions(div,item,raw){
   if(!item||!item.text)return
   const meta=actElement(div,'span','messageMeta')
-  messageTime(meta,item)
   const actions=actElement(meta,'span','messageActions')
+  messageTime(meta,item)
   const control=(name,icon)=>{
     const button=actButton(actions,name,icon)
     button.className='messageAction'
