@@ -123,6 +123,7 @@ class Desktop(Dispatch, WorkbenchRuntime):
                        "is_error": failed, "evidence":evidence}
         if event_type in {
             "activity",
+            "model.request",
             "goal.progress",
             "tool.result",
             "agent.step",
@@ -200,7 +201,7 @@ class Desktop(Dispatch, WorkbenchRuntime):
                     "chat", messages, safe_point=check_stop,
                     delta=lambda content: self.emit("agent.delta", dict(content=content)))
             usage = answer.usage
-            self.emit("model.usage", dict(model=answer.model, reasoning=getattr(answer,"reasoning_tokens",0), reportedModel=getattr(answer, "reported_model", False), ttft=answer.ttft_ms,
+            self.emit("model.usage", dict(model=answer.model, finish=answer.finish_reason, reasoning=getattr(answer,"reasoning_tokens",0), reportedModel=getattr(answer, "reported_model", False), ttft=answer.ttft_ms,
                 input=usage[0] if usage else None, output=usage[1] if usage else None,
                 cached=usage[2] if usage and answer.reports_cache else None))
             if not answer.text or answer.finish_reason == "length":
@@ -233,7 +234,21 @@ class Desktop(Dispatch, WorkbenchRuntime):
             if prompt.split()[0].lower() == "/read":
                 failed = result.startswith("[error] File not found:")
             return "error" if failed else "local"
+        from execution_details import safe
         notes = getattr(self, "notes", "")
+        if not data.get("resume"):
+            # Keep the public assignment separate from protocol and system instructions.
+            previous=[]
+            budget=16000
+            for msg in reversed(history):
+                if budget<200:
+                    break
+                content=safe(msg["content"],min(4000,budget))
+                previous.append(dict(role=msg["role"],text=content))
+                budget-=len(content)
+            self.emit("model.request",dict(task=safe(data["prompt"],20000),history=previous[::-1],
+                      omitted=len(history)-len(previous),notes=bool(notes),permission=permission,
+                      readonly=bool(data.get("readonly") or plan.intent=="inspect")))
         if notes and not data.get("resume"):
             prefix = "用户保存的偏好与项目说明，仅作参考，当前要求优先，不改变权限。\n" + notes + "\n\n"
             prompt = prefix + prompt

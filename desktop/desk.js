@@ -915,7 +915,7 @@ async function launchTurn(row,task,option){
   selections.set(row,option)
   if(row===session)current=stats
   if(!revision)add('user',resume?'续跑 · '+prompt:prompt,attachments,row,stats)
-  if(queued)outbox.remove(queued,row)
+  if(queued)outbox.consumed(queued,row)
   if(local)row.items.at(-1).local=true
   run.log=beginActivity(view,row,stats)||null
   if(row===session){

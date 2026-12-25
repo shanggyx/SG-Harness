@@ -142,6 +142,39 @@ module.exports=async({win,home,run,wait})=>{
   await wait("$('actInspect').open && $('inspectBody').textContent.includes('旧版未记录具体原因') && !$('messages').textContent.includes('RuntimeError')")
   await run("$('inspectClose').click()")
   console.log('PASS saved error diagnostics, stage and final inspection, legacy fallback')
+  assert(await run(`(()=>{
+    reset()
+    current={turn:'step31',source:'Gemini',provider:'agy'}
+    add('user','查找 OBS 图标')
+    const log=beginActivity({})
+    recordActivity('model.request',{task:'查找 OBS 图标',history:[{role:'user',text:'检查配置'}],readonly:true})
+    recordActivity('activity',{title:'工具失败',detail:'read_file · ERROR',state:'error',evidence:{tool:'read_file',fields:{路径:'obs.ini'},failure:'File not found'}})
+    recordActivity('model.usage',{input:10,output:8,reasoning:2})
+    recordActivity('agent.message',{content:'第一条答复'})
+    recordActivity('model.usage',{input:30,output:18})
+    recordActivity('agent.message',{content:'第二条答复 <img src=x> API_KEY=secret_marker'})
+    endActivity({status:'completed_unverified',ms:900})
+    const saved=JSON.parse(displayPage(session).items).find(m=>m.kind==='activity')
+    const check=(...keys)=>keys.every(k=>$('inspectBody').textContent.includes(k))
+    inspectActivity(saved,saved.rows[3])
+    if(!check('查找 OBS 图标','第一条答复','检查配置','推理 Token')||check('第二条答复'))return false
+    document.querySelector('.exchangeLink').click()
+    if(!check('obs.ini','File not found','read_file'))return false
+    document.querySelector('.exchangeBack').click()
+    if(!check('第一条答复'))return false
+    inspectActivity(saved,saved.rows[4])
+    if(!check('第二条答复')||check('secret_marker')||$('inspectBody').querySelector('img'))return false
+    saved.rows.splice(3,1)
+    delete saved.rows[3].evidence
+    add('bot','历史正文')
+    inspectActivity(saved,saved.rows[3])
+    if(!check('历史正文'))return false
+    delete saved.rows[2].evidence
+    inspectActivity(saved,saved.rows[2])
+    $('inspectClose').click()
+    return check('缺少具体错误')
+  })()`))
+  console.log('PASS restored request, tool exchange, multiple replies, escaping and historical fallback')
   await run(`(()=>{
     tab('account')
     const base=structuredClone(lastView)

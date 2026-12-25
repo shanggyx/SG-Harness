@@ -88,3 +88,17 @@ button.actLine:not(:last-child):before{left:11px;top:17px}
 .failureFacts dt,.failureFacts dd{border-bottom:1px solid #eee7e1;padding:7px 8px;overflow-wrap:anywhere}
 .failureFacts dt{color:#766860}
 .failureFacts dd{margin:0;font-variant-numeric:tabular-nums;color:#392f29}
+
+.exchangeText,.exchangeContext{font-size:14px;line-height:1.75;overflow-wrap:anywhere;white-space:pre-wrap;border-radius:12px;background:#f2f8f5;padding:12px 15px;color:#244239}
+.exchangeText.request{background:#fcf6ef;color:#4c3629}
+.exchangeText.failed{background:#fff0ea;color:#a73822}
+.exchangeText.muted,.exchangeContext{color:#71665f;background:#f8f7f5;font-size:13px}
+.exchangeContext{margin-top:8px;padding:9px 14px}
+.exchangeContext summary{cursor:pointer}
+.exchangeContext b{display:block;margin-top:10px;color:#423d39}
+.exchangeLink{width:100%;justify-content:start;padding:10px;border-bottom:1px solid #eee8e1;gap:12px;text-align:left;font-size:13px}
+.exchangeLink b{flex:none}
+.exchangeLink span{flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:#71665f}
+.exchangeLink svg{width:14px;height:14px;flex:none}
+.exchangeLink[data-state=error] b,.exchangeBack{color:#af411f}
+.exchangeBack{font-size:13px;margin-bottom:10px}

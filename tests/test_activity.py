@@ -65,3 +65,30 @@ class Timeline(unittest.TestCase):
         self.item("agent_message",text="done")
         self.assertEqual(self.cli.last,"done")
         self.assertNotIn("private_marker",str(self.log))
+
+    def test_step_pairing(self):
+        cli=ClientEvents("agy",self.cli.emit)
+        def send(index,state,**info):
+            cli.accept(json.dumps(dict(event="step_update",step_update=dict(step_index=index,
+                step_type="tool",tool_name="read_file",state=state,tool_info=info))))
+        send(2,"ACTIVE",parameters=json.dumps(dict(file_path="docs/obs.ini",start_line=4,token="private_marker")))
+        send(3,"ACTIVE",parameters=dict(path="other.ini"))
+        send(3,"DONE",result=dict(content=[dict(type="text",text="logo.png"),dict(type="thinking",text="private_marker")]))
+        send(2,"ERROR",error=dict(message="No such file or directory",code="ENOENT",token="private_marker"))
+        send(4,"DONE",parameters=dict(path=".env"),output="private_marker")
+        first,second,third=[entry['evidence'] for _,entry in self.log]
+        self.assertEqual(first['output'],'logo.png')
+        self.assertEqual(second['fields'],{'文件路径':'docs/obs.ini','起始行':'4'})
+        self.assertIn('No such file',second['failure'])
+        self.assertIn('ENOENT',second['failure'])
+        self.assertEqual(second['index'],2)
+        self.assertIn('敏感',third['output'])
+        self.assertNotIn('private_marker',str(self.log))
+
+    def test_mcp(self):
+        self.item("mcp_tool_call","item.started",id="a",tool="read_file",arguments={"path":"report.md","secret":"private_marker"})
+        self.item("mcp_tool_call",id="a",tool="read_file",result={"content":[{"type":"text","text":"report line"}]})
+        detail=self.log[-1][1]["evidence"]
+        self.assertEqual(detail["fields"]["路径"],"report.md")
+        self.assertEqual(detail["output"],"report line")
+        self.assertNotIn('private_marker',str(self.log))

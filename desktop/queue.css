@@ -52,3 +52,19 @@
 #manualNotes{border-top:1px solid var(--line);padding:15px 0 8px;margin:20px 0 8px}
 #manualNotes summary{font-size:13px;font-weight:600;cursor:pointer}
 #manualNotes .row{margin-top:10px}
+
+#queueDialog{width:min(520px,92vw);max-height:90vh;overflow:auto}
+#queueDialog textarea{width:100%;box-sizing:border-box}
+#queueDialog .taskRule,#taskDays:not([hidden]){display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin:10px 0 16px}
+#queueDialog label{gap:10px;flex-wrap:wrap;font-size:14px}
+#taskEvery,#taskUnit{background:#faf8f6;border:1px solid #e9ded5;border-radius:9px;padding:8px;color:inherit;font:inherit}
+#taskEvery{width:74px}
+#queueDialog [hidden]{display:none}
+#taskDays label{display:grid;place-items:center;border-radius:9px;background:#f6f4f1;cursor:pointer;position:relative;padding:9px 12px}
+#taskDays input{position:absolute;opacity:0;inset:0;width:100%;height:100%;cursor:pointer;margin:0}
+#taskDays label:has(:checked){background:#ffe8da;color:#b3431e;font-weight:600}
+#taskDays label:focus-within{outline:2px solid #dd895d}
+#taskPreview{display:block;margin-top:16px;background:#fcf7f0;padding:12px 14px;border-radius:10px;white-space:pre-line;font-size:13px;line-height:1.8}
+#taskPreview:empty{display:none}
+#taskHelp{line-height:1.65}
+.queueItem .queueLabel small{max-width:50%;overflow:hidden;text-overflow:ellipsis}

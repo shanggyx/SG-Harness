@@ -1,5 +1,6 @@
 """Bounded, display-only diagnostics. Never pass this data into a model prompt."""
 import difflib
+import json
 import re
 import os
 from pathlib import Path
@@ -13,6 +14,7 @@ def safe(value, limit=3600):
     if "PRIVATE KEY-----" in value:
         return "含私钥，内容已隐藏"
     value = _TOKEN.sub('[已隐藏]', value.replace('\r\n','\n').replace('\x00',''))
+    value = re.sub(r'(?i)data:[^,\s]{0,128};base64,[a-z0-9+/=_-]+', '[已隐藏附件]', value)
     if len(value)>limit:
         value=value[:limit//3]+'\n… 中间内容已截断 …\n'+value[-(limit*2//3):]
     return value
@@ -120,6 +122,77 @@ class Snapshots:
         except (OSError,RuntimeError,ValueError):
             return dict(path=safe(name,250),note='未取得文件快照')
 
+# Keep public display fields only. Never serialize whole protocol frames.
+_ARG_LABEL = {
+    'path':'路径', 'filepath':'文件路径', 'absolutepath':'绝对路径', 'targetfile':'目标文件',
+    'filename':'文件名', 'directory':'目录', 'directorypath':'目录', 'dirpath':'目录',
+    'searchpath':'搜索范围', 'cwd':'工作目录', 'workingdirectory':'工作目录',
+    'startline':'起始行', 'endline':'结束行', 'offset':'偏移', 'limit':'数量限制',
+    'pattern':'匹配模式', 'query':'查询', 'glob':'文件模式', 'includes':'包含',
+    'command':'命令', 'commandline':'命令', 'url':'地址',
+    'recursive':'递归', 'explanation':'调用说明', 'description':'操作说明',
+}
+def _object(value):
+    if isinstance(value,str) and value.lstrip().startswith(('{','[')):
+        try:
+            return json.loads(value)
+        except (ValueError,RecursionError):
+            return None
+    return value
+
+def public_result(value,depth=0):
+    if depth>4:
+        return ''
+    value=_object(value)
+    if isinstance(value,list):
+        return safe('\n'.join(filter(None,(public_result(x,depth+1) for x in value[:16]))),8000)
+    if isinstance(value,dict):
+        if value.get('type') in ('reasoning','thinking','thought','image','binary'):
+            return ''
+        parts=[]
+        for key in ('code','message','error','details','detail','reason','text','content','stdout','stderr','output','result'):
+            if key in value:
+                text=public_result(value[key],depth+1)
+                if text:
+                    parts.append(('错误码 '+text) if key=='code' else text)
+        return safe('\n'.join(parts),8000)
+    return safe(str(value),8000) if isinstance(value,(str,int,float)) else ''
+
+def public_tool(name,info,step=None,prior=None):
+    step=step or {}
+    data=dict(prior or {})
+    data['tool']=safe(name,90) or '工具'
+    if type(step.get('step_index')) is int:
+        data['index']=step['step_index']
+    if type(step.get('duration_seconds')) in (int,float):
+        data['seconds']=round(step['duration_seconds'],3)
+    args=_object(info.get('parameters') or info.get('arguments') or info.get('args') or info.get('input'))
+    fields=dict(data.get('fields',{}))
+    if not isinstance(args,dict):
+        args=info
+    for k,v in args.items():
+        label=_ARG_LABEL.get(str(k).lower().replace('_',''))
+        if not label or not isinstance(v,(int,float,str)):
+            continue
+        if isinstance(v,str) and v.lstrip().startswith(('{','[')):
+            continue
+        fields[label]=safe(str(v),1200)
+    if fields:
+        data['fields']=fields
+    if any(_PRIVATE.search(v) for v in fields.values()):
+        data['output']='涉及敏感路径，已隐藏工具返回'
+        data.pop('failure',None)
+        return data
+    error=public_result(info.get('error') or step.get('error') or info.get('error_message'))
+    if error and not re.fullmatch(r'[\w-]+',error,flags=re.ASCII):
+        data['failure']=error
+    elif error in ('ENOENT','EPERM','EACCES','PERMISSION_DENIED','NOT_FOUND','UNAVAILABLE','DEADLINE_EXCEEDED'):
+        data['failure']=error
+    result=public_result(info.get('output') or info.get('result') or info.get('response') or step.get('output') or step.get('result'))
+    if result:
+        data['output']=result
+    return data
+
 def tool_detail(root,event,payload,cache):
     args=payload.get('args') or {}
     tool=payload['tool']
@@ -162,4 +235,17 @@ def tool_detail(root,event,payload,cache):
         details.setdefault('output',safe(result))
         if failed:
             details.setdefault('reason',explain(code,result,cmd))
+    details['tool']=safe(tool,90)
+    fields=public_tool(tool,{'parameters':args}).get('fields',{})
+    if name:
+        for label in ('路径','文件路径','目录'):
+            fields.pop(label,None)
+    if cmd:
+        fields.pop('命令',None)
+    if details.get('pattern'):
+        fields.pop('匹配模式',None)
+    if fields:
+        details['fields']=fields
+    if done and result and not details.get('output'):
+        details['output']=public_result(result)
     return details,failed

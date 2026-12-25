@@ -290,6 +290,8 @@ class Agent:
                 "model": getattr(response, "model", ""),
                 "reportedModel": getattr(response, "reported_model", False),
                 "role": role,
+                "finish": getattr(response,"finish_reason",None),
+                "tools": [tc.function.name for tc in (getattr(response,"tool_calls",None) or [])],
                 "reasoning": getattr(response,"reasoning_tokens",0),
                 "output": response.usage[1] if response.usage else None,
                 "input": response.usage[0] if response.usage else None,

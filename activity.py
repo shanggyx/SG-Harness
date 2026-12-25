@@ -4,6 +4,7 @@ import re
 import threading
 from queue import Empty, Queue
 from client_failure import ClientTrace
+from execution_details import public_tool, safe
 
 
 def brief(value, size=420):
@@ -66,6 +67,7 @@ class ClientEvents:
     def __init__(self, provider, emit, workspace=None, snapshots=None):
         self.workspace,self.snapshots=workspace,snapshots
         self.commands={}
+        self.tool_steps={}
         self.trace = ClientTrace(provider)
         if provider == "agy":
             self.reply = GeminiReply()
@@ -89,12 +91,26 @@ class ClientEvents:
         tool = self.trace.observe(frame)
         if tool:
             name, state = tool
+            step = frame["step_update"]
+            index = step.get("step_index")
+            key = (index,name) if type(index) is int else None
+            info = step.get("tool_info")
+            info = info if isinstance(info,dict) else {}
+            evidence = public_tool(name,info,step,self.tool_steps.get(key))
             if state in ("DONE", "ERROR", "FAILED", "DENIED"):
-                ok = state == "DONE"
-                self.step("工具完成" if ok else "工具失败", name + " · " + state, "ok" if ok else "error")
+                self.tool_steps.pop(key,None)
+                if state=="DENIED":
+                    evidence.setdefault("failure","执行端拒绝了这次调用。")
+                evidence["status"]=state
+                ok = state=="DONE" and "failure" not in evidence
+                self.step("工具完成" if ok else "工具失败", name + " · " + state, "ok" if ok else "error",evidence=evidence)
+            elif key and len(self.tool_steps)<48:
+                self.tool_steps[key]=evidence
         event = frame.get("type") or frame.get("event")
         if self.provider == "agy":
             if event == "step_update":
+                if tool and self.reply.text:
+                    self.step("进度说明",self.reply.text,evidence={"speech":safe(self.reply.text,8000)})
                 self.reply.update(frame.get("step_update"))
             elif event == "result":
                 self.reply.finish(frame.get("result"))
@@ -105,7 +121,10 @@ class ClientEvents:
                 self.step("Gemini 已连接")
             elif event in ("tool_use","tool_result","tool_call"):
                 self.reply = GeminiReply()
-                self.step("工具返回" if event == "tool_result" else "调用工具", frame.get("tool_name") or frame.get("name"))
+                name=brief(frame.get("tool_name") or frame.get("name"),80)
+                evidence=public_tool(name,frame)
+                self.step("工具返回" if event == "tool_result" else "调用工具",name,
+                          "error" if frame.get("error") else "info",evidence=evidence)
             return
         if event == "turn.started":
             self.step("Codex 已接收任务")
@@ -124,16 +143,16 @@ class ClientEvents:
             if not end or not isinstance(item.get("text"),str):
                 return
             if self.last:
-                self.step("进度说明",self.last)
+                self.step("进度说明",self.last,evidence={"speech":safe(self.last,8000)})
                 self.last = ""
             if item.get("phase") == "commentary":
                 self.comment = item["text"]
-                self.step("进度说明",self.comment)
+                self.step("进度说明",self.comment,evidence={"speech":safe(self.comment,8000)})
             else:
                 self.last = item["text"]
             return
         if self.last:
-            self.step("进度说明",self.last)
+            self.step("进度说明",self.last,evidence={"speech":safe(self.last,8000)})
             self.last = ""
         if kind == "reasoning":
             # Only an explicit public summary is accepted, never item.text.
@@ -166,7 +185,6 @@ class ClientEvents:
             summary=" · ".join(evidence["paths"][:2]+([f"退出码 {code}"] if isinstance(code,int) else []))
             self.step(command_kind(str(cmd)),summary,state,key,evidence)
         elif kind == "file_change":
-            from execution_details import safe
             files,changes=[],[]
             for change in (item.get("changes") or [])[:8]:
                 if not isinstance(change,dict) or not isinstance(change.get("path"),str):
@@ -186,7 +204,14 @@ class ClientEvents:
             self.step(f"计划 {done}/{len(tasks)}"," · ".join(brief(r.get("text"),80) for r in tasks if not r.get("completed")),state,key)
         elif kind in ("web_search","mcp_tool_call","collab_tool_call","image_view","dynamic_tool_call"):
             title={"web_search":"搜索网页","collab_tool_call":"协作委派","image_view":"查看图片"}.get(kind,"调用工具")
-            self.step(title,item.get("tool") or item.get("name") or "",state,key)
+            name=brief(item.get("tool") or item.get("name") or kind,80)
+            call_key=key if isinstance(key,str) and key else None
+            evidence=public_tool(name,item,prior=self.tool_steps.get(call_key))
+            if end:
+                self.tool_steps.pop(call_key,None)
+            elif call_key and len(self.tool_steps)<48:
+                self.tool_steps[call_key]=evidence
+            self.step(title,name,state,key,evidence)
 
 
 class LiveOutput:

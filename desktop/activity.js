@@ -72,6 +72,110 @@ function attachFailure(log,diagnostic){
     if(inspectedRow===r)inspectActivity(log,r)
   }
 }
+function exchangeText(value){
+  return cleanTurn(String(value||'')).replace(/\b(?:github_pat_|gh[pousr]_)\w+|Bearer\s+\S+|data:[^,\s]{0,128};base64,[\w+/=-]+/gi,'[已隐藏]')
+    .replace(/(?:password|token|secret|api[_-]?key|cookie)["']?\s*[:=]\s*.+/gi,'[已隐藏]')
+    .replace(/https?:\/\/\S+[@?]\S+/ig,'[链接]')
+}
+function inspectExchange(body,log,row){
+  const e=row.evidence||{},rows=log.rows,index=rows.indexOf(row)
+  const isModel=r=>r.title.endsWith('模型返回')||r.title==='用量未回报'
+  const isTool=r=>r.evidence?.tool||r.evidence?.command||r.key?.startsWith('tool:')||/^工具(完成|失败|返回)|^调用工具/.test(r.title)
+  const stage=r=>r.title.startsWith('已委派')
+  const start=rows.findLastIndex((r,i)=>i<=index&&stage(r))
+  const end=rows.findIndex((r,i)=>i>index&&stage(r))
+  const group=rows.slice(Math.max(0,start),end<0?rows.length:end)
+  const request=group.find(r=>r.evidence?.request)?.evidence.request
+  const messages=session.items.filter(m=>log.turn&&m.turn===log.turn)
+  const task=request?.task||messages.find(m=>m.kind==='user')?.text
+  function say(title,text,cls=''){
+    if(!text)return
+    actElement(body,'h4','',title)
+    actElement(body,'div','exchangeText '+cls,exchangeText(text))
+  }
+  function facts(items){
+    const list=actElement(body,'dl','failureFacts')
+    for(const [name,value] of Object.entries(items)){
+      if(value==null||value==='')continue
+      actElement(list,'dt','',name)
+      actElement(list,'dd','',String(value))
+    }
+    if(!list.childElementCount)list.remove()
+  }
+  if(isTool(row)){
+    const name=e.tool||row.detail?.split(' · ')[0]||row.title
+    actElement(body,'h4','','模型 → 工具')
+    facts({'工具':name,'步骤编号':e.index,'执行状态':e.status||({error:'失败',ok:'完成',live:'执行中'})[row.state],
+      '工具耗时':Number.isFinite(e.seconds)?actTime(e.seconds*1000):null,...e.fields})
+    if(!e.fields&&!e.command&&!e.pattern&&!e.paths?.length&&!e.changes?.length)
+      say('调用参数','这条记录没有可展示的调用参数。','muted')
+    if(e.failure)say('工具 → 模型 · 错误信息',e.failure,'failed')
+    else if(!e.output&&!e.reason&&!e.changes?.length){
+      say('工具 → 模型',row.state==='live'?'正在等待工具返回。':row.state==='error'?'只记录了调用失败，缺少具体错误，无法确认原因。':'没有可展示的返回内容。','muted')
+    }
+    return true
+  }
+  if(e.speech){say('模型 → 会话 · 进度说明',e.speech);return true}
+  const model=isModel(row),summary=row===rows.at(-1)&&!!log.status||row.title.startsWith('阶段结束')
+  if(!model&&!summary&&!e.request&&!stage(row)&&!row.title.endsWith('已连接')&&!row.title.includes('已接收任务')&&index!==0&&!row.title.includes('请求模型'))return false
+  if(!model&&row.detail&&!e.request&&!e.diagnostic)say('步骤说明',row.detail,'muted')
+  say(request?'SG Harness → 执行端 · 本轮任务':'本轮用户要求',task,'request')
+  if(request){
+    const context=actElement(body,'details','exchangeContext')
+    const history=request.history||[]
+    const permission=request.readonly?'只读':request.permission==='full'?'完全访问':'默认权限'
+    actElement(context,'summary','',[permission,'历史消息 '+(history.length+(request.omitted||0))+' 条',request.notes?'已带入偏好与记忆':''].filter(Boolean).join(' · '))
+    if(request.omitted)actElement(context,'p','','较早的 '+request.omitted+' 条消息未保存在这份详情中。')
+    for(const m of history){
+      actElement(context,'b','',m.role==='user'?'用户':'模型')
+      actElement(context,'div','',m.text)
+    }
+    if(!history.length)actElement(context,'p','','本次请求没有带入历史对话。')
+  }
+  const calls=group.filter(isModel)
+  const response=model?row:summary?calls.at(-1):null
+  const answer=response?.evidence?.exchange
+  if(response){
+    let text=answer?.reply
+    if(!answer&&rows.filter(isModel).length===1&&!log.omitted){
+      const visible=messages.filter(m=>m.kind==='bot')
+      if(visible.length===1)text=visible[0].text
+    }
+    if(text)say(answer?.continues?'模型 → 执行端 · 伴随调用的正文':'模型 → 会话 · 返回正文',text)
+    else say('模型返回',answer?.tools?.length?'模型请求了工具调用，本步未提供文字回答。':!log.status?'正在等待可显示的正文。':'此记录没有可关联的公开正文。输出用量可能包含工具调用或推理。','muted')
+    if(answer?.tools?.length)say('模型请求调用',answer.tools.join('、'))
+  }
+  if(response||row.title.includes('请求模型')){
+    const related=group.filter(r=>isTool(r)||r.evidence?.speech)
+    if(related.length){
+      actElement(body,'h4','','本阶段的工具与进度 · 点击查看详情')
+      for(const r of related){
+        const link=actElement(body,'button','exchangeLink')
+        link.type='button'
+        link.dataset.state=r.state
+        actElement(link,'b','',r.title)
+        actElement(link,'span','',r.detail)
+        link.append(lucide.createElement(lucide.icons.ChevronRight))
+        link.onclick=()=>{
+          inspectActivity(log,r)
+          const back=actElement(body,'button','exchangeBack','← 返回上一步详情')
+          back.type='button'
+          back.onclick=()=>inspectActivity(log,row)
+          body.prepend(back)
+        }
+      }
+    }
+  }
+  if(response){
+    if(answer){
+      actElement(body,'h4','','调用信息')
+      const finish={stop:'正常结束',length:'达到输出上限',tool_calls:'请求工具',content_filter:'内容过滤'}
+      facts({'结束原因':finish[answer.finish]||answer.finish,'输入 Token':answer.input,'输出 Token':answer.output,
+        '其中推理 Token':answer.reasoning,'缓存命中 Token':answer.cached,'首次响应':Number.isFinite(answer.ttft)?actTime(answer.ttft):null})
+    }else say('用量记录',response.detail,'muted')
+  }
+  return true
+}
 function inspectActivity(log,row){
   const modal=$('actInspect'),body=$('inspectBody'),e=row.evidence||{}
   const previous=inspectedRow===row?body.scrollTop:0
@@ -104,13 +208,13 @@ function inspectActivity(log,row){
   }
   if(e.reason)actElement(body,'div','inspectReason',e.reason)
   if(e.note)actElement(body,'div','inspectNote',e.note)
-  if(!row.evidence)block('步骤说明',row.detail||(row.state==='error'?'客户端没有提供更多失败信息。':''))
+  if(!inspectExchange(body,log,row)&&!row.evidence)block('步骤说明',row.detail||(row.state==='error'?'客户端没有提供更多失败信息。':''))
   block('搜索内容',e.pattern)
   if(!e.changes?.length)block(e.command?'命令中识别的文件':e.pattern?'匹配文件':'路径',e.paths?.join('\n'))
   block('工作目录',e.cwd)
   block('执行命令',e.command)
   for(const c of e.changes||[])activityDiff(body,c)
-  block(e.command?'命令输出':'工具返回',e.output)
+  block(e.command?'命令输出':'工具 → 模型 · 返回内容',e.output)
   if(e.command&&!e.output)actElement(body,'div','inspectNote',row.state==='live'?'等待命令返回…':'没有捕获到输出')
   $('inspectClose').onclick=()=>modal.close()
   modal.onclose=()=>{if(!modal.open){inspectedRow=null;body.replaceChildren()}}
@@ -254,7 +358,11 @@ function appendActivity(log,title,detail='',state='info',key='',evidence){
     if(log.rows.length>72){log.rows.splice(1,1);log.omitted=(log.omitted||0)+1}
   }
   // Preserve a bounded page even with large command transcripts.
-  if(row.evidence){
+  if(row.evidence)boundActivity(log)
+  if(previous&&previous===inspectedRow)inspectActivity(log,previous)
+  actRefresh(log)
+}
+function boundActivity(log){
     let bytes=0
     for(let i=log.rows.length-1;i>=0;i--){
       const item=log.rows[i]
@@ -262,9 +370,6 @@ function appendActivity(log,title,detail='',state='info',key='',evidence){
       bytes+=JSON.stringify(item.evidence).length
       if(bytes>115000)item.evidence={note:'较早的详情已超出本轮存档上限。'}
     }
-  }
-  if(previous&&previous===inspectedRow)inspectActivity(log,previous)
-  actRefresh(log)
 }
 function beginActivity(view,row=session,currentRun=current){
   const current=currentRun
@@ -304,6 +409,23 @@ function recordActivity(event,d,log=liveActivity,currentRun=current){
   const actRecord=(...args)=>appendActivity(log,...args)
   if(!log)return
   const agent=d.agent?.startsWith('sub_')?d.agent.slice(4)+' · ':''
+  if(event==='model.request'){
+    actRecord('本轮任务',actText(d.task,90),'info','',{request:d})
+  }
+  if(event==='agent.message'&&d.content){
+    const recent=log.rows.slice(log.rows.findLastIndex(r=>r.title.startsWith('已委派')||r.title.startsWith('阶段结束')||r.title==='本轮任务')+1)
+    const target=recent.findLast(r=>r.evidence?.exchange?.agent===(d.agent||''))
+    const exchange=target?.evidence.exchange
+    const text=exchangeText(d.content)
+    const reply=text.length>40000?text.slice(0,14000)+'\n… 中间内容已截断 …\n'+text.slice(-25000):text
+    if(exchange&&!exchange.reply){
+      Object.assign(exchange,{reply,continues:!!d.has_tool_calls})
+      boundActivity(log)
+      if(inspectedRow===target)inspectActivity(log,target)
+    }else{
+      actRecord(agent+'模型返回','未关联到用量报告','info','',{exchange:{agent:d.agent||'',reply,continues:!!d.has_tool_calls}})
+    }
+  }
   if(event==='activity')actRecord(d.title,d.detail,d.state||'info',d.key?'cli'+(current.stages||0)+':'+d.key:'',d.evidence)
   if(event==='stage.start'){
     log.source=workerName(d.provider,d.model)
@@ -323,12 +445,14 @@ function recordActivity(event,d,log=liveActivity,currentRun=current){
   if(event==='approval.requested')actRecord('等待授权',d.reason,'live','gate:'+d.id)
   if(event==='approval.resolved')actRecord(d.approved?'已允许执行':d.timed_out?'授权超时':'已拒绝执行','',d.approved?'ok':'error','gate:'+d.id)
   if(event==='agent.steered')actRecord('已收到补充要求')
-  if(event==='model.unreported'){log.partial=true;actRecord('用量未回报')}
+  if(event==='model.unreported'){log.partial=true;actRecord('用量未回报','','info','',{exchange:{agent:d.agent||''}})}
   if(event==='model.usage'){
     const source=d.model?workerName(current.executor||current.provider,d.model):current.source
     if(d.role!=='summarizer'&&(!agent||current.primaryChild))log.source=source
     if(Number.isFinite(d.input)&&Number.isFinite(d.output))log.tokens+=d.input+d.output
     else log.partial=true
-    actRecord(agent+(d.role==='summarizer'?'摘要模型返回':'模型返回'),source+' · 输入 '+(d.input??'—')+' · 输出 '+(d.output??'—')+(d.reasoning?' · 含推理 '+d.reasoning:''))
+    actRecord(agent+(d.role==='summarizer'?'摘要模型返回':'模型返回'),source+' · 输入 '+(d.input??'—')+' · 输出 '+(d.output??'—')+(d.reasoning?' · 含推理 '+d.reasoning:''),
+      'info','',{exchange:{agent:d.agent||'',input:d.input,output:d.output,cached:d.cached,ttft:d.ttft,reasoning:d.reasoning,
+        tools:d.tools?.map(t=>actText(t,80)).slice(0,32),finish:actText(d.finish,70)}})
   }
 }
