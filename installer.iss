@@ -71,6 +71,10 @@ Filename: "{app}\SG Harness.exe"; WorkingDir: "{app}"; Description: "立即启�
 [Code]
 var
   StartupInitialized: Boolean;
+#ifdef Delta
+  FullDownload: TDownloadWizardPage;
+  HandedOff: Boolean;
+#endif
 
 procedure CurStepChanged(CurStep: TSetupStep);
 var
@@ -152,13 +156,13 @@ var
   I: Integer;
   Relative, Filename, Previous, RegisteredVersion: String;
 begin
-  Result := '需要兼容的 SG Harness 安装版。请从 GitHub Releases 下载 Full 完整安装包。';
+  Result := '未找到兼容的运行环境。请使用 SG-Harness-Full-{#AppVersion}-x64.exe 完整安装，或重新打开增量包获取完整包。';
   if not RegQueryStringValue(HKCU, 'Software\Microsoft\Windows\CurrentVersion\Uninstall\{#Identity}_is1','InstallLocation',Previous) then exit;
   if CompareText(AddBackslash(Previous), Folder) <> 0 then exit;
   if not RegQueryStringValue(HKCU, 'Software\Microsoft\Windows\CurrentVersion\Uninstall\{#Identity}_is1','DisplayVersion',RegisteredVersion) then exit;
   if not FileExists(Folder+'SG Harness.exe') then exit;
   if (RegisteredVersion='3.8.5') and (CompareText(GetSHA256OfFile(Folder+'SG Harness.exe'),'{#LegacyHash}') <> 0) then exit;
-  ExtractTemporaryFile('verify.sha256');
+  if not FileExists(ExpandConstant('{tmp}\verify.sha256')) then ExtractTemporaryFile('verify.sha256');
   if not LoadStringsFromFile(ExpandConstant('{tmp}\verify.sha256'),Lines) then exit;
   if GetArrayLength(Lines)<10 then exit;
   for I:=0 to GetArrayLength(Lines)-1 do begin
@@ -173,6 +177,94 @@ begin
   end;
   Log('SG Harness incremental runtime verified');
   Result:='';
+end;
+
+procedure InitializeWizard;
+begin
+  FullDownload := CreateDownloadPage('获取完整安装包', '下载后将校验文件，再打开完整安装向导。', nil);
+  FullDownload.ShowBaseNameInsteadOfUrl := True;
+  WizardForm.WelcomeLabel2.Caption := '这是 SG Harness 增量更新包。' + #13#10#13#10 +
+    '点击下一步检查本机运行环境。首次安装、卸载后重装或文件不完整时，可选择获取同版本的完整安装包。' + #13#10#13#10 +
+    '离线安装时，可直接运行文件名含 Full 的完整包。';
+end;
+
+procedure CancelButtonClick(CurPageID: Integer; var Cancel, Confirm: Boolean);
+begin
+  if HandedOff then begin
+    Cancel := True;
+    Confirm := False;
+  end;
+end;
+
+procedure OfferFull;
+var
+  Name, Source, Destination, URL: String;
+  Code: Integer;
+  Local: Boolean;
+begin
+  Name := 'SG-Harness-Full-{#AppVersion}-x64.exe';
+  URL := 'https://github.com/shanggyx/SG-Harness/releases/download/v{#AppVersion}/' + Name;
+  Source := ExpandConstant('{src}\') + Name;
+  Destination := ExpandConstant('{tmp}\') + Name;
+  Local := FileExists(Source);
+  if Local then begin
+    if MsgBox('缺少完整运行环境。使用同目录的 ' + Name + ' 进行安装吗？', mbConfirmation, MB_YESNO) <> IDYES then exit;
+    if not CopyFile(Source, Destination, False) then RaiseException('无法复制完整安装包，请检查磁盘空间。');
+    Log('SG Harness: using local full installer');
+  end else begin
+    if MsgBox('本机缺少兼容的运行环境，单独使用增量包无法完成安装。' + #13#10 +
+      '是否从 GitHub 下载并校验完整包，再打开安装向导？' + #13#10 + Name, mbConfirmation, MB_YESNO) <> IDYES then exit;
+    FullDownload.Clear;
+    FullDownload.Add(URL, Name, '{#FullHash}');
+    FullDownload.Show;
+    try
+      FullDownload.Download;
+    finally
+      FullDownload.Hide;
+    end;
+  end;
+  if CompareText(GetSHA256OfFile(Destination), '{#FullHash}') <> 0 then
+    RaiseException('完整安装包校验失败，已阻止运行。请移走损坏的文件后重试。');
+  Log('SG Harness: verified full installer');
+  WizardForm.Enabled := False;
+  try
+    if not Exec(Destination, '/SP-', ExpandConstant('{tmp}'), SW_SHOWNORMAL, ewWaitUntilTerminated, Code) then
+      RaiseException('无法启动完整安装向导。');
+    if Code = 0 then begin
+      HandedOff := True;
+      Log('SG Harness: full installer completed');
+      { Close only after the wizard has returned from NextButtonClick. }
+      PostMessage(WizardForm.Handle, $0010, 0, 0);
+    end else
+      Log('SG Harness: full installer exited ' + IntToStr(Code));
+  finally
+    WizardForm.Enabled := True;
+  end;
+end;
+
+function NextButtonClick(CurPageID: Integer): Boolean;
+var
+  Previous: String;
+begin
+  Result := True;
+  { Silent updates use the app's signed manifest. Never prompt or download there. }
+  if WizardSilent or (CurPageID <> wpWelcome) then exit;
+  Previous := '';
+  RegQueryStringValue(HKCU, 'Software\Microsoft\Windows\CurrentVersion\Uninstall\{#Identity}_is1', 'InstallLocation', Previous);
+  if Previous <> '' then begin
+    try
+      if CheckBase(AddBackslash(Previous)) = '' then exit;
+    except
+      Log('SG Harness: runtime check failed: ' + GetExceptionMessage);
+    end;
+  end;
+  Result := False;
+  try
+    OfferFull;
+  except
+    if not FullDownload.AbortedByUser then
+      MsgBox(GetExceptionMessage + #13#10 + '也可以在 GitHub Releases 手动下载同版本 Full 完整包。', mbError, MB_OK);
+  end;
 end;
 #endif
 

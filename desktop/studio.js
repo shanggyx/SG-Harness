@@ -45,7 +45,7 @@ function paintMeters(view){
 }
 async function syncQuota(){
   clearTimeout(quotaTimer)
-  if(!ready||running)return void(quotaTimer=setTimeout(syncQuota,1500))
+  if(!ready)return void(quotaTimer=setTimeout(syncQuota,1500))
   try{
     const view=await call('accounts',{refresh:!profile.smoke&&!lastView})
     lastView=view
@@ -78,7 +78,7 @@ function invalidate(){
   $('dispatch').disabled=true
 }
 function tab(id){
-  if(!ready||running)return false
+  if(!ready||switchingChat)return false
   invalidate()
   for(const n of ['goal','task','route','account']){
     $(n+'Page').hidden=n!==id
@@ -160,6 +160,7 @@ function renderGoals({goals,jobs}){
     if(latest)el(card,'p','本步最近执行 · '+taskState(latest.status)+' · '+fmtTime(latest.at))
     const row=el(card,'div','','row')
     if(['active','paused'].includes(g.status))action(row,'持续迭代',async()=>{
+      if(running)return toast('请等待当前任务结束后再启动持续迭代')
       const n=await ask('每批轮数上限（1 至 1000） · '+(conn.pin?conn.model:'Agent Router 自动委派'),'8')
       if(n===null)return
       if(!/^\d+$/.test(n)||Number(n)<1||Number(n)>1000)return toast('请输入 1 至 1000 的整数')
@@ -270,6 +271,7 @@ $('routeForm').onsubmit=async e=>{
 }
 $('dispatch').onclick=()=>{
   if(!decision)return
+  if(running)return toast('当前会话正在执行任务，请在新会话中派发或等待本轮结束')
   const {prompt,ticket}=decision
   $('studio').close()
   submit(prompt,!!target.resume,ticket)
@@ -282,8 +284,10 @@ $('toAccounts').onclick=$('accountTab').onclick=async()=>{
   }
 }
 async function account(action,id,extra={}){
+  if(liveRuns.size||running){toast('请在所有任务结束后修改路由账号或规则');return false}
   const view=await call('account',{action,id,...extra})
   renderAccounts(view)
+  return true
 }
 $('includeConfig').onclick=()=>account('configured',null)
 $('refreshQuota').onclick=async()=>renderAccounts(await call('accounts',{refresh:true}))
@@ -356,12 +360,12 @@ $('accountForm').onsubmit=async e=>{
   e.preventDefault()
   const d={provider:$('source').value,name:$('alias').value,model:$('modelName').value,url:$('endpoint').value,
     key:$('credential').value,family:$('family').value,cap:$('cap').value}
-  await account('add',null,d)
+  if(!await account('add',null,d))return
   $('accountForm').reset()
   $('createAccount').open=false
 }
 $('saveRules').onclick=async()=>{
-  await account('rules',null,{routes:JSON.parse($('policy').value)})
+  if(!await account('rules',null,{routes:JSON.parse($('policy').value)}))return
   $('policy').value=JSON.stringify(lastView.routes,null,2)
   $('policy').closest('details').open=false
 }

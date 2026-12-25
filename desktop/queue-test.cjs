@@ -70,6 +70,26 @@ module.exports=async({run,wait,shot,win})=>{
     await submit('CSV 导出需要关注哪些边界条件？请只回答，不用工具。')
     await wait("!running && session.journal.length===1")
     await block('先列出测试清单，按优先级排序。')
+    await run("$('projectMode').click()")
+    if(!await run("running && $('project').textContent==='默认工作区' && $('working').textContent==='默认工作区' && $('history').textContent.includes('默认工作区') && workspaceLabel('D:/example/草稿')==='草稿'"))throw Error('Default workspace label')
+    await run("$('recentMode').click()")
+    for(const [button,page] of Object.entries({goals:'goalPage',router:'routePage',quota:'accountPage',settings:'general',profile:'account',releases:'releases'})){
+      const studio=page.endsWith('Page'),dialog=studio?'studio':'config'
+      await run("$('"+button+"').click()")
+      await wait("running && $('"+dialog+"').open && !"+(studio?"$('"+page+"')":"document.querySelector('[data-pane="+page+"]')")+".hidden")
+      if(button==='quota')await wait("$('accountList').childElementCount>0")
+      await run("$('"+dialog+"').close()")
+      await wait("!$('"+dialog+"').open")
+    }
+    const rect=await run("(()=>{const n=$('navResize'),r=n.getBoundingClientRect();return {x:Math.round(r.left+r.width/2),y:Math.round(r.top+140),w:n.parentElement.offsetWidth}})()")
+    for(const [type,dx] of [['mouseMove',0],['mouseDown',0],['mouseMove',50],['mouseUp',50]]){
+      win.webContents.sendInputEvent({type,x:rect.x+dx,y:rect.y,modifiers:type==='mouseMove'&&dx?['leftButtonDown']:[],button:'left',clickCount:1})
+      await new Promise(r=>setTimeout(r,120))
+    }
+    await wait("running && prefs.navWidth>"+(rect.w+20))
+    await run("$('navResize').dispatchEvent(new MouseEvent('dblclick'))")
+    await wait("!prefs.navWidth && $('navResize').parentElement.offsetWidth==="+rect.w)
+    console.log('PASS default workspace, active sidebar tabs and drag/reset during execution')
     await submit('补充一条超长字段的用例。')
     await submit('临时要求')
     await run("document.querySelectorAll('.queueLabel')[1].click();$('queueText').value='先检查多行文本和中文编码。';$('queueSave').click()")

@@ -453,6 +453,11 @@ function metrics(m){
 }
 const explorer=setupExplorer()
 let inventoryTicket=0,folders=[]
+// Keep the on-disk path and saved project keys stable across upgrades.
+function workspaceLabel(path){
+  if(path===info?.workspace)return '默认工作区'
+  return path.split(/[\\/]/).filter(Boolean).pop()||path
+}
 async function load(path,owner,defer=false){
   const ticket=++inventoryTicket
   const view=await call(path?'open':'files',{path,defer})
@@ -482,7 +487,7 @@ async function load(path,owner,defer=false){
   pending=view.pending
   $("continue").dataset.routed=view.routed?"1":""
   $('resume').hidden=!pending
-  $('project').textContent=workspace.split(/[\\/]/).pop()||workspace
+  $('project').textContent=workspaceLabel(workspace)
   $('working').textContent=$('project').textContent
   $('project').title=workspace
   explorer.refresh()
@@ -580,6 +585,7 @@ function pinChoices(view){
   picker.value=prior
 }
 function selectAccount(a){
+  if(running)return toast('请在本轮结束后切换模型')
   if(a.blocked)return toast(a.blocked)
   if(permission==='full')permission='default'
   conn={provider:'router',pin:a.id,model:a.name}
@@ -619,7 +625,7 @@ function setup(){
   $('apply').disabled=id==='configured'?!info.configured:!custom&&id!=='offline'&&id!=='router'&&!info.clients[id]
 }
 function setupConnection(){
-  if(!ready||running)return
+  if(!ready)return
   if(conn.provider!=='router')drafts[conn.provider]=conn
   $('provider').value=conn.provider
   $('routerPin').replaceChildren(new Option(conn.pin?conn.model:'自动委派',conn.pin||'auto'))
@@ -632,6 +638,7 @@ $('provider').onchange=setup
 $('login').onclick=async()=>toast(await call('login',{provider:$('provider').value}))
 $('options').onsubmit=async e=>{
   e.preventDefault()
+  if(running)return toast('请在本轮结束后切换模型')
   const provider=$('provider').value
   if(readonly&&(provider==='t3'||(provider==='github'&&info.clients.github!=='pi')))
     return toast('当前连接没有已验证的只读模式，请切换客户端或先调整权限')
@@ -692,7 +699,7 @@ for(const b of document.querySelectorAll('[data-access]'))b.onclick=()=>{
   focusComposer()
 }
 $('draftProject').onclick=async()=>{
-  if(running)return
+  if(!canLeave())return toast('当前操作完成后可切换工作区')
   try{await load(prefs.defaultWorkspace||info.workspace)}catch(e){return failed(e)}
   $('config').close()
   reset()
@@ -807,7 +814,7 @@ function setBusy(value){
   $('fileEdit').disabled=value
   $('stop').hidden=!value
   outbox.busy()
-  for(const id of ['goals','router','profile','quota','releases','mode','readonly','models','settings','preview','reload','continue','archive','diff','add','addFolder'])$(id).disabled=value
+  for(const id of ['mode','readonly','models','preview','reload','continue','archive','diff','add','addFolder'])$(id).disabled=value
   update()
 }
 async function submit(prompt,resume=false,ticket=null,goalRun=null,queued=null){
@@ -1108,7 +1115,7 @@ async function previewHistory(row){
   $('messages').inert=true
   $('messages').replaceChildren(fragment)
   $('title').textContent=row.title
-  $('project').textContent=row.workspace.split(/[\\/]/).pop()
+  $('project').textContent=info?workspaceLabel(row.workspace):'正在恢复…'
   $('route').textContent='正在恢复工作区与上下文…'
   document.body.classList.add('previewHistory')
   $('feed').scrollTop=$('feed').scrollHeight
@@ -1121,6 +1128,7 @@ async function init(){
   history()
   const [engine,models,,record]=await Promise.all([window.engineInfo||call('info'),call('savedModels'),preview,data])
   info=engine
+  history()
   savedModels=models
   for(const model of savedModels)drafts[model.provider]??=model
 

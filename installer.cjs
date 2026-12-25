@@ -46,10 +46,12 @@ async function installer(){
   function compile(folder,extra=[]){
     execFileSync(compiler,['-q','-dStage='+folder,'-dAppVersion='+version,...extra,path.join(__dirname,'installer.iss')],{stdio:'inherit',windowsHide:true})
   }
-  compile(delta,['-dDelta=1','-dLegacyHash='+legacy])
+  // The incremental bootstrapper pins this exact full installer, even offline.
   compile(stage)
   const setup=path.join(dist,'SG-Harness-Setup-'+version+'-x64.exe')
   const full=path.join(dist,'SG-Harness-Full-'+version+'-x64.exe')
+  const fullHash=await require('./lib/update.cjs').hash(full)
+  compile(delta,['-dDelta=1','-dLegacyHash='+legacy,'-dFullHash='+fullHash])
   await publish(key,setup,version,full,runtime)
   console.log(versionTag,setup,fs.statSync(setup).size)
 }

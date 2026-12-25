@@ -54,7 +54,10 @@ body>nav{position:relative;width:clamp(182px,var(--nav-size,225px),min(38vw,470p
   #activityPanel{position:absolute;width:clamp(298px,var(--activity-size,340px),70%)}
 }
 .sideGrip{position:absolute;z-index:8;top:0;bottom:0;left:-4px;width:9px;touch-action:none;cursor:ew-resize;-webkit-app-region:no-drag}
-#navResize{right:-5px;left:auto}
+#navResize{right:-9px;left:auto;width:14px}
+#navResize:after{border-radius:2px}
+#navResize:not(:hover,:focus-visible,.dragging):after{height:36px;position:relative;top:calc(50% - 18px);background:#d5cdc4;width:3px}
+#navResize:is(:hover,:focus-visible,.dragging):after{width:3px}
 .sideGrip:after{content:'';display:block;width:2px;height:100%;margin:auto}
 .sideGrip:is(:hover,:focus-visible,.dragging):after{background:#da8f6a}
 body:has(.sideGrip.dragging){user-select:none;cursor:ew-resize}

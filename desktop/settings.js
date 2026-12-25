@@ -33,7 +33,7 @@ function switchPage(page){
   if(page==='memory')updateHistoryPanel()
 }
 function openSettings(page){
-  if(running||!ready)return
+  if(!ready||switchingChat)return
   setupConnection()
   $('desktopAlerts').checked=prefs.desktopAlerts!==false
   $('sendKey').value=prefs.sendKey||'enter'
@@ -155,6 +155,7 @@ $('pauseUpdate').onclick=async()=>{
 }
 async function applyBuild(full){
   if(!offeredVersion||sgInstalling||sgChecking)return
+  if(liveRuns.size||running)return toast("请在所有任务结束后安装更新")
   const selected=sgOffer
   if(!await consent('安装 SG Harness v'+offeredVersion+'？',(full?'完整安装 · ':'增量更新 · ')+sizeUpdate(full?sgOffer.fullBytes||sgOffer.bytes:sgOffer.bytes)+'。校验后将自动重启，请先保存未发送的内容。工作区、会话和账户会保留。','下载并重启'))return
   if(selected!==sgOffer)return toast('版本已变化，请重新确认')

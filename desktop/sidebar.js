@@ -209,7 +209,7 @@ function createChatSidebar(state){
       const rows=groups.get(path),closed=state.collapsed.includes(path)
       const block=el(fragment,'div','projectBlock')
       const head=el(block,'div','projectHead')
-      const label=path.split(/[\\/]/).filter(Boolean).pop()||path
+      const label=workspaceLabel(path)
       const fold=btn(head,'projectFold',path,()=>toggle('collapsed',path),closed?'ChevronRight':'ChevronDown')
       fold.setAttribute('aria-expanded',String(!closed))
       fold.append(icon(closed?'Folder':'FolderOpen'))

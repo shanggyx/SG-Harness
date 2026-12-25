@@ -19,7 +19,7 @@
 <div class="row"><div class="grow"></div><button type="button" class="close">取消</button><button class="primary" id="saveName">保存</button></div>
 </form></dialog>
 <nav>
-<div id="navResize" class="sideGrip" role="separator" tabindex="0" aria-orientation="vertical" aria-label="调整会话面板宽度" title="拖动调整宽度 · 双击恢复"></div>
+<div id="navResize" class="sideGrip" role="separator" tabindex="0" aria-orientation="vertical" aria-label="调整左侧栏宽度" title="拖动调整宽度 · 双击恢复"></div>
   <div class="brand"><span class="mark"><i data-lucide="layers"></i></span>SG Harness <small id="brandVersion"></small></div>
   <button id="new" aria-keyshortcuts="Control+N"><i data-lucide="square-pen"></i>新建会话<kbd>Ctrl + N</kbd></button>
   <button id="folder" aria-keyshortcuts="Control+O"><i data-lucide="folder-open"></i>打开项目<kbd>Ctrl + O</kbd></button>
@@ -38,7 +38,7 @@
   <button id="profile"><b id="initial"></b><span id="profileName"></span><i data-lucide="chevrons-up-down"></i></button><div class="health"><b></b><span id="health">正在启动执行引擎…</span></div></div>
 </nav>
 <main>
-<header><i data-lucide="folder"></i><strong id="project">草稿</strong><span>/</span><span id="title">新会话</span>
+<header><i data-lucide="folder"></i><strong id="project">默认工作区</strong><span>/</span><span id="title">新会话</span>
 <div class="grow"></div><button id="diff" title="查看 Git 变更"><i data-lucide="git-compare"></i>变更</button>
 <button id="preview" title="启动网页项目并在浏览器中预览"><i data-lucide="app-window"></i>预览</button>
 <button id="panel" title="项目文件" aria-label="项目文件" aria-controls="aside"><i data-lucide="panel-right"></i></button></header>
@@ -50,7 +50,7 @@
   <div class="vista">
     <div class="date" id="date"></div>
     <h1 id="greeting">今天想做点什么？</h1>
-    <button id="chooseFolder"><i data-lucide="folder-open"></i><span id="working">草稿</span><i data-lucide="chevron-down"></i></button>
+    <button id="chooseFolder"><i data-lucide="folder-open"></i><span id="working">默认工作区</span><i data-lucide="chevron-down"></i></button>
   </div></div><div id="messages"></div></section><div id="startTools"><div class="suggest">
   <button id="browseFiles"><i data-lucide="files"></i>浏览项目</button>
   <button data-prompt="只读审查这个项目，按优先级列出潜在问题，并标出文件路径。"><i data-lucide="scan-search"></i>审查代码</button>
@@ -284,7 +284,7 @@
       <div class="pathHead"><h3>默认工作区</h3><button id="chooseWorkspace" class="outlined">选择目录</button></div>
       <p id="workspacePath"></p>
       <label class="prefLine"><span>启动时</span><select id="startupMode"><option value="resume">恢复上次会话</option><option value="default">打开默认工作区</option></select></label>
-      <div class="row"><button id="draftProject" class="outlined">打开默认工作区</button><button id="defaultHere">将当前项目设为默认</button><button id="useDraft">恢复内置草稿</button></div>
+      <div class="row"><button id="draftProject" class="outlined">打开默认工作区</button><button id="defaultHere">将当前项目设为默认</button><button id="useDraft">恢复内置默认工作区</button></div>
       <details><summary>当前工作区</summary><p id="activePath"></p></details>
       <div class="pathHead"><h3>存储区</h3><button id="chooseStorage" class="outlined">更改存储区</button></div>
       <p id="dataPaths"></p><p id="locationNote"></p><button id="cancelStorage" hidden>取消迁移</button>
