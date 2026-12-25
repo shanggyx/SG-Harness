@@ -48,7 +48,7 @@ function createChatSidebar(state){
     if(menu.matches(':popover-open'))menu.hidePopover()
     privateHistory.setItem('preferences',JSON.stringify([prefs]))
     render()
-    if(top)list.scrollTop=0
+    if(top)$('navScroll').scrollTop=0
   }
   function toggle(key,id,top=false){
     state[key]=state[key].includes(id)?state[key].filter(x=>x!==id):[id,...state[key]]
@@ -129,14 +129,14 @@ function createChatSidebar(state){
     menu.style.top=Math.max(6,Math.min(r.bottom+3,innerHeight-menu.offsetHeight-8))+'px'
     menu.firstChild.focus({preventScroll:true})
   }
-  list.addEventListener('scroll',()=>{if(menu.matches(':popover-open'))menu.hidePopover()})
+  $('navScroll').addEventListener('scroll',()=>{if(menu.matches(':popover-open'))menu.hidePopover()})
   let dragged,mark
   function clearDrag(){
     mark?.classList.remove('insertBefore','insertAfter')
     mark=null
   }
   function render(){
-    const scroll=list.scrollTop
+    const scroll=$('navScroll').scrollTop
     const {sorted,groups,pinned}=sidebarModel(historyRows,state)
     const fragment=document.createDocumentFragment()
     $('recentMode').setAttribute('aria-pressed',String(!state.grouped))
@@ -214,7 +214,6 @@ function createChatSidebar(state){
       fold.setAttribute('aria-expanded',String(!closed))
       fold.append(icon(closed?'Folder':'FolderOpen'))
       el(fold,'span','folderName',label)
-      el(fold,'small','chatCount',String(rows.length))
       const on=state.projects.includes(path)
       btn(head,'projectPin'+(on?' pinned':''),on?'取消置顶项目':'置顶项目',()=>toggle('projects',path,true),on?'PinOff':'Pin')
       const more=btn(head,'projectMore','项目操作 · '+label,()=>options(more,rows[0],true),'Ellipsis')
@@ -233,7 +232,7 @@ function createChatSidebar(state){
       chats(fragment,sorted,'recent')
     }
     list.replaceChildren(fragment)
-    list.scrollTop=scroll
+    $('navScroll').scrollTop=scroll
     list.setAttribute('aria-busy','false')
   }
   return render

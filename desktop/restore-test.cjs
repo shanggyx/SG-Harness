@@ -31,6 +31,21 @@ module.exports=async({win,home,run,wait})=>{
     console.log('Alignment',size,deltas)
     assert(deltas.every(n=>Math.abs(n)<1))
   }
+  const check=await run("(()=>{const box=s=>document.querySelector(s).getBoundingClientRect(),grip=getComputedStyle($('navResize'),'::after');return [box('.projectBlock .chatRow').left-box('.projectHead').left,document.querySelectorAll('.chatCount').length,grip.backgroundColor]})()")
+  assert(check[0]>=32&&check[1]===0&&check[2]==='rgba(0, 0, 0, 0)',JSON.stringify(check))
+  const pos=await run("(()=>{const box=s=>document.querySelector(s).getBoundingClientRect(),r=box('#folder');$('history').style.minHeight='1200px';return {x:Math.round(r.left+40),y:Math.round(r.top+12),folder:r.top,foot:box('.foot').top,brand:box('.brand').top}})()")
+  await run("new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve(true))))")
+  assert(await run("$('navScroll').scrollHeight>$('navScroll').clientHeight"))
+  // A hidden smoke window has no OS focus. Send a real wheel gesture via Chromium.
+  const input=win.webContents.debugger
+  input.attach()
+  try{
+    await input.sendCommand('Input.dispatchMouseEvent',{type:'mouseWheel',x:pos.x,y:pos.y,deltaY:150,deltaX:0})
+  }finally{input.detach()}
+  await wait("$('navScroll').scrollTop>15")
+  assert(await run("(()=>{const y=s=>document.querySelector(s).getBoundingClientRect().top;return !$('history').scrollTop&&y('#folder')<"+pos.folder+"&&y('.foot')==="+pos.foot+"&&y('.brand')==="+pos.brand+"})()"))
+  await run("$('history').style.minHeight='';$('navScroll').scrollTop=0")
+  console.log('PASS single navigation scroll, fixed header/footer and indentation',check)
   await run("document.querySelector('.projectMore').click();document.querySelector('#chatMenu .copyAbsolute').click()")
   await wait('refs.length===1')
   assert.equal(await run('refs[0]'),root)

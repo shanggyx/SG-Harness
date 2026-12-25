@@ -9,7 +9,7 @@
 <link rel="stylesheet" href="sharing.css">
 <link rel="stylesheet" href="explorer.css"><link rel="stylesheet" href="queue.css">
 </head>
-<body class="starting">
+<body class="starting opening">
 <section id="lockScreen"></section>
 <dialog id="profileSaved" aria-labelledby="savedTitle"><div class="seal"><i data-lucide="circle-check"></i></div><h2 id="savedTitle">账户信息已更新</h2><p>快捷登录和 Windows Hello 绑定已清除。下次登录请使用新密码。</p><form method="dialog" class="row"><div class="grow"></div><button class="primary">知道了</button></form></dialog>
 <dialog id="consent" aria-labelledby="question" aria-describedby="detail scope"><form method="dialog"><div class="seal"><i data-lucide="shield-check"></i></div><h2 id="question"></h2><p id="detail"></p><pre id="scope"></pre><button id="previewFiles" value="files" hidden><i data-lucide="folder-open"></i>浏览当前项目文件<i data-lucide="arrow-right"></i></button><div class="row"><div class="grow"></div><button value="cancel" autofocus>取消</button><button value="yes" id="yes" class="primary">确认</button></div></form></dialog>
@@ -22,6 +22,7 @@
 <div id="navResize" class="sideGrip" role="separator" tabindex="0" aria-orientation="vertical" aria-label="调整左侧栏宽度" title="拖动调整宽度 · 双击恢复"></div>
   <div class="brand"><span class="mark"><i data-lucide="layers"></i></span>SG Harness <small id="brandVersion"></small></div>
   <button id="new" aria-keyshortcuts="Control+N"><i data-lucide="square-pen"></i>新建会话<kbd>Ctrl + N</kbd></button>
+  <div id="navScroll" role="region" aria-label="导航与会话"><div class="navItems">
   <button id="folder" aria-keyshortcuts="Control+O"><i data-lucide="folder-open"></i>打开项目<kbd>Ctrl + O</kbd></button>
   <button id="goals"><i data-lucide="target"></i>目标与委派</button>
   <button id="router"><i data-lucide="workflow"></i>Agent Router</button>
@@ -33,6 +34,7 @@
   </div>
   <div id="chatMenu" popover></div>
   <section id="history" aria-busy="true"><div class="recentSkeleton" aria-label="正在载入最近会话" role="status"><i></i><i></i><i></i><i></i></div></section>
+  </div></div>
   <div class="foot"><button id="releases"><i data-lucide="history"></i>更新日志<kbd id="releaseTag"></kbd></button>
   <button id="settings" aria-keyshortcuts="Control+,"><i data-lucide="settings"></i>设置<kbd>Ctrl + ,</kbd></button>
   <button id="profile"><b id="initial"></b><span id="profileName"></span><i data-lucide="chevrons-up-down"></i></button><div class="health"><b></b><span id="health">正在启动执行引擎…</span></div></div>
@@ -377,6 +379,6 @@
   </section>
 </dialog>
 <div id="toast" hidden></div>
-<script src="math/katex.min.js"></script><script src="vendor/marked.umd.js"></script><script src="vendor/purify.min.js"></script><script src="lucide.min.js"></script><script src="vendor/zxcvbn.js"></script><script src="password.js"></script><script src="identity.js"></script>
+<script defer src="math/katex.min.js"></script><script defer src="vendor/marked.umd.js"></script><script defer src="vendor/purify.min.js"></script><script defer src="lucide.min.js"></script><script defer src="password.js"></script><script defer src="workbench-files.js"></script><script defer src="identity.js"></script>
 </body></html>
 

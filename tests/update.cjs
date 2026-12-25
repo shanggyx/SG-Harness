@@ -59,6 +59,32 @@ const u=require('../lib/update.cjs')
   console.log('PASS pause/resume, range rejection and full download fallback')
   const {layer}=require('../delta.cjs')
   assert(layer('resources/app/desktop/turns.js'))
+  assert(layer('resources/app/SGUpdate.exe'))
+  // Run the packaged handoff code against inert fixture bytes. Never launch a process.
+  const lib=path.join(temp,'lib'),helper=path.join(temp,'SGUpdate.exe')
+  fs.mkdirSync(lib)
+  fs.copyFileSync(require.resolve('../lib/update.cjs'),path.join(lib,'update.cjs'))
+  fs.writeFileSync(helper,'test helper')
+  const staged=require(path.join(lib,'update.cjs'))
+  let next
+  const app={getPath:key=>{assert.equal(key,'temp');return temp},relaunch:args=>{next=args}}
+  const savedEnv={...process.env}
+  try{
+    const update={setup:helper,sha256:await u.hash(helper)}
+    await staged.launch(update,app)
+    assert.deepEqual(next,{execPath:path.join(temp,'sg-restart-'+update.sha256+'.exe'),args:[]})
+    assert.equal(await u.hash(next.execPath),update.sha256)
+    fs.appendFileSync(next.execPath,'modified')
+    await assert.rejects(staged.launch(update,app),/更新助手校验失败/)
+    fs.unlinkSync(next.execPath)
+  }finally{
+    for(const key of Object.keys(process.env).filter(k=>k.startsWith('SGH_'))){
+      if(key in savedEnv)process.env[key]=savedEnv[key]
+      else delete process.env[key]
+    }
+    fs.unlinkSync(helper);fs.unlinkSync(path.join(lib,'update.cjs'));fs.rmdirSync(lib)
+  }
+  console.log('PASS native relaunch target and cached helper integrity')
   for(const p of ['resources/python/python.exe','resources/app/desktop/vendor/marked.umd.js','resources/app/node_modules/koffi/index.cjs','SG Harness.exe'])assert(!layer(p))
   const dir=path.join(temp,'resources')
   fs.mkdirSync(dir)

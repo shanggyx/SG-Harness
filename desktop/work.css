@@ -1,7 +1,10 @@
 /* Harness desktop, with Daylog's local identity controls and landscape */
 :root{--text:#2d2926;--line:#ebe6df;--soft:#827b74;--accent:#c44c28;--tint:#ffefe4;--muted:#887f77;--orange:var(--accent);--mark:#76462a}
 body{font-family:"Segoe UI Variable Text","Microsoft YaHei UI",sans-serif;background:#fffefa}
-body.starting>*,.locked>nav,.locked>main,.unlocked>#lockScreen{display:none}
+body.starting.opening>:is(nav,main){pointer-events:none}
+body.starting.opening :is(.brand,#new,header,nav button) i[data-lucide]{display:inline-block;width:16px;height:16px}
+body.starting.opening .foot #profile{visibility:hidden}
+body.starting.opening>#lockScreen,body.starting:not(.opening)>*,.locked>nav,.locked>main,.unlocked>#lockScreen{display:none}
 body.locked{background:radial-gradient(ellipse at 52% 100%,#fff0e0,transparent 64%),#faf9f7}
 #lockScreen{flex:1;display:grid;place-items:safe center;overflow:auto;padding:48px 16px 18px;app-region:drag}
 .login-card{width:min(430px,95%);background:white;border-radius:21px;overflow:hidden;border:1px solid #ede7df;box-shadow:0 16px 50px #6436130c;app-region:no-drag}

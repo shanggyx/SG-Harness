@@ -3,7 +3,11 @@
 .chatModes button[aria-pressed=true]{background:#fff;color:#372e29;font-weight:600;box-shadow:0 1px 4px #4f30151c}
 .chatModes svg,#history svg,#chatMenu svg{width:15px;height:15px}
 #resetOrder{flex:0 0 25px}
-#history{padding:0 3px 10px;min-height:80px;margin:0 -4px;overscroll-behavior:contain}
+#navScroll{flex:1;min-height:0;margin-right:-10px;overflow:hidden auto;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-color:transparent transparent}
+#navScroll:is(:hover,:focus-within){scrollbar-color:#d8d3cc transparent}
+.navItems{width:100cqw}
+#history{padding:0 0 10px;overflow:visible;flex:none;min-height:0;margin:0}
+body>nav>:is(.brand,#new,.foot){flex:none}
 #history .chatCap{padding:11px 9px 5px;color:#897e72;font-size:11px;font-weight:550;letter-spacing:.4px}
 #history .empty{margin-top:10px;color:#918779;font-size:12px}
 #history .chatRow,#history .projectHead{display:flex;align-items:center;position:relative;border-radius:9px;margin:2px 0;user-select:none}
@@ -23,9 +27,8 @@
 #history .projectFold{display:flex;min-width:0;flex:1;gap:6px;padding:6px 3px;font-weight:600}
 #history .projectFold svg:first-child{width:12px}
 #history .folderName{overflow:hidden;text-overflow:ellipsis}
-#history .chatCount{margin-left:auto;font-weight:400;font-size:11px;color:#887e75}
 #history .projectPin.pinned svg{color:#ba491c}
-#history .projectBlock .chatGroup{margin:1px 0 5px 11px;padding-left:6px;border-left:1px solid #e3dcd2}
+#history .projectBlock .chatGroup{margin:2px 0 6px 27px;padding-left:10px;border-left:1px solid #e3dcd2}
 #history .moving{opacity:.4}
 #history .chatRow.insertBefore:before,#history .chatRow.insertAfter:after{content:"";position:absolute;left:3px;right:3px;height:2px;background:#d45521;border-radius:3px;pointer-events:none}
 #history .insertBefore:before{top:-2px}
@@ -37,7 +40,6 @@
 #chatMenu .removeChat:hover{background:#fff0ec}
 #consent #scope{max-height:26vh;white-space:pre-wrap;overflow-wrap:anywhere;overflow:auto}
 @media(max-height:740px){.chatModes{margin-top:7px}#history .chatCap{padding-top:6px}#history .openChat{padding-block:5px}}
-@media(max-height:635px){nav{overflow-y:auto}#history{min-height:125px}.foot{flex:none}}
 #consent.destructive .seal{color:#b83322;background:#ffebe6}
 #consent.destructive #yes{background:#bd3527;color:white}
 #consent.destructive #yes:hover{background:#a82b1f}
@@ -54,9 +56,8 @@ body>nav{position:relative;width:clamp(182px,var(--nav-size,225px),min(38vw,470p
   #activityPanel{position:absolute;width:clamp(298px,var(--activity-size,340px),70%)}
 }
 .sideGrip{position:absolute;z-index:8;top:0;bottom:0;left:-4px;width:9px;touch-action:none;cursor:ew-resize;-webkit-app-region:no-drag}
-#navResize{right:-9px;left:auto;width:14px}
+#navResize{right:-11px;left:auto;width:14px}
 #navResize:after{border-radius:2px}
-#navResize:not(:hover,:focus-visible,.dragging):after{height:36px;position:relative;top:calc(50% - 18px);background:#d5cdc4;width:3px}
 #navResize:is(:hover,:focus-visible,.dragging):after{width:3px}
 .sideGrip:after{content:'';display:block;width:2px;height:100%;margin:auto}
 .sideGrip:is(:hover,:focus-visible,.dragging):after{background:#da8f6a}
@@ -64,12 +65,9 @@ body:has(.sideGrip.dragging){user-select:none;cursor:ew-resize}
 
 /* Reserve the scroll gutter outside the navigation content column. */
 body>nav{container-type:inline-size}
-#history{margin:0 -14px 0 0;padding:0 0 10px;overflow-x:hidden}
-#history>:is(.chatCap,.chatGroup,.projectBlock,.empty){width:100cqw}
 #history .projectBlock .chatGroup{margin-right:0}
 #history :is(.projectMore,.projectPin,.chatMore){display:flex;align-items:center;justify-content:center;gap:0;margin:0 4px 0 0;padding:0;line-height:1}
 #history :is(.projectMore,.projectPin,.chatMore)>svg{display:block;margin:0;flex:none}
 #history .chatMore{right:0}
 #history .projectFold{align-items:center;justify-content:flex-start}
 #history .projectHead{min-height:35px}
-#history .chatCount{font-variant-numeric:tabular-nums}

@@ -66,7 +66,7 @@ function fail(err){
   if(win&&!win.isDestroyed())win.webContents.send('update',{event:'fatal',data:{error:err.message}})
 }
 const secrets=require('./lib/credentials.cjs')
-let accounts,library,closing=false
+let accounts,library,restoring,closing=false
 const clip=require('./lib/clipboard.cjs')
 ipcMain.on('captureAttachment',e=>{
   if(smoke||e.senderFrame!==win.webContents.mainFrame||!win.isFocused()||!accounts?.user){e.returnValue=null;return}
@@ -181,6 +181,7 @@ function boot(){
 }
 ipcMain.handle('desk',async(e,op,data,generation)=>{
   if(e.senderFrame!==win.webContents.mainFrame)throw Error('Invalid frame')
+  if(restoring)await restoring
   if(['register','switchAccount','logout','updateProfile'].includes(op)){
     // Let pending reads and history writes finish. Never switch an executing task.
     for(let t=0;accounts.active&&!busy&&t<120;t++)await new Promise(r=>setTimeout(r,50))
@@ -379,24 +380,6 @@ async function serve(op,data){
 {
   app.on('second-instance',()=>{if(win){win.restore();win.focus()}})
   app.whenReady().then(async()=>{
-    const identity=path.join(home,'identity')
-    fs.mkdirSync(identity,{recursive:true})
-    accounts=new (require('./lib/accounts.cjs').Accounts)(identity,safeStorage,Date.now,()=>require('./lib/hello.cjs').verifyHello(win))
-    const restoring=accounts.restoreOnOpen()
-    protocol.handle('harness-media',async req=>{
-      const match=/^harness-media:\/\/local\/(\d+)\/([a-f0-9-]{36})$/.exec(req.url)
-      if(!match||!['GET','HEAD'].includes(req.method))return new Response(null,{status:404})
-      try{return await accounts.dispatch('previewAsset',{},Number(match[1]),async()=>{
-        const store=pictures.items.has(match[2])?await pictures.open(match[2]):assets()
-        return store.response(req,match[2])
-      },stop)}
-      catch{return new Response(null,{status:403})}
-    })
-    setInterval(async()=>{
-      if(!accounts.expired()||win.isDestroyed())return
-      if(busy){worker?.kill();busy=false}
-      if(await accounts.expire(stop))win.reload()
-    },1500).unref()
     win=new BrowserWindow({width:1370,height:895,minWidth:930,minHeight:650,show:!smoke,
       icon:path.join(__dirname,'desktop','icon.png'),backgroundColor:'#fafaf9',autoHideMenuBar:true,titleBarStyle:'hidden',
       titleBarOverlay:{color:'#ffffff',symbolColor:'#555555',height:48},
@@ -412,15 +395,37 @@ async function serve(op,data){
         win.webContents.send('update',{event:'quit.request',data:{}})
         return
       }
-      if(!e.defaultPrevented&&!smoke)accounts.saveForReopen()
+      if(!e.defaultPrevented&&!smoke)accounts?.saveForReopen()
     })
     if(smoke){
       win.webContents.on('console-message',event=>console.log(event.message))
       setTimeout(()=>app.exit(2),240000).unref()
     }
     if(smoke)await win.webContents.session.clearStorageData({storages:['localstorage']})
-    await restoring
-    await win.loadFile('desktop/index.html')
+    // Start the static shell before opening the account vault. IPC waits
+    // for authentication before any personal data can reach the renderer.
+    const loading=win.loadFile('desktop/index.html')
+    const identity=path.join(home,'identity')
+    fs.mkdirSync(identity,{recursive:true})
+    accounts=new (require('./lib/accounts.cjs').Accounts)(identity,safeStorage,Date.now,()=>require('./lib/hello.cjs').verifyHello(win))
+    restoring=accounts.restoreOnOpen().then(reopened=>{
+      if(reopened&&accounts.user&&!worker&&!closing&&!win.isDestroyed())boot()
+    })
+    protocol.handle('harness-media',async req=>{
+      const match=/^harness-media:\/\/local\/(\d+)\/([a-f0-9-]{36})$/.exec(req.url)
+      if(!match||!['GET','HEAD'].includes(req.method))return new Response(null,{status:404})
+      try{return await accounts.dispatch('previewAsset',{},Number(match[1]),async()=>{
+        const store=pictures.items.has(match[2])?await pictures.open(match[2]):assets()
+        return store.response(req,match[2])
+      },stop)}
+      catch{return new Response(null,{status:403})}
+    })
+    setInterval(async()=>{
+      if(!accounts.expired()||win.isDestroyed())return
+      if(busy){worker?.kill();busy=false}
+      if(await accounts.expire(stop))win.reload()
+    },1500).unref()
+    await Promise.all([loading,restoring])
     if(smoke){
       try{
         await require('./desktop/smoke.cjs')(win,home)

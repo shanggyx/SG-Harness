@@ -13,6 +13,18 @@
     const target=$('#accountEditor .message')||$('#credentials .message')||$('#accountNotice')
     target.hidden=false;target.textContent=msg
   }
+  // The password estimator is only needed on the login and account screens.
+  let passwordLoad
+  function loadEstimator(){
+    if(window.zxcvbn)return Promise.resolve()
+    return passwordLoad??=new Promise((resolve,reject)=>{
+      const script=document.createElement('script')
+      script.src='vendor/zxcvbn.js'
+      script.onload=()=>resolve()
+      script.onerror=()=>{passwordLoad=null;reject(Error('无法加载本地密码检查组件'))}
+      document.head.append(script)
+    })
+  }
   let sessionInfo=await call('session'),switching=false
   function passwordControls(){
   for(const input of document.querySelectorAll(':is(#credentials,#securityForm) input[type=password]:not(.protected-field)')){
@@ -179,7 +191,7 @@ document.addEventListener('submit',async e=>{
     collapse()
     const revision=++accountRevision
     area.replaceChildren()
-    const s=await call('session')
+    const [s]=await Promise.all([call('session'),loadEstimator()])
     if(revision!==accountRevision)return
     sessionInfo=s
     $('#accountSummary').textContent=[s.owner?'本机主账户':'本机账户',s.saved?'快捷登录有效至 '+expiryDate(s.expires):'快捷登录未开启',s.saved&&s.automatic?'重开自动登录':''].filter(Boolean).join('  ·  ')
@@ -261,7 +273,10 @@ document.addEventListener('submit',async e=>{
     }catch(err){notify(err.message)}
   })
   $('#config').addEventListener('close',()=>{if(!$('#config').open)window.clearAccount()})
-  if(sessionInfo.locked)return loginPage()
+  if(sessionInfo.locked){
+    await loadEstimator()
+    return loginPage()
+  }
   window.profile=sessionInfo
   const data={}
   document.body.className='unlocked opening'
@@ -284,7 +299,7 @@ document.addEventListener('submit',async e=>{
   $('#profile').onclick=()=>openSettings('account')
   $('#profileName').textContent=sessionInfo.name
   $('#initial').textContent=Array.from(sessionInfo.name)[0].toUpperCase()
-  for(const file of ['turns.js','memory.js','formulas.js','conversation.js','revisions.js','local.js','activity.js','folders.js','sidebar.js','markdown.js','commands.js','references.js','composer-history.js','pictures.js','explorer.js','queue.js','desk.js','usage.js','studio.js','releases.js','context-panel.js','settings.js']){
+  for(const file of typeof workbenchFiles==='undefined'?['workbench.js']:workbenchFiles){
     const script=document.createElement('script')
     script.src=file;script.async=false
     document.body.append(script)

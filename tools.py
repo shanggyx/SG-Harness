@@ -50,11 +50,10 @@ if IS_WINDOWS:
 else:
     WorkspaceProcess = subprocess.Popen
 
-try:
-    from playwright.sync_api import sync_playwright
-    HAS_PLAYWRIGHT = True
-except ImportError:
-    HAS_PLAYWRIGHT = False
+# Checking availability shouldn't import the entire browser automation stack
+# on startup. Only a DOM check or browser task needs its synchronous API.
+from importlib.util import find_spec
+HAS_PLAYWRIGHT = find_spec("playwright") is not None
 
 
 # Safe read-only tools that `agents.py` may execute concurrently in a ThreadPool
@@ -926,6 +925,7 @@ def browser_test(
         report_lines.append(f"Server: {server}")
 
     try:
+        from playwright.sync_api import sync_playwright
         with sync_playwright() as p:
             browser = p.chromium.launch(headless=True)
             page = browser.new_page(viewport={"width": 1280, "height": 720})

@@ -187,7 +187,7 @@ Windows x64，Node.js 24、Python 3.14。使用 PowerShell 执行以下命令。
 
 ## 构建 Windows 安装版
 
-安装 Inno Setup 7 并提供中文语言文件，将 ISCC_PATH 指向编译器。在干净的构建目录中运行以下命令。
+Windows 打包会调用系统 .NET Framework 4.x 的 64 位 C# 编译器生成无控制台的更新助手。安装 Inno Setup 7 并提供中文语言文件，将 ISCC_PATH 指向编译器。在干净的构建目录中运行以下命令。
 
     python runtime.py
     npm run installer

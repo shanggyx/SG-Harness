@@ -178,7 +178,7 @@ pre{max-height:55vh;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere}
 @media(prefers-reduced-motion:reduce){.recentSkeleton i,#threadSkeleton i{animation:none}}
 
 #feed{overflow-anchor:none}
-.opening :is(main,nav>button,.foot){pointer-events:none}
+.opening :is(main,nav>button,#navScroll .navItems>button,.foot){pointer-events:none}
 
 .brand{white-space:nowrap;gap:7px;padding:0 5px}
 

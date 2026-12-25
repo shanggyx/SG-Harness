@@ -1,6 +1,9 @@
 'use strict'
 // Dropbox zxcvbn 4.4.2, bundled locally. Do not log or persist estimator results.
-const estimatePassword=typeof module==='undefined'?window.zxcvbn:require('./vendor/zxcvbn.js')
+function estimatePassword(...args){
+  const estimate=typeof module==='undefined'?window.zxcvbn:require('./vendor/zxcvbn.js')
+  return estimate(...args)
+}
 function passwordReport(value,username=''){
   const raw=String(value||'').trim(),chars=Array.from(raw)
   const weak=message=>({level:0,message})

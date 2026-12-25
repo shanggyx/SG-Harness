@@ -40,6 +40,20 @@ for(const file of files){
 for(const f of ['dist/umd/lucide.min.js','LICENSE']){
   fs.copyFileSync(path.join(icons,f),path.join(dest,'desktop',path.basename(f)))
 }
+if(process.platform==='win32'){
+  const csc=path.join(process.env.SystemRoot,'Microsoft.NET','Framework64','v4.0.30319','csc.exe')
+  require('node:child_process').execFileSync(csc,['/nologo','/codepage:65001','/target:winexe','/optimize+',
+    '/reference:System.Windows.Forms.dll','/out:'+path.join(dest,'SGUpdate.exe'),path.join(__dirname,'update-helper.cs')],
+    {windowsHide:true,stdio:'inherit'})
+}
+// Batch the workbench scripts into one local read on slower Windows drives.
+const web=path.join(dest,'desktop')
+const filesInOrder=require('./desktop/workbench-files.js')
+const combined=filesInOrder.map(file=>fs.readFileSync(path.join(web,file),'utf8')).join('\n;\n')
+require('node:vm').createScript(combined)
+fs.writeFileSync(path.join(web,'workbench.js'),combined)
+const index=path.join(web,'index.html')
+fs.writeFileSync(index,fs.readFileSync(index,'utf8').replace('<script defer src="workbench-files.js"></script>',''))
 readerAssets(path.join(dest,'desktop'))
 for(const name of ['koffi','@koromix/koffi-win32-x64']){
   const own=path.resolve(__dirname,'node_modules',name)
