@@ -15,7 +15,15 @@ def weights():
 
 
 def classify(prompt: str):
-    model=weights()
+    return predict(prompt, weights(), 0.5)
+
+
+def classify_role(prompt):
+    # Optional for old installations. A role is never an access grant.
+    return predict(prompt, (weights() or {}).get("roles"), 1.0)
+
+
+def predict(prompt, model, minimum):
     if not model:
         return None
     text=" ".join(prompt.lower().split())[:1024]
@@ -33,6 +41,6 @@ def classify(prompt: str):
         return None
     ordered=sorted(((s/math.sqrt(norm)+b,c) for s,b,c in zip(scores,model["bias"],model["classes"])),reverse=True)
     gap=ordered[0][0]-ordered[1][0]
-    if gap>=0.5 and ordered[0][0]>-0.25:
+    if gap>=minimum and ordered[0][0]>-0.25:
         return ordered[0][1],f"linear SVM margin {gap:.2f}"
     return None

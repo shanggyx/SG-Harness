@@ -30,3 +30,11 @@
 .chooseAccount{color:#b9441a}
 #ttft{cursor:help}
 .assetRow button.assetCopy{font-size:12px;padding:4px 7px;white-space:nowrap}
+
+#options .modelActions{flex-wrap:wrap;gap:10px;margin-top:16px}
+#config #addModel{color:var(--accent);gap:5px;padding:6px 11px;font-size:13px}
+#config #addModel svg{width:15px;height:15px}
+#studio :is(#createAccount,#accountList .card){scroll-margin-top:76px;scroll-margin-bottom:16px}
+#studio #accountList .card strong{overflow-wrap:anywhere;min-width:0}
+#studio #accountList .card p{overflow-wrap:anywhere}
+#studio #accountForm #accountHint{line-height:1.6}

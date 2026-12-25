@@ -77,6 +77,30 @@ function exchangeText(value){
     .replace(/(?:password|token|secret|api[_-]?key|cookie)["']?\s*[:=]\s*.+/gi,'[已隐藏]')
     .replace(/https?:\/\/\S+[@?]\S+/ig,'[链接]')
 }
+// Reconstruct the same labels for archived clients that only stored ERROR and the public tool failure.
+function readOutcome(row){
+  const e=row.evidence
+  if(e?.tool!=='read_file')return ''
+  if(e.status==='DENIED'||e.problem==='denied'||/permission check failed|user denied permission/i.test(e.failure))return '拒绝访问'
+  if(e.problem==='missing_file'||/file does not exist|no such file|ENOENT|文件不存在/i.test(e.failure))return '文件不存在'
+  if(e.problem==='permission'||/access denied|permission denied|拒绝访问/i.test(e.failure))return '权限不足'
+  return row.state==='ok'?'读取成功':row.state==='error'?'读取失败':''
+}
+function readLabel(row){
+  const result=readOutcome(row)
+  if(!result)return row.detail
+  const fields=row.evidence.fields||{}
+  const path=fields['文件路径']||fields['路径']||fields['文件名']
+  return [result,path?.split(/[\\/]/).pop()||'read_file'].join(' · ')
+}
+function readSummary(rows){
+  const counts=new Map()
+  for(const r of rows){
+    const label=readOutcome(r)
+    if(label)counts.set(label,(counts.get(label)||0)+1)
+  }
+  return Array.from(counts,([label,n])=>label+' '+n+' 次').join('，')
+}
 function inspectExchange(body,log,row){
   const e=row.evidence||{},rows=log.rows,index=rows.indexOf(row)
   const isModel=r=>r.title.endsWith('模型返回')||r.title==='用量未回报'
@@ -109,6 +133,9 @@ function inspectExchange(body,log,row){
       '工具耗时':Number.isFinite(e.seconds)?actTime(e.seconds*1000):null,...e.fields})
     if(!e.fields&&!e.command&&!e.pattern&&!e.paths?.length&&!e.changes?.length)
       say('调用参数','这条记录没有可展示的调用参数。','muted')
+    const outcome=readOutcome(row)
+    if(outcome==='拒绝访问')say('访问限制','执行端未获准读取此文件。此记录不能证明文件缺失。','failed')
+    if(outcome==='文件不存在')say('查找范围','仅确认本次请求的路径没有该文件。','muted')
     if(e.failure)say('工具 → 模型 · 错误信息',e.failure,'failed')
     else if(!e.output&&!e.reason&&!e.changes?.length){
       say('工具 → 模型',row.state==='live'?'正在等待工具返回。':row.state==='error'?'只记录了调用失败，缺少具体错误，无法确认原因。':'没有可展示的返回内容。','muted')
@@ -119,6 +146,13 @@ function inspectExchange(body,log,row){
   const model=isModel(row),summary=row===rows.at(-1)&&!!log.status||row.title.startsWith('阶段结束')
   if(!model&&!summary&&!e.request&&!stage(row)&&!row.title.endsWith('已连接')&&!row.title.includes('已接收任务')&&index!==0&&!row.title.includes('请求模型'))return false
   if(!model&&row.detail&&!e.request&&!e.diagnostic)say('步骤说明',row.detail,'muted')
+  if(model||summary){
+    const summaryText=readSummary(group)
+    if(summaryText)say('本阶段文件读取',summaryText)
+    const facts=group.findLast(r=>r.evidence?.diagnostic)?.evidence.diagnostic.facts
+    if(facts?.['result.status']==='SUCCESS'&&facts['result.response']&&facts['result.response']!=='有正文')
+      say('返回状态','客户端正常结束，但没有可显示的正文。输出 Token 包括工具调用或推理，不能证明任务完成。','muted')
+  }
   say(request?'SG Harness → 执行端 · 本轮任务':'本轮用户要求',task,'request')
   if(request){
     const context=actElement(body,'details','exchangeContext')
@@ -154,7 +188,7 @@ function inspectExchange(body,log,row){
         link.type='button'
         link.dataset.state=r.state
         actElement(link,'b','',r.title)
-        actElement(link,'span','',r.detail)
+        actElement(link,'span','',readLabel(r))
         link.append(lucide.createElement(lucide.icons.ChevronRight))
         link.onclick=()=>{
           inspectActivity(log,r)
@@ -236,7 +270,7 @@ function actRows(host,log){
     actElement(text,'strong','',row.title)
     const e=row.evidence
     const method=row.key?.startsWith('tool:')?row.detail?.split(' · ')[0]:''
-    const summary=[e?.command?[method,actText(e.command,125)].filter(Boolean).join(' · '):row.detail,Number.isInteger(e?.exit)?'退出码 '+e.exit:'',e?.changes?.some(c=>c.diff)?'查看差异':''].filter(Boolean)
+    const summary=[e?.command?[method,actText(e.command,125)].filter(Boolean).join(' · '):readLabel(row),Number.isInteger(e?.exit)?'退出码 '+e.exit:'',e?.changes?.some(c=>c.diff)?'查看差异':''].filter(Boolean)
     if(summary.length)actElement(text,'div','actDetail',summary.join(' · '))
     if(e?.reason)actElement(text,'div','actWhy',e.reason)
     const time=actElement(line,'time','',row.span!=null?actTime(row.span):'+'+(row.at/1000).toFixed(2)+' s')

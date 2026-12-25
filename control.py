@@ -32,7 +32,7 @@ def required(value, limit):
     return value
 
 
-PROFILES = {*capacity.AGENTS, "balanced"}
+PROFILES = {*capacity.AGENTS, "balanced", "review"}
 
 
 def today():
@@ -188,6 +188,55 @@ class Pool:
             ledger[k] = dict(day=today(), used=0)
         return ledger[k]
 
+    def _edit_account(self, k, d):
+        """Keep the stable ID, including its spend, rules, pins and capability flags."""
+        profiles = self.db["custom"]
+        aliases = self.db.get("aliases", {})
+        names = {i: aliases.get(i, strategy.NAMES[i]) for i in capacity.AGENTS}
+        names.update({i: row["name"] for i, row in profiles.items()})
+        name = required(d["name"], 60)
+        if name != names[k] and name.casefold() in (v.casefold() for i, v in names.items() if i != k):
+            raise ValueError("该账号别名已使用，请换一个名称")
+        if self.db["ledger"].get(k, {}).get("inflight"):
+            raise ValueError("账号使用中，请稍后编辑")
+        next_db = self.db.copy()
+        key = None
+        if k in capacity.AGENTS:
+            model = required(d["model"], 100)
+            if not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9._/-]{0,99}", model) or d.get("key"):
+                raise ValueError("请检查客户端模型 ID")
+            routes = self.db["routes"]
+            next_db["aliases"] = {**aliases, k: name}
+            next_db["routes"] = dict(routes, models={**routes["models"], k: model})
+        else:
+            old = profiles[k]
+            row = dict(old, name=name, family=d["family"], cap=int(d["cap"]),
+                       model=required(d["model"], 120), url=required(d["url"], 500))
+            if row["family"] not in PROFILES or not 0 <= row["cap"] <= 10**9:
+                raise ValueError("请检查任务偏好和日预算")
+            supplied = d.get("key", "").strip()
+            if len(supplied) > 4096:
+                raise ValueError("密钥过长")
+            changed_url = row["url"].rstrip("/") != old["url"].rstrip("/")
+            if not changed_url:
+                row["url"] = old["url"]
+            if changed_url or row["model"] != old["model"] or supplied:
+                if old["provider"] == "configured":
+                    if d.get("detach") is not True or not supplied:
+                        raise ValueError("修改项目连接请确认转为独立 API 并提供新密钥")
+                    row["provider"] = "api"
+                # Never forward an existing secret to a different endpoint.
+                key = supplied or ("" if changed_url else self.keys.get(k, ""))
+                if row["provider"] == "api" and not key:
+                    raise ValueError("请为该服务重新填写 API Key")
+                client, _ = connections.endpoint(dict(row, key=key))
+                client.close()
+            next_db["custom"] = {**profiles, k: row}
+        write_json(self.path, next_db)
+        self.db = next_db
+        if key is not None:
+            self.keys[k] = key
+
     @synchronized
     def configure(self, d):
         op = d["action"]
@@ -231,23 +280,27 @@ class Pool:
         elif op == "rules":
             r = d["routes"]
             strategy.validate_policy(r["policy"])
+            targets = set(capacity.AGENTS) | profiles.keys()
             if (
                 set(r["models"]) != set(capacity.AGENTS)
-                or r["fallback"] not in capacity.AGENTS
+                or r["fallback"] not in targets
             ):
-                raise ValueError("请指定三个原生模型及默认客户端")
+                raise ValueError("请保留原生模型映射，并选择有效的默认账号")
             for m in r["models"].values():
                 if not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9._/-]{0,99}", m):
                     raise ValueError("模型名称无效")
             rules = []
             for rule in r["rules"]:
-                if rule["provider"] not in capacity.AGENTS or not isinstance(
+                if rule.get("role", "auto") not in ("auto", "chat", *strategy.ROLES):
+                    raise ValueError("请选择有效的任务类别")
+                if rule["provider"] not in targets or not isinstance(
                     rule["keywords"], list
                 ):
                     raise ValueError("请检查规则中的 provider 和 keywords")
                 rules.append(
                     dict(
                         provider=rule["provider"],
+                        role=rule.get("role", "auto"),
                         keywords=[required(v, 80) for v in rule["keywords"]],
                         name=required(rule["name"], 100),
                         min=int(rule["min"]),
@@ -261,6 +314,8 @@ class Pool:
             )
         elif k not in (*capacity.AGENTS, *profiles):
             raise ValueError("账号已失效")
+        elif op == "edit":
+            return self._edit_account(k, d)
         elif op == "toggle":
             disabled = self.db["disabled"]
             if k in disabled:
@@ -269,6 +324,11 @@ class Pool:
                 disabled.append(k)
         elif k in profiles and op == "remove":
             del profiles[k]
+            routes = self.db["routes"]
+            routes["rules"] = [rule for rule in routes["rules"] if rule["provider"] != k]
+            if routes["fallback"] == k:
+                routes["fallback"] = C
+            self.db["failures"].pop(k, None)
             self.keys.pop(k, None)
             if k in self.db["disabled"]:
                 self.db["disabled"].remove(k)
@@ -327,7 +387,7 @@ class Pool:
             info = capacity.relevant(k, model, snap, now)
             if not installed[provider]:
                 info["blocked"] = "未安装客户端"
-            rows[k] = dict(name=strategy.NAMES[k], family=k, provider=provider, **info)
+            rows[k] = dict(name=self.db.get("aliases", {}).get(k, strategy.NAMES[k]), family=k, provider=provider, **info)
         midnight = (
             datetime.now().replace(hour=0, minute=0, second=0, microsecond=0)
             + timedelta(days=1)
@@ -402,9 +462,10 @@ class Pool:
         if k in self.db["custom"]:
             e = self.entry(k)
             e.update(used=e["used"] + tokens, inflight=False, last=time.time())
+        # Local access errors settle the budget without changing provider health.
         if failed:
             self.db["failures"][k] = time.time()
-        else:
+        elif failed is False:
             self.db["failures"].pop(k, None)
         self.save()
 
@@ -432,24 +493,6 @@ class Pool:
         pins = task.get("pins") or {}
         if not isinstance(pins, dict) or set(pins) - {"ideas", "build", "review"} or (pins and flow not in ("chain","pair")):
             raise ValueError("仅协作模式支持分阶段指定账号")
-        prefer = None
-        reason = ""
-        if flow == "single" and pin == "auto" and stage == "auto":
-            for rule in cfg["rules"]:
-                if detail["score"] >= rule["min"] and (
-                    not rule["keywords"]
-                    or any(w.casefold() in prompt.casefold() for w in rule["keywords"])
-                ):
-                    prefer, reason = rule["provider"], rule["name"]
-                    break
-            if (
-                not prefer
-                and role == "build"
-                and not hard
-                and cfg["fallback"] != C
-                and not re.search(strategy.BUILD, prompt, re.I)
-            ):
-                prefer, reason = cfg["fallback"], "默认偏好"
         if stage != "auto":
             role = stage
         if flow == "child":
@@ -463,23 +506,44 @@ class Pool:
         if inspection:
             role = "review"
 
+        prefer = None
+        reason = ""
+        category = "chat" if chat else role
+        if flow == "single" and pin == "auto" and stage == "auto":
+            subject = task.get("subject") or prompt
+            for rule in cfg["rules"]:
+                if rule.get("role", "auto") not in ("auto", category):
+                    continue
+                if detail["score"] >= rule["min"] and (
+                    not rule["keywords"] or any(w.casefold() in subject.casefold() for w in rule["keywords"])
+                ):
+                    prefer, reason = rule["provider"], rule["name"]
+                    break
+            if (not prefer and role == "build" and not chat and not hard
+                    and cfg["fallback"] != C and not re.search(strategy.BUILD, subject, re.I)):
+                prefer, reason = cfg["fallback"], "默认偏好"
+
+        candidates = []
         def pick(kind, exclude=None):
             bases = strategy.priorities(kind, hard)
             # A separate Codex profile can also act as a fallback reviewer.
             bases.setdefault(C, 60)
             bases["balanced"] = 82
+            bases["review"] = 100 if kind == "review" else 65
             if chat:
                 bases.update({G: 96, X: 85, C: 78})
             readonly = bool(task.get("readonly") or kind in ("ideas", "review"))
             fixed = pins.get("build" if kind=="small" else kind, pin)
             ranked = []
             for k, row in view["rows"].items():
+                report = dict(role=kind, id=k, name=row["name"], model=row["model"], provider=row["provider"])
+                candidates.append(report)
                 blocked = row["blocked"]
                 if task.get("audio") and (not row.get("audio") or row["provider"] not in ("api", "local", "configured")):
-                    continue
-                if task.get("vision") and (not row.get("vision", True) or row["provider"] not in ("configured", "api", "local", "codex")):
-                    continue
-                if k == exclude:
+                    blocked = blocked or "不支持音频输入"
+                elif task.get("vision") and (not row.get("vision", True) or row["provider"] not in ("configured", "api", "local", "codex")):
+                    blocked = blocked or "不支持图片输入"
+                elif k == exclude:
                     blocked = "须与实施账号分离"
                 elif fixed not in ("auto", k):
                     blocked = "未指定"
@@ -488,6 +552,7 @@ class Pool:
                 elif flow == "child" and k not in self.db["custom"]:
                     blocked = "子任务需要 API 或本地模型"
                 if blocked:
+                    report["blocked"] = blocked
                     continue
                 # A local spending cap is not expiring provider credit. Keep
                 # the depletion penalty without rewarding spend near midnight.
@@ -495,13 +560,20 @@ class Pool:
                     (w, w["reset"] - time.time() if w["reset"] and k not in self.db["custom"] else None)
                     for w in row["windows"]
                 ]
-                base = 129 if prefer == row["family"] else bases[row["family"]]
+                # Legacy native IDs were family preferences. Prefer the exact account,
+                # retaining an older family match only if its native client is absent.
+                preferred = prefer == k or (prefer in capacity.AGENTS and prefer == row["family"]
+                                             and view["rows"][prefer]["blocked"])
+                base = 129 if preferred else bases[row["family"]]
                 direct = row["provider"] in ("api", "local", "configured")
-                if chat and direct and not prefer and fixed == "auto":
+                if fixed == "auto" and direct and not preferred and not chat and base == 100:
+                    base += 3
+                if chat and direct and not preferred and fixed == "auto":
                     # A low daily budget or a recent failure can still outweigh this bonus.
                     base = 125
                 adjust = strategy.budget(windows, p, detail["score"])
                 penalty = 50 if row["recent"] else 0
+                report.update(score=round(base + adjust - penalty, 2), base=base, budget=adjust, penalty=penalty)
                 ranked.append(
                     dict(
                         id=k,
@@ -514,7 +586,8 @@ class Pool:
                         role=kind,
                         label="对话" if chat else "只读查看" if inspection else strategy.ROLES[kind],
                         inspection=inspection,
-                        why=("手动指定账号" if fixed != "auto" else "路由规则 · " + reason if prefer else
+                        why=("手动指定账号" if fixed != "auto" else "路由规则 · " + reason if preferred else
+                             "偏好账号不可用或降权，按评分改派" if prefer else
                              "纯对话，优先直连模型" if chat and direct else
                              "纯对话，按可用额度和近期状态选择客户端" if chat else
                              "只读项目问题，优先使用审查通道" if inspection else
@@ -556,5 +629,5 @@ class Pool:
         else:
             steps = [pick(role)]
         return dict(
-            steps=steps, score=detail["score"], reasons=detail["reasons"], rule=reason
+            candidates=candidates, category=category, steps=steps, score=detail["score"], reasons=detail["reasons"], rule=reason
         )

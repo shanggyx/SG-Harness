@@ -105,7 +105,7 @@
 </div>
 <div class="hint"><span id="route">本地工具无需模型</span><span id="draftState" role="status"></span><span id="sendHint">Enter 发送 · Shift + Enter 换行</span></div>
 </section>
-<section id="overview"><div class="row"><strong>可用额度</strong><div class="grow"></div><button id="quotaLink">管理账号<i data-lucide="arrow-up-right"></i></button></div><div id="meters"></div></section></article>
+<section id="overview"><div class="row"><strong>可用额度与本地预算</strong><div class="grow"></div><button id="quotaLink">管理账号<i data-lucide="arrow-up-right"></i></button></div><div id="meters"></div></section></article>
 <aside id="activityPanel" hidden aria-label="执行过程">
 <div id="activityResize" class="sideGrip" role="separator" tabindex="0" aria-orientation="vertical" aria-label="调整执行过程面板宽度" title="拖动调整宽度 · 双击恢复"></div>
   <div class="row actPanelTop"><i data-lucide="list-tree"></i><strong class="grow">执行过程</strong><button id="closeActivity" aria-label="关闭执行过程"><i data-lucide="x"></i></button></div>
@@ -216,7 +216,7 @@
     <small id="installedBuild"></small>
   </div>
   <div class="prefsMain">
-    <div class="row"><h2 id="prefsTitle">通用</h2><div class="grow"></div><button type="button" class="close" aria-label="关闭设置"><i data-lucide="x"></i></button></div>
+    <div class="row"><h2 id="prefsTitle">通用</h2><div class="grow"></div><button type="button" class="outlined" id="addModel" hidden><i data-lucide="plus"></i>添加模型</button><button type="button" class="close" aria-label="关闭设置"><i data-lucide="x"></i></button></div>
     <div id="prefsScroll">
     <section data-pane="general">
       <h3>编辑与显示</h3>
@@ -321,8 +321,10 @@
 </div>
 <button type="button" id="login" class="outlined">打开官方登录</button>
 <p>发送即委派给当前连接。API 任务会发送提示词及所需文件内容。请只打开可信项目。</p>
-<button type="button" class="outlined" data-action="quota">管理路由账号与额度</button>
-<div class="row"><div class="grow"></div><button class="primary" id="apply">使用此连接</button></div>
+<div class="row modelActions">
+  <button type="button" class="outlined" data-action="quota">管理路由账号与额度</button>
+  <div class="grow"></div><button class="primary" id="apply">使用此连接</button>
+</div>
 </form></section></div></div></dialog>
 <dialog id="assetView"><div class="row"><strong id="assetTitle"></strong><div class="grow"></div><button id="assetClose" aria-label="关闭预览"><i data-lucide="x"></i></button></div>
 <div id="assetContent"></div><div class="row"><small id="assetSize"></small><div class="grow"></div><button id="assetSave" class="primary">另存为</button></div></dialog>
@@ -369,21 +371,30 @@
   <section id="accountPage">
     <div class="row"><strong>账号与剩余额度</strong><div class="grow"></div><button class="outlined" id="refreshQuota">刷新额度</button></div>
     <p id="quotaNote"></p><div id="accountList"></div>
+    <div id="directImports"></div>
     <button class="outlined" id="includeConfig">加入项目 API</button>
     <details id="createAccount"><summary>＋ 添加 API 或本地模型</summary>
       <form id="accountForm">
         <div class="line"><label>账号别名<input id="alias" required maxlength="60"></label>
           <label>连接<select id="source"><option value="api">兼容 API</option><option value="local">本地模型</option></select></label>
-          <label>任务偏好<select id="family"><option value="balanced">均衡</option><option value="codex">实施优先</option><option value="antigravity-cli">方案优先</option><option value="cursor">小改优先</option></select></label></div>
-        <small>仅影响自动路由评分。实际模型由下方接口与模型 ID 决定，加入后可直接指定该账号。</small>
-        <label>Base URL<input id="endpoint" type="url" required placeholder="https://…/v1"></label>
-        <div class="line"><label>模型 ID<input id="modelName" required></label><label>每日 Token 上限 · 0 不限<input id="cap" type="number" min="0" max="1000000000" value="180000" required></label></div>
-        <label>密钥按本机账户加密保存，本地可空<input type="password" id="credential" autocomplete="off"></label>
-        <button class="primary">加入调度池</button>
+          <label>任务偏好<select id="family"><option value="balanced">均衡</option><option value="codex">实施优先</option><option value="antigravity-cli">方案优先</option><option value="cursor">小改优先</option><option value="review">审查优先</option></select></label></div>
+        <small id="accountHint"></small>
+        <label>Base URL<input id="endpoint" type="url" maxlength="500" required placeholder="https://…/v1"></label>
+        <div class="line"><label>模型 ID<input id="modelName" required maxlength="120"></label><label>每日 Token 上限 · 0 不限<input id="cap" type="number" min="0" max="1000000000" value="180000" required></label></div>
+        <label><span id="modelKeyLabel">API Key</span><input type="password" id="credential" autocomplete="off" maxlength="4096"></label>
+        <div class="row"><div class="grow"></div><button type="button" id="cancelModel" class="outlined">取消</button>
+          <button id="saveModelAccount" class="primary">加入调度池</button></div>
       </form>
     </details>
-    <details><summary>路由规则与原生模型</summary><p>沿用 Router Lab 配置格式。规则示例 {"name":"文档","keywords":["README"],"min":0,"provider":"cursor"}。请勿填写密钥。</p>
-      <textarea id="policy" rows="12" spellcheck="false"></textarea><button id="saveRules" class="outlined">保存策略</button></details>
+    <details><summary>自动路由规则与模型</summary>
+      <p>规则从上到下匹配，账号受预算、能力和可用性限制。添加后请保存策略。高级设置的 models 仅配置原生客户端，API 由账号 ID 匹配。</p>
+      <div class="line"><label>任务类型<select id="ruleRole"><option value="auto">全部</option><option value="chat">对话</option><option value="ideas">方案</option><option value="build">实施</option><option value="small">小改</option><option value="review">审查</option></select></label>
+        <label>优先账号<select id="ruleTarget"></select></label></div>
+      <div class="line"><label>关键词（可选，逗号分隔）<input id="ruleWords" maxlength="300"></label>
+        <button id="addRule" class="outlined">添加规则</button></div>
+      <div id="ruleList"></div>
+      <details><summary>高级设置 · JSON</summary>
+      <textarea id="policy" rows="12" spellcheck="false"></textarea></details><button id="saveRules" class="outlined">保存策略</button></details>
     <p>原生额度由客户端提供，可能与实际登录账号不同。API 日预算只统计本机 Router 调用，按本地日期重置，缺失用量时按预留上限估计。直接连接独立计量。</p>
   </section>
 </dialog>

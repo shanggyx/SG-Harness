@@ -15,8 +15,12 @@ function drawMeter(card,a,view,mini){
   if(mini){
     const head=el(card,'div','','row')
     el(head,'div',a.name[0],'badge '+a.family)
-    el(head,'strong',a.name)
+    el(head,'strong',a.name).title=a.name+' · '+a.model
     el(head,'b',windows.length?windows[0].percent.toFixed(2)+'%':'—')
+  }
+  if(mini&&a.url&&(a.blocked||!windows.length)){
+    el(card,'small',a.blocked||'未设置本地日预算')
+    return
   }
   if(!windows.length&&!a.url){
     const message=a.stale?'数据已过期，等待更新':a.pending?'正在同步额度…':profile.smoke?'隔离测试 · 未读取':a.blocked||({cursor:'Cursor 额度需连接 T3 并启用相应用量池',codex:'Codex CLI 未返回额度，请检查订阅登录或稍后刷新','antigravity-cli':'agy 未返回额度，请检查客户端登录'})[a.family]||'客户端未返回额度'
@@ -29,7 +33,7 @@ function drawMeter(card,a,view,mini){
     const bar=el(row,'progress','',w.percent<20?'low':'')
     bar.max=100;bar.value=w.percent;bar.setAttribute('aria-label',label+'剩余')
     if(!mini)el(row,'b','剩 '+w.percent.toFixed(2)+'%')
-    el(row,'small',mini?label+' · '+a.source:(w.reset?fmtTime(w.reset)+' 重置':'未提供重置时间'))
+    el(row,'small',mini?label+' · '+(a.url?(a.provider==='local'?'本地模型':'API'):a.source):(w.reset?fmtTime(w.reset)+' 重置':'未提供重置时间'))
     if(w.at)row.title='数据时间 '+fmtTime(w.at)
 
   }
@@ -49,8 +53,9 @@ function requestQuota(refresh){
 function paintMeters(view){
   clearTimeout(quotaTimer)
   $('meters').replaceChildren()
-  for(const a of Object.values(view.rows).filter(a=>!a.url)){
+  for(const a of Object.values(view.rows)){
     const button=action($('meters'),'',()=>$('quota').click(),'')
+    if(a.url)button.dataset.account=a.id
     drawMeter(button,a,view,true)
   }
   if(manualQuota||!profile.smoke)quotaTimer=setTimeout(syncQuota,view.busy||manualQuota?420:185000)
@@ -119,7 +124,7 @@ $('studio').onclose=()=>{
   target={}
   resetGoalForm()
   $('requestText').value=''
-  $('credential').value=''
+  resetModelForm()
   $('accountList').replaceChildren()
   invalidate()
 }
@@ -289,6 +294,15 @@ $('routeForm').onsubmit=async e=>{
     el(node,'p',s.source+' · '+(s.windows.length?s.windows.map(w=>(w.label||w.id)+' 剩 '+w.percent.toFixed(2)+'%').join(' / '):'无额度数据'))
     el(node,'p',(s.url||labels[s.provider])+' · 总分 '+s.score+'（角色 '+s.base+'，额度 '+s.adjust+'，失败扣分 '+s.penalty+'）')
   }
+  if(result.candidates?.length){
+    const list=el($('decision'),'details')
+    el(list,'summary','查看全部候选与排除原因')
+    for(const c of result.candidates){
+      const role=result.steps.find(s=>s.role===c.role)
+      const outcome=c.blocked||('总分 '+c.score+'（任务 '+c.base+'，额度 '+c.budget+'，失败扣分 '+c.penalty+'）')
+      el(list,'p',[role?.label,c.name,c.provider,c.model,role?.id===c.id?'已选中':'',outcome].filter(Boolean).join(' · '))
+    }
+  }
   if(target.goal){
     const detail=el($('decision'),'details')
     el(detail,'summary','查看实际目标与此前验收记录')
@@ -303,24 +317,104 @@ $('dispatch').onclick=()=>{
   $('studio').close()
   submit(prompt,!!target.resume,ticket)
 }
-$('toAccounts').onclick=$('accountTab').onclick=async()=>{
+$('toAccounts').onclick=$('accountTab').onclick=()=>openAccounts()
+$('addModel').onclick=()=>openAccounts(true)
+async function openAccounts(create=false){
   if(tab('account')){
     const view=await call('accounts',{refresh:!profile.smoke&&!lastView?.at})
+    if(!$('studio').open||$('accountPage').hidden)return
     $('policy').value=JSON.stringify(view.routes,null,2)
     renderAccounts(view)
+    if(create)showModelForm()
   }
 }
 async function account(action,id,extra={}){
   if(liveRuns.size||running){toast('请在所有任务结束后修改路由账号或规则');return false}
   const view=await call('account',{action,id,...extra})
+  if(action==='remove'||action==='rules')$('policy').value=JSON.stringify(view.routes,null,2)
+  if(action==='edit'&&!view.rows[id].url){
+    // Keep unsaved rules when a native model ID changes.
+    try{
+      const draft=JSON.parse($('policy').value)
+      draft.models[id]=view.routes.models[id]
+      $('policy').value=JSON.stringify(draft,null,2)
+    }catch{/* Leave incomplete JSON for the user to finish. */}
+  }
+  lastView=view
   renderAccounts(view)
+  pinChoices(view)
+  if(action==='edit'&&conn.provider==='router'&&conn.pin===id){
+    conn.model=view.rows[id].name
+    rememberView()
+    update()
+  }
+  if(action==='remove'&&editingModel?.id===id)resetModelForm()
   return true
 }
 $('includeConfig').onclick=()=>account('configured',null)
 $('refreshQuota').onclick=()=>syncQuota(true)
+function showRules(){
+  const list=$('ruleList')
+  list.replaceChildren()
+  let routes
+  try{routes=JSON.parse($('policy').value)}catch{return}
+  if(!Array.isArray(routes?.rules))return
+  for(const [index,rule] of routes.rules.entries()){
+    if(!rule||!Array.isArray(rule.keywords))continue
+    const row=el(list,'div','','row')
+    const role=Array.from($('ruleRole').options).find(o=>o.value===(rule.role||'auto'))?.text
+    el(row,'span',[role,rule.keywords.join('、')||'任意关键词',rule.min?'复杂度 ≥ '+rule.min:'', '→ '+(lastView.rows[rule.provider]?.name||'账号已移除')].filter(Boolean).join(' · '),'grow')
+    action(row,'删除',()=>{
+      routes.rules.splice(index,1)
+      $('policy').value=JSON.stringify(routes,null,2)
+      showRules()
+    })
+  }
+}
+$('policy').oninput=showRules
+$('addRule').onclick=()=>{
+  let routes
+  try{routes=JSON.parse($('policy').value)}catch{return toast('请检查高级设置中的 JSON')}
+  if(!Array.isArray(routes?.rules))return toast('缺少 rules 规则列表')
+  const provider=$('ruleTarget').value,role=$('ruleRole').value
+  if(!lastView.rows[provider])return toast('请选择有效账号')
+  const keywords=$('ruleWords').value.split(/[,，、]/).map(s=>s.trim()).filter(Boolean)
+  const name=($('ruleRole').selectedOptions[0].text+' · '+lastView.rows[provider].name).slice(0,100)
+  routes.rules.push({name,provider,role,keywords,min:0})
+  $('policy').value=JSON.stringify(routes,null,2)
+  $('ruleWords').value=''
+  showRules()
+}
+function accountOptions(view){
+  const rows=Object.values(view.rows),target=$('ruleTarget'),previous=target.value
+  target.replaceChildren(...rows.map(a=>new Option(a.name+' · '+a.provider,a.id)))
+  if(view.rows[previous])target.value=previous
+  showRules()
+  const box=$('directImports')
+  box.replaceChildren()
+  for(const m of savedModels){
+    if(rows.some(r=>r.provider===m.provider&&r.model===m.model&&r.url?.replace(/\/+$/,'')===m.url))continue
+    const family=/^gemini/i.test(m.model)?'antigravity-cli':/^gpt/i.test(m.model)?'codex':/^deepseek/i.test(m.model)?'cursor':'balanced'
+    const title=Array.from($('family').options).find(o=>o.value===family).text
+    const row=el(box,'div','','row')
+    el(row,'span','已保存直连 · '+m.model+' · '+new URL(m.url).host,'grow')
+    const add=action(row,'加入调度池',async()=>{
+      if(add.disabled)return
+      add.disabled=true
+      try{
+        const name=m.model.slice(0,60)
+        const alias=rows.some(a=>a.name===name)?await ask('为该连接指定不同的账号名',name):name
+        if(!alias||!await consent('允许自动派发给 '+alias+'？',m.url+' · '+m.model+' · '+title+' · 每日预算 180000 Token。任务和项目上下文可能发送到此地址。密钥单独保存到当前账户，移除直连不会移除此账号。','加入调度池'))return
+        if(await account('add',null,{...m,name:alias,cap:180000,family,reuseDirect:true}))toast('已加入调度池，可调整任务偏好和预算')
+      }finally{add.disabled=false}
+    })
+  }
+}
 function renderAccounts(view,poll=false){
   if(!$('studio').open||$('accountPage').hidden)return
   lastView=view
+  if(!$('policy').value.trim())$('policy').value=JSON.stringify(view.routes,null,2)
+  if(!poll)accountOptions(view)
   $('includeConfig').hidden=!info.configured||Object.values(view.rows).some(a=>a.provider==='configured')
   $('includeConfig').textContent='加入项目 API · '+info.host+' / '+info.model
   $('refreshQuota').disabled=manualQuota||view.busy
@@ -337,11 +431,15 @@ function renderAccounts(view,poll=false){
   for(const a of Object.values(view.rows)){
     if(poll&&a.url)continue
     const card=el(fragment,'div','','card')
+    card.dataset.account=a.id
     if(!a.url)card.dataset.native=a.id
     const row=el(card,'div','','row')
     el(row,'div',a.name[0],'badge '+a.family)
     el(row,'strong',a.name===a.model?a.name:a.name+' · '+a.model)
     el(row,'div','','grow')
+    const edit=action(row,'编辑',()=>showModelForm(a))
+    edit.setAttribute('aria-label','编辑 '+a.name)
+    edit.dataset.edit=a.id
     action(row,a.disabled?'启用':'停用',()=>account('toggle',a.id))
     if(a.url){
       const vision=action(row,a.vision===false?'文字模式':'图文模式',()=>account('vision',a.id))
@@ -350,7 +448,7 @@ function renderAccounts(view,poll=false){
         const cap=await ask('每日 Token 上限，0 表示不限',String(a.cap))
         if(cap!==null)account('limit',a.id,{cap})
       })
-      action(row,'移除',async()=>{if(await consent('移除 '+a.name+'？','已保存的密钥也会一并移除。','移除'))account('remove',a.id)})
+      action(row,'移除',async()=>{if(await consent('移除 '+a.name+'？','已保存的路由密钥和指向该账号的规则也会一并移除。','移除'))account('remove',a.id)})
       el(card,'p',a.url+' · 今日 '+a.used+' / '+(a.cap||'不限')+' tokens')
       const controls=el(card,'div','','row accountPrefs')
       const audio=action(controls,a.audio?'音频输入已开':'开启音频输入',()=>account('audio',a.id))
@@ -413,16 +511,109 @@ function renderAccounts(view,poll=false){
   $('accountList').prepend(fragment)
   if(!poll&&active?.dataset.id)for(const i of $('accountList').querySelectorAll('input[data-id]'))if(i.dataset.id===active.dataset.id)i.focus({preventScroll:true})
 }
-$('accountForm').onsubmit=async e=>{
-  e.preventDefault()
-  const d={provider:$('source').value,name:$('alias').value,model:$('modelName').value,url:$('endpoint').value,
-    key:$('credential').value,family:$('family').value,cap:$('cap').value}
-  if(!await account('add',null,d))return
+let editingModel=null
+const createLabel=$('createAccount').querySelector('summary')
+const newModelTitle=createLabel.textContent
+function resetModelForm(){
+  editingModel=null
   $('accountForm').reset()
   $('createAccount').open=false
+  createLabel.textContent=newModelTitle
+  $('saveModelAccount').textContent='加入调度池'
+  $('modelName').maxLength=120
+  for(const id of ['source','family','endpoint','cap','credential']){
+    $(id).closest('label').hidden=false
+    $(id).disabled=false
+  }
+  modelFormHint()
+}
+function changingProjectConnection(a){
+  return a?.provider==='configured'&&($('endpoint').value.trim().replace(/\/+$/,'')!==a.url.replace(/\/+$/,'')||
+    $('modelName').value.trim()!==a.model||!!$('credential').value.trim())
+}
+function modelFormHint(){
+  const a=editingModel
+  const project=a?.provider==='configured'
+  const changed=a?.url&&$('endpoint').value.trim().replace(/\/+$/,'')!==a.url.replace(/\/+$/,'')
+  $('accountHint').textContent=!a?'加入后可在 Agent Router 自动分配，也可在执行账号中手动指定。':
+    !a.url?'仅修改调度池中的显示名称和客户端模型 ID，不更改登录信息。':
+    project?'项目 API 沿用项目配置。单独更换地址、模型 ID 或密钥时，将转成独立 API，项目配置不变。':
+    '保留原有路由规则、用量和启用状态。更换服务地址时不会携带原密钥。'
+  $('modelKeyLabel').textContent=project&&!changingProjectConnection(a)?'API Key · 留空沿用项目配置':
+    project||changed&&a.provider==='api'?'API Key · 请为新连接填写密钥':
+    changed?'API Key · 更换地址后不沿用原密钥，本地可空':
+    a&&!a.locked?'API Key · 留空保留原密钥':'API Key · 按本机账户加密保存，本地可空'
+  $('credential').required=!!(changingProjectConnection(a)||changed&&a.provider==='api')
+}
+function showModelForm(a=null){
+  if($('saveModelAccount').disabled)return
+  resetModelForm()
+  if(a){
+    editingModel=a
+    createLabel.textContent='编辑模型 · '+a.name
+    $('alias').value=a.name
+    $('modelName').value=a.model
+    $('saveModelAccount').textContent='保存修改'
+    if(a.url){
+      $('source').value=a.provider==='local'?'local':'api'
+      $('source').disabled=true
+      $('endpoint').value=a.url
+      $('family').value=a.family
+      $('cap').value=a.cap
+    }else{
+      $('modelName').maxLength=100
+      for(const id of ['source','family','endpoint','cap','credential']){
+        $(id).closest('label').hidden=true
+        $(id).disabled=true
+      }
+    }
+  }
+  modelFormHint()
+  $('createAccount').open=true
+  $('createAccount').scrollIntoView({block:'start'})
+  $('alias').focus({preventScroll:true})
+  $('alias').select()
+}
+function backToModel(id){
+  const target=Array.from($('accountList').querySelectorAll('[data-edit]')).find(b=>b.dataset.edit===id)
+  const button=target||createLabel
+  button.focus({preventScroll:true})
+  const anchor=target?.closest('.card')||button
+  anchor.scrollIntoView({block:'nearest'})
+}
+$('cancelModel').onclick=()=>{
+  const id=editingModel?.id
+  resetModelForm()
+  backToModel(id)
+}
+$('createAccount').ontoggle=()=>{
+  if(!$('createAccount').open&&editingModel)resetModelForm()
+}
+$('accountForm').oninput=modelFormHint
+resetModelForm()
+$('accountForm').onsubmit=async e=>{
+  e.preventDefault()
+  const save=$('saveModelAccount'),a=editingModel
+  if(save.disabled)return
+  const d={provider:$('source').value,name:$('alias').value.trim(),model:$('modelName').value.trim(),url:$('endpoint').value.trim(),
+    key:$('credential').value.trim(),family:$('family').value,cap:$('cap').value}
+  save.disabled=true
+  try{
+    if(changingProjectConnection(a)){
+      if(!await consent('转为独立 API？','此账号将使用新密钥连接 '+d.url+' · '+d.model+'。原路由规则和用量保留，项目配置不变。','确认转换'))return
+      d.detach=true
+    }
+    if(!await account(a?'edit':'add',a?.id||null,d))return
+    const id=a?.id||Object.values(lastView.rows).find(r=>r.name===d.name&&r.provider===d.provider)?.id
+    resetModelForm()
+    if($('studio').open&&!$('accountPage').hidden)backToModel(id)
+    toast(a?'模型已更新':'模型已加入调度池')
+  }catch(err){failed(err)}finally{save.disabled=false}
 }
 $('saveRules').onclick=async()=>{
-  if(!await account('rules',null,{routes:JSON.parse($('policy').value)}))return
+  let routes
+  try{routes=JSON.parse($('policy').value)}catch{return toast('请检查高级设置中的 JSON')}
+  try{if(!await account('rules',null,{routes}))return}catch(e){return failed(e)}
   $('policy').value=JSON.stringify(lastView.routes,null,2)
   $('policy').closest('details').open=false
 }

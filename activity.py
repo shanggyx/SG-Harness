@@ -88,6 +88,15 @@ class ClientEvents:
             return
         if not isinstance(frame, dict):
             return
+        # Some CLI versions report standalone tool results instead of step_update.
+        # Feed refusals through the same stop and diagnostic path.
+        if self.provider == "agy" and (frame.get("type") or frame.get("event")) == "tool_result":
+            status = str(frame.get("state") or frame.get("status") or "").upper()
+            if frame.get("error") or frame.get("error_message") or status in ("ERROR","FAILED","DENIED"):
+                frame = {"event":"step_update","step_update":{
+                    "step_type":"tool","step_index":frame.get("step_index"),
+                    "tool_name":frame.get("tool_name") or frame.get("name"),
+                    "state":"DENIED" if status == "DENIED" else "ERROR","tool_info":frame}}
         tool = self.trace.observe(frame)
         if tool:
             name, state = tool
@@ -103,7 +112,10 @@ class ClientEvents:
                     evidence.setdefault("failure","执行端拒绝了这次调用。")
                 evidence["status"]=state
                 ok = state=="DONE" and "failure" not in evidence
-                self.step("工具完成" if ok else "工具失败", name + " · " + state, "ok" if ok else "error",evidence=evidence)
+                if not ok:
+                    evidence["problem"]=self.trace.tool_problem or "tool"
+                label={"denied":"拒绝访问","missing_file":"文件不存在","permission":"权限不足"}.get(evidence.get("problem"),state)
+                self.step("工具完成" if ok else "工具失败", name + " · " + label, "ok" if ok else "error",evidence=evidence)
             elif key and len(self.tool_steps)<48:
                 self.tool_steps[key]=evidence
         event = frame.get("type") or frame.get("event")
@@ -113,7 +125,8 @@ class ClientEvents:
                     self.step("进度说明",self.reply.text,evidence={"speech":safe(self.reply.text,8000)})
                 self.reply.update(frame.get("step_update"))
             elif event == "result":
-                self.reply.finish(frame.get("result"))
+                if isinstance(frame.get("result"), dict) and not self.trace.denied and not frame["result"].get("denied_actions"):
+                    self.reply.finish(frame.get("result"))
                 self.last = json.dumps(frame,ensure_ascii=False)
             elif event == "init":
                 self.reply = GeminiReply()

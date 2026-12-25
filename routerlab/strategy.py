@@ -1,6 +1,7 @@
 """Role-first, capacity-aware routing. Pure functions accept a snapshot and clock for replay."""
 
 import re
+from learned_route import classify_role
 from .capacity import AGENTS, C, G, X, relevant
 from .routing import plan
 
@@ -12,8 +13,8 @@ ROLES = {
     "review": "独立验收",
 }
 DEFAULTS = {"reserve": 15, "soonHours": 6, "complexAt": 3}
-IDEA = r"脑暴|头脑风暴|发散|观点|灵感|创意|想法|思路|可选方案|几个方向|设计方案|建议|调研|构思|怎么设计|如何设计|设计.{0,16}架构|有哪些方向|方案对比|讨论|(?:给|提出|列出|比较|对比|设计|规划|推荐|分析).{0,12}方案|brainstorm|propose|ideas?\b|trade.?offs?"
-REVIEW = r"验收|审[查核]|评审|复核|复审|检查.{0,8}(代码|实现|改动|提交|结果)|回归验证|验证.{0,8}(实现|结果|改动)|把关|review|audit|verify|check (?:the )?diff"
+IDEA = r"(?:有无|是否有|有没有|有哪些|还有什么)(?:更好|其他|其它|别的|替代)的?(?:办法|做法|选择|方法|途径|路径)|脑暴|头脑风暴|发散|观点|灵感|创意|想法|思路|可选方案|几个方向|设计方案|建议|调研|构思|怎么设计|如何设计|设计.{0,16}架构|有哪些方向|方案对比|讨论|(?:给|提出|列出|比较|对比|设计|规划|推荐|分析).{0,12}方案|brainstorm|propose|ideas?\b|trade.?offs?"
+REVIEW = r"(?:有(?:哪些|什么|无)|是否有|有没有|是否存在)(?:潜在|其他|已知)?(?:风险|隐患|漏洞)|验收|审[查核]|评审|复核|复审|检查.{0,8}(代码|实现|改动|提交|结果)|回归验证|验证.{0,8}(实现|结果|改动)|把关|review|audit|verify|check (?:the )?diff"
 SMALL = r"边角料|微调|小改|小修|顺手|补充?注释|注释|文案|错别字|拼写|标点|格式化|改名|重命名|按钮|间距|字号|样式|颜色|对齐|排版|润色|翻译|readme|typo|css|rename|formatting|padding"
 BUILD = r"实现|开发|写代码|编写|部署|迁移|上线|接入|搭建|落地|集成|修复|重构|新增|修好|排查|implement|refactor|build|fix\b"
 HARD = r"跨模块|跨文件|多模块|全链路|数据库迁移|权限控制|重构|事务一致性|分布式|鉴权|架构改造|多线程|并发|数据迁移|并行调度|race condition|migration"
@@ -60,6 +61,14 @@ def classify(prompt, p):
         role = "small"
     else:
         role = "build"
+    # Never infer a write permission, a provider, or a change to explicit work.
+    # Only fill short, otherwise unclassified requests. Hard tasks keep their route.
+    if (not any((idea, review, work, small, complex_task)) and len(s) <= 240
+            and not re.search(r"修|重写|更新|补上|增加|改为|改成|改动逻辑|写入|删除|创建|安装|执行|然后|接着|并且|\b(?:edit|change|delete|install|update|write|create|then)\b", s)):
+        prediction = classify_role(prompt)
+        if prediction and prediction[0] in ("ideas", "review", "small"):
+            role, evidence = prediction
+            base["reasons"].append(dict(label="SVM · "+ROLES[role], weight=0, match=evidence))
     return role, base, complex_task
 
 
@@ -178,6 +187,8 @@ def route_v2(prompt, override, config, snapshot, now, flow="single", stage="auto
             word = next(
                 (k for k in rule["keywords"] if k.casefold() in prompt.casefold()), ""
             )
+            if rule.get("role", "auto") not in ("auto", role) or rule["provider"] not in limits:
+                continue
             if d["score"] >= rule["min"] and (word or not rule["keywords"]):
                 prefer = rule["provider"]
                 rule_name, match = rule["name"], word
@@ -188,7 +199,7 @@ def route_v2(prompt, override, config, snapshot, now, flow="single", stage="auto
             and not re.search(BUILD, prompt, re.I)
             and not hard
         ):
-            if config["fallback"] != C:
+            if config["fallback"] != C and config["fallback"] in limits:
                 prefer = config["fallback"]
 
     def pick(r, **kw):

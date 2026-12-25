@@ -5,7 +5,8 @@ REASONS = {
     "eligibility": ("客户端资格检查未通过", "请检查客户端的连接和账号资格，当前信息无法确认是否已退出登录。"),
     "loop": ("同一只读工具反复失败，已停止", "请先确认项目范围或直接附上相关文件。"),
     "config": ("客户端参数或配置无效", "请检查客户端版本和配置文件。"),
-    "denied": ("客户端拒绝了工具调用", "请打开相关项目或附上配置文件，再用只读方式查看。"),
+    "denied": ("工具访问被拒绝", "已停止本轮，未自动重试。可依据已取得的结果继续判断，或提供脱敏后的相关信息。"),
+    "missing_file": ("工具找不到指定文件", "请核对工具使用的完整路径。一个位置不存在，不能说明整台电脑都没有该文件。"),
     "permission": ("访问被拒绝", "检查账号访问范围和项目权限，确认目标在当前工作区内。"),
     "login": ("登录验证失败", "请在对应客户端重新登录，或核对 API 密钥。"),
     "quota": ("可用额度不足", "请查看账号额度或切换账号。"),
@@ -78,6 +79,18 @@ class ExecutionFailure(RuntimeError):
         super().__init__(f"{self.client} · {title}。{hint}")
 
 
+def tool_problem(state, error):
+    """Interpret tool errors separately from process startup failures."""
+    text = str(error or "")[:4096]
+    if state == "DENIED" or re.search(r"user denied permission|permission check failed|permission_denied|用户拒绝", text, re.I):
+        return "denied"
+    if re.search(r"file does not exist|no such file|not_found|\bENOENT\b|找不到指定的文件|文件不存在", text, re.I):
+        return "missing_file"
+    if re.search(r"access denied|permission denied|EACCES|EPERM|拒绝访问", text, re.I):
+        return "permission"
+    return ""
+
+
 class ClientTrace:
     def __init__(self, provider):
         self.provider = provider
@@ -86,6 +99,9 @@ class ClientTrace:
         self.facts = {"最后事件":"未收到结构化事件"}
         self.tool_errors = 0
         self.last_index = None
+        self.denied = False
+        self.tool_seen = set()
+        self.tool_problem = ""
         self.kind = ""
 
     def signal(self, value, source):
@@ -129,22 +145,44 @@ class ClientTrace:
             name = step.get("tool_name")
             tool = name if isinstance(name, str) and name in TOOLS else "其他工具"
             state = step.get("state")
-            if state == "DONE":
+            index = step.get("step_index")
+            if state not in ("DONE", "ERROR", "FAILED", "DENIED"):
+                return tool, state
+            info = step.get("tool_info")
+            info = info if isinstance(info, dict) else {}
+            error = info.get("error") or info.get("error_message") or step.get("error")
+            problem = tool_problem(state, error)
+            # A terminal update can be enriched with a refusal after a generic ERROR.
+            key = (index, tool, state, problem)
+            if type(index) is int:
+                if key in self.tool_seen:
+                    return
+                if len(self.tool_seen) < 2048:
+                    self.tool_seen.add(key)
+            self.tool_problem = problem
+            if state == "DONE" and not error:
                 self.tool_errors = 0
-            if state in ("ERROR", "FAILED", "DENIED"):
+                self.facts.pop("连续失败次数", None)
+                self.facts["工具成功"] = self.facts.get("工具成功", 0) + 1
+            else:
                 if self.facts.get("失败工具") != tool:
                     self.tool_errors = 0
-                index = step.get("step_index")
                 if type(index) is int and index != self.last_index and tool != "其他工具":
                     self.tool_errors += 1
                     self.last_index = index
                     self.facts["连续失败次数"] = self.tool_errors
                 self.facts["失败工具"] = tool
-                if type(step.get("step_index")) is int:
-                    self.facts["step_index"] = step["step_index"]
-                info = step.get("tool_info")
-                self.signal(info.get("error") if isinstance(info, dict) else None, "step_update.tool_info.error")
-                self.kind = "denied" if state == "DENIED" else self.kind or "tool"
+                if type(index) is int:
+                    self.facts["step_index"] = index
+                label = {"denied":"工具拒绝访问", "permission":"权限不足", "missing_file":"文件不存在"}.get(self.tool_problem,"其他工具错误")
+                self.facts[label] = self.facts.get(label, 0) + 1
+                if self.tool_problem == "denied":
+                    self.denied = True
+                    self.facts.setdefault("首个拒绝工具", tool)
+                    if type(index) is int:
+                        self.facts.setdefault("首个拒绝步骤", index)
+                self.signal(error, "step_update.tool_info.error")
+                self.kind = self.tool_problem or self.kind or "tool"
             return tool, state
 
     def result(self, final):
@@ -164,6 +202,7 @@ class ClientTrace:
             self.signal(final["error"], "result.error")
         denied = final.get("denied_actions")
         if denied:
+            self.denied = True
             self.kind = "denied"
             self.phase = "调用工具"
             self.facts["denied_actions"] = len(denied) if isinstance(denied, list) else "有拒绝记录"
@@ -173,6 +212,12 @@ class ClientTrace:
         if not self.kind and stderr and not forced:
             self.signal(stderr, "stderr")
         kind = fallback if forced else self.kind or fallback
+        if self.denied and not forced:
+            kind = "denied"
+            self.phase = "调用工具"
+            self.facts["自动重试"] = "禁止重试或改用其他工具访问"
+            if self.facts.get("result.status") == "SUCCESS" and self.facts.get("result.response") != "有正文":
+                self.facts["结果判定"] = "客户端正常结束，但未提供可显示的答案"
         if self.provider == "codex" and not forced and not self.work and self.facts["最后事件"] == "未收到结构化事件":
             self.phase = "客户端初始化（首个事件前）"
             self.facts["启动信息"] = "收到标准错误输出" if stderr.strip() else "无标准错误输出"

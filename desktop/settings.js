@@ -10,6 +10,7 @@ function rememberFocus(){
   if(session.items.length)persist()
 }
 function switchPage(page){
+  $('addModel').hidden=page!=='models'
   for(const b of document.querySelectorAll('[data-page]')){
     b.setAttribute('aria-current',b.dataset.page===page?'page':'false')
     if(b.dataset.page===page)$('prefsTitle').textContent=b.textContent

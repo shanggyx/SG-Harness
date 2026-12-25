@@ -79,7 +79,8 @@ article:has(#welcome:not([hidden])) .bottom{width:min(89%,758px);padding:0;margi
 #meters button{align-items:stretch;flex-direction:column;border:1px solid var(--line);border-radius:16px;background:white;padding:14px 16px;text-align:left;gap:8px;min-width:0;justify-content:flex-start}
 #meters button:hover{border-color:#dcbdab}
 #meters .row{font-size:13px}#meters small{font-size:11px;color:#827970;overflow:hidden;text-overflow:ellipsis}
-#meters b{margin-left:auto;font-weight:650}
+#meters b{margin-left:auto;font-weight:650;flex-shrink:0}
+#meters strong{min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 progress{display:block;appearance:none;width:100%;height:5px;border:none}
 progress::-webkit-progress-bar{background:#f0ece6;border-radius:10px}
 progress::-webkit-progress-value{background:#44826e;border-radius:10px}

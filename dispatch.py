@@ -5,6 +5,7 @@ import re
 from uuid import uuid4
 
 from checkpoint import RunCheckpoint, RunPaused, TERMINAL_STATUSES
+from client_failure import ExecutionFailure
 from control import Board, Pool
 from routerlab.strategy import role_prompt
 from routerlab.conversation import conversation_only
@@ -315,11 +316,18 @@ class Dispatch:
                 self.last_answer = ""
                 start = time.perf_counter()
                 reserved = False
+                local_failure = False
                 try:
                     if routed:
                         self.pool.begin(k)
                         reserved = True
                     status = self.execute(data, plan)
+                except ExecutionFailure as exc:
+                    # Local file access failures say nothing about provider health.
+                    if exc.diagnostic["code"] in ("denied", "missing_file"):
+                        local_failure = True
+                        self.stage["failure_code"] = exc.diagnostic["code"]
+                    raise
                 except (RunPaused, BudgetExceededError):
                     status = "paused"
                     raise
@@ -331,7 +339,7 @@ class Dispatch:
                         self.pool.finish(
                             k,
                             data.get("_debit", 0),
-                            status == "error" and not self._stop_event.is_set(),
+                            None if local_failure else status == "error" and not self._stop_event.is_set(),
                         )
                         if "_debit" in data:
                             self.stage["tokens"] = data["_debit"]

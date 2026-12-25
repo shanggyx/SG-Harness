@@ -197,6 +197,14 @@ def agy_result(raw, emit, trace=None, stderr=""):
                                 **({"model":final["model"],"reportedModel":True} if final.get("model") else {}),
                                 cached=usage.get("cache_read_tokens"), total=usage.get("total_tokens"),
                                 **({"reasoning":usage["thinking_tokens"]} if type(usage.get("thinking_tokens")) is int else {})))
+    if trace.denied:
+        # Preserve a public partial answer for inspection only. Never hand it to the next stage.
+        reply = final.get("response")
+        if isinstance(reply, str) and reply.strip():
+            from execution_details import safe
+            emit("activity", dict(title="受限回复", detail="权限受限，未作为完整结果交付", state="info",
+                                  evidence={"speech":safe(reply, 8000)}))
+        raise trace.failure("denied")
     if final.get("status") != "SUCCESS":
         raise trace.failure("unknown", stderr)
     reply = final.get("response")
@@ -259,7 +267,8 @@ def run_cli(provider, prompt, ws, readonly, stop, emit, model=None, *, isolated=
                          "优先读取相关普通文件，未列出不代表不存在。\n"+json.dumps(files,ensure_ascii=False)+"\n")
                 emit('activity',dict(title='列出项目文件',detail=f'只读目录索引 · {len(files)} 项',
                                      evidence=dict(tool='list_files',output='\n'.join(files)),state='ok'))
-            prompt=prefix+"缺少文件时明确说明检索范围，不反复读取同一目录。工作区外的文件查找可使用本机 /ls 和 /refs。\n"+prompt
+            prefix+="仅在本轮授权工作区内读取。不得猜测应用目录和配置文件名。工具明确拒绝访问后立即停止，不换路径、工具或命令重试。区分拒绝、路径不存在和已读取的证据。"
+            prompt=prefix+"缺少文件时明确说明检索范围，不将默认工作区中不存在当作全盘不存在。\n"+prompt
         deadline = time.monotonic() + timeout
         for attempt in (1, 2):
             try:
@@ -323,11 +332,15 @@ def _run_cli(provider, prompt, ws, readonly, stop, emit, model, isolated, timeou
             while proc.poll() is None:
                 if live:
                     live.pump()
-                stopped = stop.wait(0.10)
+                denied = provider == "agy" and trace.denied
+                stopped = stop.wait(0 if denied else 0.10)
                 loop = provider == "agy" and readonly and trace.tool_errors >= 6 and not events.last
-                if stopped or loop or time.monotonic() > deadline:
+                if stopped or denied or loop or time.monotonic() > deadline:
                     tools._kill_tree(proc)
                     tools._wait_after_kill(proc)
+                    if denied and not stopped:
+                        trace.facts["执行控制"] = "收到拒绝事件后已请求停止客户端"
+                        break
                     if not stopped and not loop:
                         trace.facts["等待上限（秒）"] = round(timeout, 1)
                     raise trace.failure("stopped" if stopped else "loop" if loop else "timeout", forced=True)
@@ -348,6 +361,8 @@ def _run_cli(provider, prompt, ws, readonly, stop, emit, model, isolated, timeou
         stderr = raw_error.decode("utf8", "replace")
         if os.name == "nt" and "\ufffd" in stderr:
             stderr += "\n" + raw_error.decode("mbcs", "replace")
+        if provider == "agy" and trace.denied and not raw:
+            raise trace.failure("denied")
         if provider == "agy" and (raw or not proc.returncode):
             raw = agy_result(raw, emit, trace, stderr)
         if proc.returncode or trace.failed:

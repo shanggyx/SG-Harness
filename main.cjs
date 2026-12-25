@@ -378,6 +378,35 @@ async function serve(op,data){
     data=task
     busy++
   }
+  if(op==='account'&&data.action==='edit'){
+    if(busy)throw Error('请在任务结束后编辑模型')
+    const before=(await requestWorker('accounts',{})).rows[data.id]
+    if(!before)throw Error('账号已移除，请刷新列表')
+    const result=await requestWorker(op,data)
+    const after=result.rows[data.id]
+    if(!after.url||after.provider==='configured')return result
+    // Keep the vault binding in sync for model-only edits. Never expose it to the renderer.
+    if(!data.key?.trim()&&before.url===after.url&&before.model===after.model)return result
+    try{
+      const previous=secrets.router(accounts).find(r=>r.routerId===data.id&&r.provider===before.provider&&
+        r.model===before.model&&r.url.replace(/\/+$/,'')===before.url.replace(/\/+$/,''))
+      const key=data.key?.trim()||(before.url===after.url&&previous?.key)||''
+      if(!key&&after.provider==='api')throw Error('未找到密钥')
+      if(key)secrets.put(accounts,{...after,key},data.id)
+      else secrets.remove(accounts,data.id)
+    }catch{
+      await requestWorker('account',{action:'forget',id:data.id})
+      throw Error('模型资料已更新，但密钥保存失败。请检查本机存储并重新保存密钥。')
+    }
+    return result
+  }
+  if(op==='account'&&data.action==='add'&&data.reuseDirect){
+    const saved=secrets.list(accounts).find(r=>r.provider===data.provider&&r.url===data.url&&r.model===data.model)
+    if(!saved)throw Error('直连配置已变化，请重新选择')
+    const key=secrets.lookup(accounts,saved)
+    if(!key)throw Error('未找到当前账户的直连密钥')
+    data={...data,key}
+  }
   if(op==='account'&&data.action==='unlock'&&data.reuseDirect){
     const entry=(await requestWorker('accounts',{})).rows[data.id]
     const saved=entry?.locked&&secrets.list(accounts).find(r=>r.provider===entry.provider&&

@@ -51,9 +51,79 @@ function scopedLookup(subject,drive,previous,wasFile){
   if(!drive&&!file&&!check)return null
   return {action:'find',drive,query,file,open}
 }
+// Reason questions about concrete assets are local diagnostics. Keep conceptual
+// questions, code requests, negative instructions and write operations out of this path.
+function unsafeLookup(input){
+  return typeof input!=='string'||input.length>600||/[\r\n;&|<>]|https?:|删除|重命名|写入|修改|替换|并打开|然后|执行脚本|怎么用|编写|示例代码|实现一个|不要|不用工具|别查|禁止|不许|别打开|不要读取|别读|不允许/i.test(input)
+}
+const lookupLeaf=p=>String(p||'').split(/[\\/]/).pop().toLowerCase()
+const obsScene=p=>/[\\/]obs-studio[\\/]basic[\\/]scenes[\\/][^\\/]+\.json$/i.test(p||'')
+const scopeKey=s=>String(s||'').toLowerCase().replace(/[\s_-]/g,'').replace(/^obsstudio$/,'obs').replace(/^visualstudiocode$/,'vscode')
+const lookupScope=m=>m?.scope||(m?.action==='obs'||m?.rows?.some(r=>obsScene(r.path))?'OBS':'')
+function referenceLookup(text,items){
+  if(text.startsWith('/'))return null
+  const missing=/缺失|缺少|不见|找不到|丢失|丢了|失效|无法加载|加载不了|加载失败|显示不出|不显示|不存在|没了|打不开|缺了|缺文件|找不着|无法显示|读不到|不出来|没显示|无法读取|无法打开|离线|路径错误|文件损坏/.test(text)
+  const why=/为什么|为何|为啥|原因|怎么回事|怎么会|咋回事|怎么了|怎么解决|怎么修复|如何解决|怎么找回|导致/.test(text)
+  const config=/配置|场景|设置|引用|用的|用了|使用的|指向/.test(text)
+  const last=items.findLast(m=>m.kind==='folder'&&!m.old&&!m.excluded)
+  if(last?.scope&&last.action==='clarify'&&items.filter(m=>!m.old&&!m.excluded&&['user','bot','folder','error'].includes(m.kind)).at(-1)===last){
+    const answer=text.match(/^(?:是|就是|文件名是)?\s*(?:["“「]([^"”」\\/:]+\.[a-z0-9]{1,12})["”」]|([\p{L}\d_.-]+\.[a-z0-9]{1,12}))$/iu)
+    if(answer)return {action:'refs',scope:last.scope,query:answer[1]||answer[2],explain:true}
+  }
+  const prior=last?.query||last?.paths?.[0]||items.find(m=>last?.turn&&m.turn===last.turn&&m.kind==='user')?.text?.match(/([\w.-]+\.[a-z0-9]{1,12})/i)?.[1]
+  const previous=prior&&prior!=='场景素材'&&(last.file||['obs','refs'].includes(last.action)||/\.\w+$/.test(prior))?prior.split(/[\\/]/).pop():''
+  // A pronoun may refer to the last local result. Never take a scope from model output.
+  const follow=lookupScope(last)&&!items.slice(items.lastIndexOf(last)+1).some(m=>m.kind==='bot'&&!m.old&&!m.excluded)&&/^(?:那|这个|它|为啥|为什么|怎么|还是|所以|刚才|上面|哪个|换成|再查)/.test(text)&&
+    !/项目|工作区|依赖|编译|构建|仓库|脚本|代码/.test(text)&&
+    (/^(?:那|这个|它|所以)?(?:是)?(?:为什么|为啥|怎么回事|是什么原因)$/.test(text)||/这个文件|这张|同名|它|引用|换成|再查|素材/.test(text))
+  const subject=text.replace(/^(?:(?:请|你|麻烦|帮我|帮忙|给我|能否|能不能|直接|我想|可以|再|为什么|为何|为啥|在|那|打开|检查|看看|查看|看下|看一下|查一下|查找|查查|查下|找一下|列出|定位|搜索|确认|一下|我的|我用的)\s*)+/,'')
+  const path=text.match(/["“]([a-z]:[\\/][^"”]+)["”]|([a-z]:[\\/][^，,。]*?)(?=下的|里的|中的|目录|文件夹|[，,\s])/i)
+  const app=subject.match(/^["“「]([^"”」]{2,45})["”」]|^(visual studio code|vs code|[a-z][\w+-]{1,45})(?![\w.-])|^([\u4e00-\u9fff]{2,10}?)(?=(?:里|中|内|下)?的?(?:配置|设置|引用|加载|找不到|丢失|缺失|无法加载))/i)
+  let scope=config&&(path?.[1]||path?.[2]||(/(?:项目|工作区|当前目录)/.test(subject)?'.':''))
+  if(!scope&&app)scope=app[1]||app[2]||app[3]
+  if(typeof scope==='string'&&!path&&/\.[a-z0-9]{1,10}$/i.test(scope))scope=''
+  if(/^(?:现在|这个|当前|文件|系统|项目|目录|工作区|图片|软件|哪个|应用|本机|本地|路径|上面|那个|怎么|这张|刚才|文件夹|这里|如何|配置|无法|我的|why|the)$/i.test(scope||''))scope=''
+  if(!scope&&follow)scope=lookupScope(last)
+  if(!scope)return null
+  if(!missing&&!why&&!config&&!follow&&!/场景|素材|图片源|图像源|哪张/.test(text))return null
+  if(!missing&&!why&&!follow&&!/看看|查|找|引用|谁|哪|用的|用了|位置|目录|路径|指向|确认|有没有|打开|设置|素材|图片源|列出|定位|搜|这个|那个|刚才/.test(text))return null
+  const obs=scopeKey(scope)==='obs'
+  if(obs)scope='OBS'
+  if(scopeKey(scope)==='vscode')scope='VSCode'
+  const body=app?subject.slice(app[0].length):subject
+  const quoted=body.match(/["“「]([^"”」\\/:]+?\.[a-z0-9]{1,12})["”」]/i)?.[1]
+  const leaf=body.split(/[\s，,。？?!:：\\/「“"']|(?:缺失|丢失|找不到|引用|加载不了|加载|使用|读取|缺少|指向|目录|配置|设置|文件|里的|中的|的|这张|图片|纹理|素材|哪个|这个|路径)[了的]?/).map(x=>x.match(/^([\p{L}\d_.-]+\.[a-z0-9]{1,12})(?![\w.-])/iu)?.[1]).filter(Boolean).at(-1)
+  const explicit=quoted||leaf
+  const ref=previous&&(/这个|那个|刚才|上面|这张|那张|它|该文件|哪个|哪张/.test(text)||follow)
+  const query=explicit||(ref?previous:'')
+  const drive=text.match(/([a-z])\s*盘/i)?.[1]?.toUpperCase()||
+    (last?.action==='find'&&!last.approx&&lookupLeaf(previous)===lookupLeaf(query)?last.drive||last.message?.match(/^([a-z]) 盘找到/i)?.[1]:undefined)
+  const diagnostic=missing||why||follow
+  if(!diagnostic&&(config||obs&&/图片源|哪张|素材|图像源/.test(text))&&query&&(!/^打开/.test(text)||/查看|看看|检查|引用/.test(text)))return {action:'refs',scope,query}
+  if(!diagnostic&&!query&&/配置(?:文件|目录|路径)?\s*(?:在哪|位置|路径|放在|目录)|(?:列出|查看|找|搜索|定位).*配置(?:文件|目录)?$/.test(text))return {action:'configs',scope,query:scope}
+  if(!diagnostic&&obs&&!query&&/这个|那个|哪个|哪张|刚才|素材|图片源|图像源|logo/i.test(text))return {action:'obs',scope,query:/logo/i.test(text)?'logo':'场景素材'}
+  if(!diagnostic&&!/设置|场景.*(?:素材|图片|来源)/.test(text))return null
+  if(why&&!missing&&!follow&&!config&&!/素材|图片|路径/.test(text))return null
+  if(obs){
+    const media=/素材|图片|图像|图标|标志|媒体源|文件源|来源|场景|贴图|水印|视频源|logo/i.test(text)
+    if((why||missing)&&!media&&!query&&!/缺失|缺少|丢失|缺文件/.test(text))return null
+    if(why&&!query&&!/logo/i.test(text))return null
+    return {action:'obs',scope,query:query||(/logo/i.test(text)?'logo':'场景素材'),missing:missing&&!why,explain:why,drive}
+  }
+  if(!query){
+    if(config&&/缺失|丢失|找不到/.test(text))return {action:'clarify',scope,query:'文件名'}
+    return null
+  }
+  if(!config&&!missing&&!follow||!/\.[a-z0-9]{1,12}$/i.test(query))return null
+  return {action:'refs',scope,query,explain:true,drive}
+}
 function inspectionIntent(input,items=[]){
-  if(typeof input!=='string'||input.length>600||/[\r\n;&|<>]|https?:|(?:删除|重命名|写入|修改|替换|并打开|然后|执行脚本|如何|怎么用|编写|示例代码|实现一个|为什么|不要|不用工具)/i.test(input))return null
+  if(unsafeLookup(input))return null
   const text=input.trim().replace(/[。！!？?]+$/,'')
+  if(!text.startsWith('/')&&/脚本|代码|教程|原理|写个|实现|开发|安装|重装|运行命令|改成|改为|移动|复制到|(?<!怎么|如何)修复|帮我恢复|自动修复|生成|创建|批量|^启动|一般来说|举例|假设|假如|如何防止|讲讲|教程|写一|写个|帮我写|写段|如何实现/.test(text)&&/缺失|丢失|找不到|加载|配置|设置|引用|\bobs\b|\.[a-z0-9]{1,12}/i.test(text))return null
+  const diagnostic=referenceLookup(text,items)
+  if(diagnostic)return diagnostic
+  if(/为什么|怎么用|如何|为何|为啥/.test(text))return null
   const strip=s=>s.trim().replace(/^[“"'「【]|[”"'」】]$/g,'').trim()
   if(/^\/ls$/i.test(text))return {action:'list',query:'.'}
   const list=text.match(/^\/(?:ls|files)\s+(.+)$/i)
@@ -66,28 +136,8 @@ function inspectionIntent(input,items=[]){
   const refs=subject.match(/^\/refs?\s+(?:"([^"]+)"|(\S+))\s+(.+)$/i)
   if(refs)return {action:'refs',scope:refs[1]||refs[2],query:strip(refs[3])}
   const drive=subject.match(/([a-z])\s*盘/i)?.[1]?.toUpperCase()
-  const obs=/\bobs(?:[- ]?studio)?\b/i.test(subject)
   const prevName=basename(previous||last?.paths?.[0])
   const prevFile=!!(last?.file||last?.action==='refs'||/\.[a-z0-9]{1,12}$/i.test(prevName||''))
-  const config=/(配置|场景|引用|用的|用了|使用的|素材|图片源|来源|指向|图像源)/.test(subject)||obs&&/设置|在哪|路径|哪张|标志|图标|图片/.test(subject)
-  if(obs&&!/^(?:启动|运行|解释|分析|总结|介绍|讨论|描述|实现|设计|优化|开发|写)|脚本|代码|教程/.test(subject)&&
-     /缺失|找不到|丢失|失效|缺少|丢了|找不着|缺了|(?:打开|查看|检查|看看).*设置|(?:打开|查看|检查|看看).*场景.*(?:素材|图片|来源)/.test(subject)){
-    const name=subject.match(/(?:^|[^\w.-])([\w.-]+\.[a-z0-9]{1,12})/i)?.[1]||(/logo|标志/i.test(subject)?'logo':/这个|那个|上面|刚才/.test(subject)&&prevFile?prevName:'')
-    return {action:'obs',scope:'OBS',query:name||'场景素材',missing:/缺失|找不到|丢失|失效|缺少|丢了|找不着|缺了/.test(subject)}
-  }
-  if(config&&!/^(?:打开|启动|运行)/.test(subject)){
-    const scopePath=subject.match(/["“]([a-z]:[\\/][^"”]+)["”]|([a-z]:[\\/][^，,。]*?)(?=下的|里的|中的|目录|文件夹|[，,\s])/i)
-    const app=subject.match(/(?:^|在|查找|看看|检查|搜索|查下|查一下|[\s，,])([a-z][\w.+-]{1,36})\s*(?:里|中|内|下)?的?\s*(?:配置|场景|引用|使用|用[的了])/i)
-    const scope=obs?'OBS':scopePath?.[1]||scopePath?.[2]||app?.[1]||(/(?:项目|工作区|当前目录)/.test(subject)?'.':null)
-    const files=[...subject.matchAll(/(?:^|[^\w.-])([\w.-]+\.[a-z0-9]{1,12})(?![\w.-])/gi)]
-    const query=files.at(-1)?.[1]||(/这个|那个|哪个|刚才|上面|上一[个条]|哪张|该文件/.test(subject)&&prevFile?prevName:'')
-    if(scope&&query&&/哪个|哪张|哪一个|哪个文件|看看|查看|查|找|搜|引用|用的|用了|指向|路径|位置|有没有|有这个|在哪|是否|定位|好像|确定|确认/.test(subject)){
-      return {action:'refs',scope,query}
-    }
-    if(obs&&!query&&/这个|那个|哪个|哪张|刚才|素材|图片源|图像源|logo/i.test(subject))
-      return {action:'obs',scope:'OBS',query:/logo/i.test(subject)?'logo':'场景素材'}
-    if(scope&&!query&&/配置(?:文件|目录|路径)?\s*(?:在哪|位置|路径|放在|目录)|(?:列出|查看|找|搜索|定位).*配置(?:文件|目录)?$/.test(subject))return {action:'configs',scope,query:scope}
-  }
   const incomplete=drive&&/^(?:那|那么|看看|看一下|看下|查查|查一下)?\s*[a-z]\s*盘(?:上|里|中)?\s*(?:呢|有没有|有吗|有没|有没有这个|有这个吗)$/i.test(subject)
   if(incomplete)return prevName&&last?.action!=='list'&&last?.action!=='configs'&&prevName!=='场景素材'?{action:'find',drive,query:prevName,file:prevFile,open:false}:{action:'clarify',drive,query:'文件名'}
   const lookup=scopedLookup(subject,drive,prevName,prevFile)
@@ -115,11 +165,57 @@ function inspectionIntent(input,items=[]){
   if(!query||/^(?:当前|本|项目|这个项目|本项目|当前项目|当前工作区|工作区|项目根|当前项目根|根|默认工作区)$/.test(query))query=drive?drive+':\\':'.'
   return {action:'list',query,drive,only:/文件夹和文件|文件和文件夹/.test(cleaned)?'':/(?:子目录|子文件夹|(?:所有|哪些|什么|的)文件夹)$/.test(cleaned)?'dirs':/(?:所有|哪些|什么|的)文件$/.test(cleaned)?'files':''}
 }
+function deniedLookup(log){
+  return log?.kind==='activity'&&log.rows?.some(r=>{
+    const e=r.evidence
+    return ['denied','permission'].includes(e?.diagnostic?.code)||e?.status==='DENIED'||
+      /permission check failed|user denied permission|permission denied|拒绝访问|拒绝了工具调用/i.test(e?.failure||r.detail||'')
+  })
+}
+// After a denial this is a strictly in-memory explanation. Do not turn the
+// transcript into new file reads, clickable targets, shell commands or model input.
+function savedDiagnosis(request,items){
+  const query=request.query.toLowerCase()
+  const same=m=>scopeKey(lookupScope(m))===scopeKey(request.scope)
+  const matches=p=>query==='场景素材'||lookupLeaf(p)===query||!query.includes('.')&&lookupLeaf(p).split('.')[0]===query
+  const prior=items.filter(m=>m.kind==='folder'&&!m.excluded&&!m.old&&!m.savedOnly)
+  const known=prior.findLast(m=>['refs','obs'].includes(m.action)&&same(m)&&m.rows?.some(r=>matches(r.reference)&&r.reference))
+  const refs=known?.rows.filter(r=>r.reference&&matches(r.reference))||[]
+  const lines=['仅依据本会话已有记录，未重新访问文件。']
+  if(known?.at)lines.push('引用记录时间 · '+new Date(known.at).toLocaleString('zh-CN'))
+  for(const r of refs.slice(0,5))lines.push([r.detail,r.reference,r.status].filter(Boolean).join(' · '))
+  const names=new Set(refs.map(r=>lookupLeaf(r.reference)))
+  const hits=prior.findLast(m=>m.file&&(!m.action||m.action==='find')&&!m.approx&&names.has(lookupLeaf(m.query)))
+  const paths=[...(hits?.paths||[]),...(hits?.rows||[]).map(r=>r.path)].filter(p=>names.has(lookupLeaf(p)))
+  if(paths.length)lines.push('上次查到 '+paths.length+' 个同名候选，不能仅凭文件名确认原素材。')
+  if(refs.some(r=>r.status?.includes('不可访问')))lines.push('当时无法区分原文件缺失和访问受限，不能断定文件已被删除。')
+  if(refs.length)lines.push('其他目录的同名文件不一定是原文件。请核对配置中的引用路径。')
+  else lines.push('缺少可核对的引用记录，无法确定原因。可提供来源属性截图或已脱敏的配置路径。')
+  return {message:request.scope+' · 读取受限，未重新检查',hint:lines.join('\n'),rows:[],savedOnly:true}
+}
+function restrictedLookup(request,items){
+  const key=scopeKey(request.scope)
+  if(!key)return false
+  return items.some(m=>{
+    if(m.savedOnly)return scopeKey(lookupScope(m))===key
+    if(!deniedLookup(m))return false
+    const user=items.find(u=>u.kind==='user'&&u.turn===m.turn)
+    const original=user&&referenceLookup(user.text||'',[])
+    return scopeKey(original?.scope)===key||scopeKey(user?.text).includes(key)||
+      m.rows.some(r=>scopeKey(r.evidence?.failure||r.detail).includes(key))
+  })
+}
 function localIntent(text){
-  if(typeof text!=='string'||/[\r\n;&|<>]|https?:|不要|不用工具|删除|重命名|写入|修改|替换|并打开|然后|执行脚本|如何|怎么用|编写|示例代码|实现一个|为什么/.test(text))return null
+  if(unsafeLookup(text))return null
   const row=typeof session==='undefined'?null:session
   const prior=row&&!row.noHistory?(typeof pendingEdit!=='undefined'&&pendingEdit?row.items.slice(0,row.items.findIndex(m=>m.turn===pendingEdit.turn)):row.items):[]
-  return inspectionIntent(text,prior)||(!/[a-z]\s*盘/i.test(text)?folderIntent(text):null)
+  const request=inspectionIntent(text,prior)
+  if(request){
+    if(restrictedLookup(request,row?.items||[]))
+      return {...request,savedOnly:true}
+    return request
+  }
+  return !/[a-z]\s*盘|为什么|如何|为何|为啥/i.test(text)?folderIntent(text):null
 }
 // Offer an explicit, read-only recovery for old failed turns. Re-evaluate only
 // the original user text against the context before that turn, never the model log.
@@ -129,6 +225,10 @@ function localRecovery(item){
   const prompt=session.items[i].text
   const request=inspectionIntent(prompt,session.noHistory?[]:session.items.slice(0,i))
   if(!request||request.open||!['find','obs','refs','configs','list'].includes(request.action))return
+  if(restrictedLookup(request,session.items)||deniedLookup(session.items.find(m=>m.kind==='activity'&&m.turn===item.turn))){
+    if(!request.scope)return
+    return {prompt,request:{...request,savedOnly:true}}
+  }
   return {prompt,request}
 }
 function inspectionLines(item){
@@ -165,7 +265,7 @@ function drawInspection(box,item){
     }
   }
 }
-if(typeof module!=='undefined')module.exports={folderIntent,inspectionIntent,localIntent}
+if(typeof module!=='undefined')module.exports={folderIntent,inspectionIntent,localIntent,savedDiagnosis,deniedLookup}
 function drawFolder(host,item){
   const box=document.createElement('section')
   box.className='dirResult'
@@ -199,13 +299,23 @@ async function runFolder(prompt,request,turn){
   if(!turn){add('user',prompt);clearSentDraft()}
   setBusy(true)
   $('stop').hidden=true
-  $('route').textContent='本机文件搜索 · 不调用模型'
-  const loading=drawFolder($('messages'),{message:'正在本机查找「'+request.query+'」…'})
+  $('route').textContent=request.savedOnly?'仅分析已有记录 · 不访问文件':'本机文件搜索 · 不调用模型'
+  const loading=drawFolder($('messages'),{message:request.savedOnly?'正在整理已有记录…':'正在本机查找「'+request.query+'」…'})
   $('feed').scrollTop=$('feed').scrollHeight
-  const item={kind:'folder',query:request.query,action:request.action,file:!!request.file,at:Date.now(),hiddenTurn:true,turn:current.turn,paths:[],message:'',text:''}
+  const item={kind:'folder',query:request.query,action:request.action,scope:request.scope,drive:request.drive,file:!!request.file,at:Date.now(),hiddenTurn:true,turn:current.turn,paths:[],message:'',text:''}
   let status='local'
   try{
+    if(request.savedOnly){
+      Object.assign(item,savedDiagnosis(request,session.noHistory?[]:session.items))
+      return
+    }
     if(request.action==='clarify'){
+      if(request.scope){
+        item.message='要核对「'+request.scope+'」配置里引用的哪个文件？'
+        item.hint='请提供文件名和扩展名。也可以输入 /refs "配置目录" "文件名"。'
+        delete item.query
+        return
+      }
       item.message='想在 '+request.drive+' 盘查找哪个文件或目录？'
       item.hint='请带上名称，例如「看看 '+request.drive+' 盘有没有 logo.png」。'
       delete item.query

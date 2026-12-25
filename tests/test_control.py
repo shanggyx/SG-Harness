@@ -369,6 +369,113 @@ class Studio(TestCase):
                 with self.assertRaises(ValueError):
                     self.task()
 
+    def test_edit_connection_identity_and_destination(self):
+        k = self.profile("Original", G, remote=True)
+        self.pool.configure(dict(action="audio", id=k))
+        self.pool.configure(dict(action="vision", id=k))
+        self.pool.finish(k, 4321, False)
+        self.pool.configure(dict(action="toggle", id=k))
+        self.pool.configure(dict(action="rules", routes=dict(self.pool.db["routes"],
+            rules=[dict(provider=k, keywords=[], min=0, name="old")])))
+        edit = dict(self.pool.db["custom"][k], action="edit", id=k, name="Renamed", model="new-model", cap=6000, family=X)
+        result = self.app.handle("account", edit)
+        row = result["rows"][k]
+        self.assertEqual((row["name"], row["model"], row["family"], row["remaining"]), ("Renamed","new-model", X, 1679))
+        self.assertTrue(row["disabled"] and row["audio"] and not row["vision"])
+        self.assertEqual(self.pool.keys[k], "secret-marker")
+        self.assertNotIn("secret-marker", json.dumps(result))
+        saved = json.loads(self.pool.path.read_text(encoding="utf-8"))
+        self.assertEqual(saved["routes"]["rules"][0]["provider"], k)
+        self.assertNotIn("secret-marker", str(saved))
+        for change in [dict(name="Codex"), dict(url="https://other.invalid/v1"),
+                       dict(cap=-1), dict(url="http://remote.invalid/v1",key="new")]:
+            with self.assertRaises(ValueError):
+                self.pool.configure(dict(edit, **change))
+            self.assertEqual(self.pool.db["custom"][k], saved["custom"][k])
+            self.assertEqual(self.pool.keys[k], "secret-marker")
+        with patch("control.write_json", side_effect=OSError("disk full")):
+            with self.assertRaises(OSError):
+                self.pool.configure(dict(edit, key="unused", name="Not saved"))
+        self.assertEqual(self.pool.keys[k], "secret-marker")
+        self.pool.configure(dict(edit, url="https://other.invalid/v1", key="replacement"))
+        self.assertEqual(self.pool.keys[k], "replacement")
+        self.assertNotIn("replacement", self.pool.path.read_text(encoding="utf-8"))
+
+    def test_edit_project_account_preserves_source_until_detached(self):
+        with patch("config.BASE_URL", "https://project.invalid/v1"), patch("config.MODEL", "default"), patch("config.API_KEY", "env-only"):
+            self.pool.configure(dict(action="configured"))
+            k = next(iter(self.pool.db["custom"]))
+            change = dict(self.pool.db["custom"][k], action="edit", id=k, name="项目模型", family="review", cap=50000)
+            v = self.app.handle("account", change)
+            self.assertEqual(v["rows"][k]["provider"], "configured")
+            self.assertEqual(v["rows"][k]["name"], "项目模型")
+            self.assertNotIn(k, self.pool.keys)
+            self.assertNotIn("env-only", json.dumps(v))
+            for extra in [dict(model="override"), dict(key="independent"), dict(url="https://other.invalid",detach=True)]:
+                with self.assertRaises(ValueError):
+                    self.pool.configure(dict(change, **extra))
+            v = self.app.handle("account", dict(change, model="override", key="independent",detach=True))
+            self.assertEqual(v["rows"][k]["provider"], "api")
+            self.assertEqual(self.pool.keys[k], "independent")
+            self.assertEqual(connections.config.MODEL, "default")
+            self.assertEqual(connections.config.API_KEY, "env-only")
+
+    def test_edit_native_and_local_accounts(self):
+        self.pool.configure(dict(action="edit", id=C, model="example-id", name="项目实施"))
+        self.assertEqual(self.pool.view()["rows"][C]["name"], "项目实施")
+        self.assertEqual(self.pool.view()["rows"][C]["model"], "example-id")
+        k = self.profile("local-fixture")
+        self.pool.keys[k] = "local-old"
+        change = dict(self.pool.db["custom"][k], action="edit", id=k, url="http://localhost:4444/v1")
+        self.pool.configure(change)
+        self.assertFalse(self.pool.keys[k])
+        with self.assertRaises(ValueError):
+            self.pool.configure(dict(change, url="https://remote.invalid"))
+
+    def test_six_accounts_role_dispatch_and_exact_rule(self):
+        gpt = self.profile("GPT API", C, remote=True)
+        gemini = self.profile("Gemini API", G, remote=True)
+        deepseek = self.profile("DeepSeek API", X, remote=True)
+        self.pool._probe_until = 0
+        with patch("connections.available", return_value=dict(codex=True, agy=True, cursor=True, t3=False)):
+            for prompt, expected in [("实现跨模块任务调度", gpt), ("比较几种实现方案", gemini),
+                                     ("按钮向左对齐", deepseek), ("整理一下缩进", deepseek)]:
+                preview = self.app.preview_task(dict(prompt=prompt))
+                self.assertEqual({row["id"] for row in preview["candidates"]}, {C, G, X, gpt, gemini, deepseek})
+                self.assertEqual(self.app.redeem(preview)["steps"][0]["id"], expected, prompt)
+                self.assertNotIn("secret-marker", json.dumps(preview))
+            routes = dict(self.pool.db["routes"], fallback=gemini, rules=[
+                dict(name="验收", provider=gpt, role="review", min=0, keywords=[]),
+                dict(name="聊天", provider=deepseek, role="chat", min=0, keywords=[]),
+            ])
+            self.pool.configure(dict(action="rules", routes=routes))
+            self.assertEqual(self.task(prompt="你好")["steps"][0]["id"], deepseek)
+            self.assertEqual(self.task(prompt="你好",pin=X)["steps"][0]["id"], X)
+            self.assertEqual(self.task(prompt="继续处理")["steps"][0]["id"], gemini)
+            for question, expected_role in [("客户端升级有什么潜在风险", "review"), ("有没有更好的方法控制费用", "ideas")]:
+                step = self.task(prompt=question)["steps"][0]
+                self.assertEqual(step["role"], expected_role)
+                self.assertTrue(step["readonly"])
+            check = dict(prompt="帮我看看订单模块哪里有问题")
+            preview = self.app.preview_task(check)
+            self.assertIn("SVM", str(preview["reasons"]))
+            self.assertTrue(preview["steps"][0]["readonly"])
+            self.assertEqual(preview["steps"][0]["id"], gpt)
+            self.pool.configure(dict(action="vision", id=gpt))
+            p = self.app.preview_task(dict(check, vision=True))
+            self.assertNotEqual(p["steps"][0]["id"], gpt)
+            self.assertIn("图片", next(c for c in p["candidates"] if c["id"] == gpt)["blocked"])
+            self.pool.finish(gpt, 0, True)
+            self.assertNotEqual(self.task(**check)["steps"][0]["id"], gpt)
+            self.pool.finish(gpt, 100000, False)
+            self.assertNotEqual(self.task(**check)["steps"][0]["id"], gpt)
+            self.pool.configure(dict(action="remove", id=gpt))
+            self.pool.configure(dict(action="remove", id=gemini))
+            self.assertEqual(self.pool.db["routes"]["fallback"], C)
+            self.assertEqual(len(self.pool.db["routes"]["rules"]), 1)
+            with self.assertRaises(ValueError):
+                self.pool.configure(dict(action="rules", routes=routes))
+
     def test_rules_and_hard_gates(self):
         self.profile("c")
         g = self.profile("g", G)
@@ -421,6 +528,20 @@ class Studio(TestCase):
                 "write_file", [s["function"]["name"] for s in client.calls[i]["tools"]]
             )
         self.assertEqual([self.pool.entry(k)["used"] for k in (g, c, x)], [150] * 3)
+
+    def test_local_tool_denial_does_not_penalize_account_or_failover(self):
+        from client_failure import ExecutionFailure
+        key=self.profile("reviewer",G)
+        task=self.task(pin=key)
+        original=time.time()-10
+        self.pool.db["failures"][key]=original
+        failure=ExecutionFailure("denied","agy","调用工具",{})
+        with patch.object(self.app,"execute",side_effect=failure) as run:
+            with self.assertRaises(ExecutionFailure):
+                self.app.dispatch(task,plan_for(task))
+        self.assertEqual(run.call_count,1)
+        self.assertEqual(self.pool.db["failures"][key],original)
+        self.assertEqual(self.app.board.data["jobs"][0]["stages"][0]["failure_code"],"denied")
 
     def test_no_failover_after_failure(self):
         self.profile("c")

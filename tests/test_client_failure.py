@@ -42,6 +42,67 @@ class ClientFailureTests(unittest.TestCase):
         events.accept(json.dumps(dict(event="step_update", step_update=step)))
         self.assertEqual(events.trace.tool_errors, 0)
 
+    def test_mixed_reads_dont_hide_denial(self):
+        log = []
+        client = ClientEvents("agy", lambda *args:log.append(args))
+        errors = ["permission check failed for read_file: user denied permission"] * 3 + [None, "file does not exist"]
+        for i, error in enumerate(errors, 2):
+            step = dict(state="ERROR" if error else "DONE", step_index=i, step_type="tool",
+                        tool_name="read_file", tool_info={"error":error, "parameters":{"path":f"demo/{i}.json"}})
+            client.accept(json.dumps(dict(event="step_update",step_update=step)))
+        self.assertTrue(client.trace.denied)
+        self.assertEqual([x[1]["evidence"].get("problem") for x in log],
+                         ["denied"]*3+[None,"missing_file"])
+        client.accept(json.dumps(dict(event="result",result=dict(status="SUCCESS",response="",
+            usage=dict(input_tokens=14101,output_tokens=1418,thinking_tokens=1222),denied_actions=[{}]))))
+        with self.assertRaises(ExecutionFailure) as caught:
+            connections.agy_result(client.last,client.emit,client.trace)
+        d=caught.exception.diagnostic
+        self.assertEqual(d["code"],"denied")
+        self.assertFalse(caught.exception.retry)
+        self.assertEqual([d["facts"][k] for k in ("工具拒绝访问","工具成功","文件不存在","首个拒绝步骤","denied_actions")],[3,1,1,2,1])
+        self.assertNotIn("demo/",str(d))
+        self.assertIn("结果判定",d["facts"])
+
+    def test_standalone_refusal_latches(self):
+        client=ClientEvents("agy",lambda *_:None)
+        client.accept(json.dumps(dict(event="tool_result",name="read_file",error="permission check failed")))
+        self.assertTrue(client.trace.denied)
+        self.assertFalse(client.trace.failure("network").retry)
+
+    def test_denied_even_with_body_is_not_handed_off(self):
+        events=[]
+        frame=dict(event="result",result=dict(status="SUCCESS",response="partial",denied_actions=[{}]))
+        with self.assertRaises(ExecutionFailure) as caught:
+            connections.agy_result(json.dumps(frame),lambda *args:events.append(args))
+        self.assertEqual(caught.exception.diagnostic["code"],"denied")
+        self.assertEqual(events[-1][1]["evidence"]["speech"],"partial")
+
+    def test_live_denial_stops_client_without_retry(self):
+        proc=Mock()
+        proc.poll.return_value=None
+        proc.returncode=1
+        stop=Mock()
+        stop.wait.return_value=False
+        def pump(*args,**kwargs):
+            if not kwargs.get("final"):
+                live.events.accept(json.dumps(dict(event="step_update",step_update=dict(
+                    step_index=1,step_type="tool",tool_name="read_file",state="ERROR",
+                    tool_info={"error":"user denied permission for read_file"}))))
+        def connect(stream,events):
+            live.events=events
+            return live
+        live=Mock()
+        live.pump.side_effect=pump
+        with patch("connections.command",return_value=["agy"]),patch("connections.readonly_inventory",return_value=[]), \
+             patch("tools.WorkspaceProcess",return_value=proc) as spawn,patch("activity.LiveOutput",side_effect=connect), \
+             patch("tools._kill_tree") as kill,patch("tools._wait_after_kill"):
+            with self.assertRaises(ExecutionFailure) as caught:
+                connections.run_cli("agy","inspect",".",True,stop,lambda *_:None)
+        kill.assert_called_once_with(proc)
+        self.assertEqual(spawn.call_count,1)
+        self.assertEqual(caught.exception.diagnostic["code"],"denied")
+
     def test_categories(self):
         for signal, expected in [("Eligibility check failed", "eligibility"), ("unexpected status 401", "login"), ("HTTP 403", "permission"),
                                  ("HTTP/1.1 429", "limit"), ("HTTP 503", "service"),

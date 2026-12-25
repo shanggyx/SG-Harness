@@ -130,7 +130,7 @@ function consent(title,text,label,destructive=false){
   return new Promise(resolve=>d.onclose=()=>{if(d.returnValue==='files')explorer.open();resolve(d.returnValue==='yes')})
 }
 function toast(text){
-  const host=document.querySelector('dialog:modal')||document.body
+  const host=document.activeElement?.closest('dialog:modal')||document.querySelector('dialog:modal')||document.body
   host.append($('toast'))
   $('toast').textContent=text
   $('toast').hidden=false
@@ -339,17 +339,24 @@ function show(kind,text,source,attachments,target,item){
     const log=session.items.find(m=>m.turn===item.turn&&m.kind==='activity')
     const failure=log?.rows.findLast(r=>r.state==='error')
     if(failure){
+      const reads=readSummary(log.rows)
+      if(reads&&deniedLookup(log)){
+        text=reads+'。部分访问被拒绝，未完成核查。'
+        div.textContent=text
+      }
       const details=actElement(div,'button','failureLink','查看详情')
       details.type='button'
       details.onclick=()=>inspectActivity(log,failure)
       const recovery=localRecovery(item)
       if(recovery){
-        const retry=actElement(div,'button','failureLink','在本机重新查找')
+        const retry=actElement(div,'button','failureLink',recovery.request.savedOnly?'用已有记录分析':'在本机重新查找')
         retry.type='button'
         retry.onclick=()=>{
           if(!ready||running||pendingEdit||switchingChat||window.uploading||queuedAssets.length||outbox.queued||$('input').value.trim()||!session.items.includes(item)||session.projectKey!==projectKey)
             return toast('请先完成当前输入或任务')
-          return runFolder(recovery.prompt,recovery.request)
+          const next=localRecovery(item)
+          if(!next)return toast('当前记录不足，未重新执行')
+          return runFolder(next.prompt,next.request)
         }
       }
     }
@@ -791,7 +798,7 @@ function update(){
   if(running)return
   const lookup=!queuedAssets.length&&localIntent(prompt)
   if(lookup){
-    const label={obs:'只读核对 OBS 场景素材',list:'只读列目录',refs:'只读查配置引用',configs:'查找配置文件'}[lookup.action]||'本机文件搜索'
+    const label=lookup.savedOnly?'仅分析已有记录':{obs:'只读核对 OBS 场景素材',list:'只读列目录',refs:'只读查配置引用',configs:'查找配置文件'}[lookup.action]||'本机文件搜索'
     $('route').textContent=label+' · 不调用模型'
     $('route').title=[lookup.drive&&lookup.drive+' 盘',lookup.scope,lookup.query].filter(Boolean).join(' · ')
     return

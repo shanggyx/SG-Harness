@@ -25,6 +25,7 @@ experiments/suite/data/*
 
 README.local.md
 experiments/*
+!experiments/train_router.py
 !experiments/intent_cases.json
 !experiments/live.py
 benchmarks/
