@@ -13,17 +13,20 @@ from urllib.parse import urlsplit
 import config
 import attachments
 import connections
+
+# Start PATH probes while importing the rest of the desktop engine.
+if __name__ == "__main__":
+    from concurrent.futures import ThreadPoolExecutor
+    _discovery = ThreadPoolExecutor(max_workers=1)
+    _clients = _discovery.submit(connections.available)
 from dispatch import Dispatch
 from control import Board
 from telemetry import BudgetExceededError, TelemetryTracker
 from checkpoint import RunCheckpoint, RunPaused, RunPreempted, TERMINAL_STATUSES
-from harness import HarnessV3
-from profiles import get_profile
 from router import ExecutionPlan, route_task
 from routerlab.conversation import conversation_only
 from run_context import RunContext, bind_run
 from server import WorkbenchRuntime
-import tools
 
 OUTPUT_LOCK = threading.Lock()
 
@@ -140,6 +143,7 @@ class Desktop(Dispatch, WorkbenchRuntime):
             send(event=event_type, data=payload, **({"sessionId": self.session_id} if hasattr(self, "session_id") else {}))
 
     def offline(self, prompt):
+        import tools
         parts = prompt.strip().split(maxsplit=1)
         cmd = parts[0].lower()
         arg = parts[1] if len(parts) > 1 else ""
@@ -306,12 +310,15 @@ class Desktop(Dispatch, WorkbenchRuntime):
                 )
                 try:
                     with bind_run(ctx):
+                        import tools
                         result = tools.delegate_task(prompt, "reviewer")
                         if not result or result.startswith(("[error]", "[sub-agent")):
                             raise ValueError("子任务没有返回完整结果")
                     return "completed_unverified"
                 finally:
                     data["_debit"] = tracker.total_tokens
+            from harness import HarnessV3
+            from profiles import get_profile
             runner = HarnessV3(
                 get_profile(plan.profile_name),
                 plan,
@@ -452,7 +459,8 @@ class Desktop(Dispatch, WorkbenchRuntime):
             for r in data["saved"]:
                 k = r["routerId"]
                 item = self.pool.db["custom"].get(k)
-                if item and all(item[x] == r[x] for x in ("provider", "url", "model")):
+                if (item and all(item[x] == r.get(x) for x in ("provider", "model"))
+                        and item["url"].rstrip("/") == r.get("url", "").rstrip("/")):
                     self.pool.keys[k] = r["key"]
             return True
         if op == "plan":
@@ -496,7 +504,8 @@ class Desktop(Dispatch, WorkbenchRuntime):
                 raise ValueError("目录不存在")
             if self.active_workspace != ws:
                 if not hasattr(self, "project_busy") or not self.project_busy(self.active_workspace):
-                    tools.stop_dev_server(self.active_workspace)
+                    if 'tools' in sys.modules:
+                        sys.modules['tools'].stop_dev_server(self.active_workspace)
                 board = self.board_for(ws) if hasattr(self, "board_for") else Board(self.home, ws)
                 self.active_workspace = ws
                 self.board = board
@@ -584,6 +593,7 @@ class Desktop(Dispatch, WorkbenchRuntime):
         if op == "start":
             return self.launch(data)
         if op == "previewInfo":
+            import tools
             command = tools.auto_detect_preview_command(self.active_workspace, 5173)
             return dict(available=bool(command), workspace=str(self.active_workspace),
                         kind="开发服务" if command and command.startswith("npm") else "静态网页")
@@ -601,6 +611,8 @@ if __name__ == "__main__":
     sys.stdout.reconfigure(encoding="utf8")
     from session_hub import SessionHub
     desk = Desktop(Path(sys.argv[1]))
+    desk.pool._discovery = _clients
+    _discovery.shutdown(wait=False)
     hub = SessionHub(desk, send, public_error, conversation_only)
     for line in sys.stdin:
         request = json.loads(line)
@@ -612,5 +624,6 @@ if __name__ == "__main__":
         except Exception as exc:
             send(id=request["id"], error=public_error(exc))
     hub.close()
-    for workspace in hub.boards:
-        tools.stop_dev_server(workspace)
+    if 'tools' in sys.modules:
+        for workspace in hub.boards:
+            sys.modules['tools'].stop_dev_server(workspace)

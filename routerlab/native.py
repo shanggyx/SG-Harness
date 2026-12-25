@@ -28,7 +28,7 @@ def agy_limits():
         [exe, "usage", "--json"],
         capture_output=True,
         stdin=subprocess.DEVNULL,
-        timeout=22,
+        timeout=10,
         check=True,
         creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
     )
@@ -59,3 +59,64 @@ def agy_limits():
     if not out:
         raise ValueError("quota unavailable")
     return out
+
+
+def codex_windows(result):
+    limits = (result.get("rateLimitsByLimitId") or {}).get("codex") or result.get("rateLimits") or {}
+    windows = []
+    for name in ("primary", "secondary"):
+        bucket = limits.get(name) or {}
+        used = bucket.get("usedPercent")
+        if type(used) not in (int, float) or not 0 <= used <= 100:
+            continue
+        minutes = bucket.get("windowDurationMins")
+        caption = {10080: "每周", 1440: "每日", 300: "5 小时"}.get(minutes)
+        windows.append(dict(id=name, label=caption or (f"{minutes} 分钟" if minutes else name),
+                            percent=round(100-used, 2), reset=epoch(bucket.get("resetsAt")),
+                            at=int(time.time())))
+    if not windows:
+        raise ValueError("Codex 未返回订阅额度")
+    return windows
+
+
+def codex_limits():
+    """Use the CLI's own login. No token files, prompts or model turns."""
+    import threading
+    from connections import locate
+    exe, _ = locate("codex")
+    if not exe:
+        raise FileNotFoundError
+    with subprocess.Popen(
+        [exe, "app-server", "--listen", "stdio://"], stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+    ) as proc:
+        def send(method, **params):
+            proc.stdin.write((json.dumps(dict(method=method, **params)) + "\n").encode())
+            proc.stdin.flush()
+
+        def request(i, method, **params):
+            send(method, id=i, params=params)
+            for line in proc.stdout:
+                response = json.loads(line)
+                if response.get("id") == i and "method" not in response:
+                    if response.get("error"):
+                        raise RuntimeError("Codex CLI 未返回额度")
+                    return response.get("result") or {}
+            raise TimeoutError
+
+        deadline = threading.Timer(10, proc.kill)
+        deadline.start()
+        try:
+            request(1, "initialize", clientInfo=dict(name="sg_harness", title="SG Harness", version="1.0"))
+            send("initialized")
+            try:
+                reply = request(2, "account/rateLimits/read")
+            except RuntimeError:
+                request(3, "account/read", refreshToken=False)
+                reply = request(4, "account/rateLimits/read")
+            return codex_windows(reply)
+        finally:
+            deadline.cancel()
+            if proc.poll() is None:
+                proc.kill()

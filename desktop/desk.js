@@ -514,6 +514,20 @@ $('save').onclick=async()=>{
   await load()
   toast('已保存 '+path)
 }
+async function newChatIn(path){
+  if(!ready||!canLeave())return toast('请先完成当前操作')
+  switchingChat=true
+  try{
+    await load(path,null,true)
+    reset()
+  }catch(e){failed(e)}
+  finally{
+    switchingChat=false
+    update()
+    focusComposer()
+    if(queuedChat){const next=queuedChat;queuedChat=null;await switchChat(next)}
+  }
+}
 $('new').onclick=()=>{if(ready&&canLeave())reset()}
 $('folder').onclick=async()=>{
   if(!ready||!canLeave())return
@@ -646,7 +660,7 @@ $('options').onsubmit=async e=>{
   if(nativeID&&!/^[a-zA-Z0-9][a-zA-Z0-9._/-]{0,99}$/.test(nativeID))return toast('请检查客户端模型 ID')
   if(permission==='full'&&(provider!==conn.provider||nativeID!==(conn.model||'')))permission='default'
   const pinned=$('routerPin').selectedOptions[0]
-  if(provider==='router'&&pinned?.disabled)return toast('指定账号不可用，请先解锁或切换账号')
+  if(provider==='router'&&pinned?.disabled)return toast('指定账号不可用，请先检查密钥或切换账号')
   if(['api','local'].includes(provider)&&$('key').value.trim()){
     const data={provider,url:$('url').value.trim(),model:$('model').value.trim(),key:$('key').value.trim()}
     try{savedModels=await call('saveModel',data)}catch(err){failed(err);return}
@@ -841,7 +855,7 @@ async function submit(prompt,resume=false,ticket=null,goalRun=null,queued=null){
     const row=lastView?.rows[conn.pin]
     if(row?.locked){
       $('quota').click()
-      return toast('请先解锁指定账号 · '+row.name)
+      return toast('请先保存指定账号的密钥 · '+row.name)
     }
   }
   if(!local&&provider==='offline')return $('models').click()
@@ -861,10 +875,6 @@ async function submit(prompt,resume=false,ticket=null,goalRun=null,queued=null){
     catch(e){failed(e);return}
     finally{window.uploading=false;setBusy(false)}
   }
-  if(!session.items.length&&!session.renamed){
-    session.title=chatTitle(prompt.slice(0,34),session)
-    $('title').textContent=session.title
-  }
   const revision=pendingEdit?priorVersion(session,pendingEdit.turn):null
   const turn=crypto.randomUUID()
   const view=local||resume||ticket||goalRun?null:planHistory(prompt,revision?{...revision,journal:revision.entries}:session)
@@ -883,6 +893,7 @@ async function launchTurn(row,task,option){
   const {prompt,turn,view,assetInputs,attachments,revision,queued,local,provider,resume,ticket,goalRun}=task
   const {connection,mode,permission,readonly}=option
   if(liveRuns.has(row))throw Error('该会话正在执行')
+  if(!revision&&!goalRun&&!resume)autoTitle(row,prompt)
   delete row.draftOnly
   const stats={provider,goal:goalRun?.id,source:workerName(provider,provider==='configured'?info.model:connection.model),
     at:Date.now(),autoDispatch:provider==='router'&&!ticket&&!connection.pin,contextTurns:row.noHistory?0:view?.total||0,historyRaw:row.noHistory?0:view?.raw||0,historyTokens:view?.used||0,compressed:view?.compressed||0,turn,hiddenTurn:!!(row.noHistory||local||resume||ticket),
@@ -1137,6 +1148,7 @@ async function init(){
   if(queuedChat){const next=queuedChat;queuedChat=null;await switchChat(next)}
   $('health').textContent='本地引擎就绪'
   $('health').parentNode.classList.add('ok')
+  syncQuota()
 }
 init().catch(e=>{document.body.classList.remove('opening','previewHistory');$('health').textContent='启动失败';failed(e)})
 

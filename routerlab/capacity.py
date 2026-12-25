@@ -1,6 +1,6 @@
-"""Retrieve T3's authorized provider limits using local, short-lived, read-only RPC."""
+"""Read quotas via independent local CLIs and optional T3 RPC."""
 
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 import json
 import math
@@ -11,7 +11,7 @@ import subprocess
 import threading
 import time
 
-from .native import agy_limits, epoch
+from .native import agy_limits, codex_limits, epoch
 
 HOME = Path(os.getenv("T3CODE_HOME") or Path.home() / ".t3")
 C, X, G = "codex", "cursor", "antigravity-cli"
@@ -29,7 +29,7 @@ def session(*args):
         [exe, "auth", "session", *args],
         stdin=subprocess.DEVNULL,
         capture_output=True,
-        timeout=13,
+        timeout=5,
         creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
     )
     if result.returncode:
@@ -125,7 +125,7 @@ def t3_limits():
                         )
                     )
                 )
-                response = json.loads(ws.recv(timeout=14))
+                response = json.loads(ws.recv(timeout=4))
                 if (
                     str(response.get("requestId")) != str(i)
                     or response.get("exit", {}).get("_tag") != "Success"
@@ -171,40 +171,44 @@ def t3_limits():
                 pass  # one-minute expiration if the server exited
 
 
-def agy_windows():
-    # A transient network failure should not discard both Gemini buckets.
-    try:
-        return agy_limits()
-    except (subprocess.CalledProcessError, ValueError):
-        time.sleep(1)
-        return agy_limits()
+def read(publish=None):
+    """Publish immutable snapshots while slower providers are still running."""
+    providers = {}
+    native = {}
+    jobs = {C: codex_limits, G: agy_limits}
+    if (HOME / "userdata/server-runtime.json").is_file():
+        jobs["t3"] = t3_limits
+    pending = set(jobs)
 
+    def snapshot():
+        combined = {**providers, **native}
+        waiting = [k for k in AGENTS if k in pending or ("t3" in pending and k not in native)]
+        return dict(providers=combined, pending=waiting, notes=[], at=int(time.time()))
 
-def read():
-    notes = []
-    with ThreadPoolExecutor(max_workers=2) as pool:
-        t3 = pool.submit(t3_limits)
-        agy = pool.submit(agy_windows)
-        try:
-            providers = t3.result()
-        except Exception as err:
-            providers = {}
-            notes.append("T3 额度读取失败 · " + type(err).__name__)
-        try:
-            windows = [
-                dict(
-                    w,
-                    id="gemini" if w["name"].startswith("Gemini") else "3p",
-                    label=w["name"],
-                )
-                for w in agy.result()
-            ]
-            a = providers.setdefault(G, dict(ready=None, models={}))
-            if not a.get("windows"):
-                a.update(source="agy", windows=windows)
-        except Exception:
-            notes.append("Gemini 额度未返回")
-    return dict(providers=providers, notes=notes, at=int(time.time()))
+    if publish:
+        publish(snapshot())
+    with ThreadPoolExecutor(max_workers=3) as pool:
+        futures = {pool.submit(job): agent for agent, job in jobs.items()}
+        for done in as_completed(futures):
+            agent = futures[done]
+            pending.remove(agent)
+            try:
+                data = done.result()
+                if agent == "t3":
+                    providers = data
+                elif agent == C:
+                    native[C] = dict(ready=True, models={}, source="Codex CLI", windows=data)
+                else:
+                    windows = [dict(w, id="gemini" if w["name"].startswith("Gemini") else "3p",
+                                    label=w["name"]) for w in data]
+                    native[G] = dict(ready=True, models={}, source="agy", windows=windows)
+            except Exception:
+                # No raw CLI output (it may contain account details). Each card
+                # reports its own missing source or the time of the cached data.
+                pass
+            if publish:
+                publish(snapshot())
+    return snapshot()
 
 
 class Cache:
@@ -214,27 +218,29 @@ class Cache:
         self.busy = False
 
     def load(self):
-        try:
-            fresh = read()
-            with self.lock:
-                for agent, last in self.data["providers"].items():
-                    if not last.get("windows"):
-                        continue
-                    item = fresh["providers"].setdefault(
-                        agent, {"ready": None, "models": {}}
+        previous = self.data["providers"]
+
+        def publish(fresh):
+            for agent, last in previous.items():
+                if not last.get("windows"):
+                    continue
+                item = fresh["providers"].get(agent, {"ready": None, "models": {}})
+                if not item.get("windows"):
+                    fresh["providers"][agent] = dict(
+                        item, windows=last["windows"], source=last["source"], cached=True
                     )
-                    if not item.get("windows"):
-                        item.update(
-                            windows=last["windows"], source=last["source"], cached=True
-                        )
+            with self.lock:
                 self.data = fresh
+
+        try:
+            read(publish)
         finally:
             with self.lock:
                 self.busy = False
 
     def get(self, force=False):
         with self.lock:
-            if not self.busy and time.time() - self.data["at"] > (30 if force else TTL):
+            if not self.busy and time.time() - self.data["at"] > (5 if force else TTL):
                 self.busy = True
                 threading.Thread(target=self.load, daemon=True).start()
             return dict(self.data, busy=self.busy)
@@ -277,6 +283,7 @@ def relevant(agent, model, data, now):
     source = a.get("source", "未知") + (" · 上次成功读取" if a.get("cached") else "")
     return dict(
         source=source,
+        pending=agent in data.get("pending", AGENTS if data.get("busy") else ()),
         blocked=reason,
         windows=valid,
         known=bool(valid),

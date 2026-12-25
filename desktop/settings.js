@@ -136,6 +136,10 @@ async function checkBuild(manual=false){
     sgOffer=await call('checkUpdates')
     offeredVersion=sgOffer?.version
     $('fullUpdate').hidden=!sgOffer?.incremental
+    if(offeredVersion){
+      $('installUpdate').textContent=(sgOffer.incremental?'增量更新':'完整安装')+' · '+sizeUpdate(sgOffer.bytes)
+      if(sgOffer.incremental)$('fullUpdate').textContent='完整安装 · '+sizeUpdate(sgOffer.fullBytes)
+    }
     $('updateStatus').textContent=offeredVersion?'可升级至 v'+offeredVersion+' · '+(sgOffer.incremental?'增量更新':'完整更新')+' · '+sizeUpdate(sgOffer.bytes)+(sgOffer.incremental?'，节省 '+(100*(1-sgOffer.bytes/sgOffer.fullBytes)).toFixed(2)+'%':''):'已是最新版本 · '+new Date().toLocaleString()
     $('installUpdate').hidden=!offeredVersion
     $('releaseTag').textContent=offeredVersion?'有新版本':'v'+harnessReleases[0].version

@@ -302,7 +302,9 @@ class Pool:
         # The desktop and quota panel share the same short-lived installation
         # snapshot. Run/login still resolve their executable at invocation.
         if time.monotonic() >= getattr(self, "_probe_until", 0):
-            self._installed = connections.available()
+            pending = getattr(self, "_discovery", None)
+            self._discovery = None
+            self._installed = pending.result() if pending else connections.available()
             self._probe_until = time.monotonic() + 15
         return self._installed
 
@@ -335,7 +337,7 @@ class Pool:
             left = item["cap"] - e["used"] if item["cap"] else None
             locked = item["provider"] == "api" and not self.keys.get(k)
             blocked = (
-                "请重新输入密钥"
+                "请为当前账户保存 API 密钥"
                 if locked
                 else (
                     "异常退出，请核对用量"

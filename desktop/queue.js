@@ -96,7 +96,7 @@ function setupOutbox(){
     selections.set(session,selectionForChat())
     if(!session.items.length){
       session.draftOnly=true
-      if(!session.renamed)session.title=$('title').textContent=chatTitle(text.slice(0,34)||'定时消息',session)
+      if(session.waiting.length===1)autoTitle(session,text||'定时消息')
     }
     window.queuedAssets=[]
     clearSentDraft()

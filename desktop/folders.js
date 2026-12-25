@@ -45,7 +45,7 @@ function drawFolder(host,item){
 }
 async function runFolder(prompt,request,turn){
   delete session.draftOnly
-  if(!session.items.length&&!session.renamed)session.title=$('title').textContent=chatTitle(prompt.slice(0,34),session)
+  autoTitle(session,prompt)
   current={local:true,hiddenTurn:true,turn:turn||crypto.randomUUID(),provider:'offline',at:Date.now()}
   if(!turn){add('user',prompt);clearSentDraft()}
   setBusy(true)

@@ -304,6 +304,12 @@ document.addEventListener('submit',async e=>{
     return loginPage()
   }
   window.profile=sessionInfo
+  // In production, read the bundle in parallel with the signed-in user's index.
+  if(typeof workbenchFiles==='undefined'){
+    const preload=document.createElement('link')
+    preload.rel='preload';preload.as='script';preload.href='workbench.js'
+    document.head.append(preload)
+  }
   const data={}
   document.body.className='unlocked opening'
   const engine=call('info')

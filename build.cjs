@@ -53,7 +53,17 @@ const combined=filesInOrder.map(file=>fs.readFileSync(path.join(web,file),'utf8'
 require('node:vm').createScript(combined)
 fs.writeFileSync(path.join(web,'workbench.js'),combined)
 const index=path.join(web,'index.html')
-fs.writeFileSync(index,fs.readFileSync(index,'utf8').replace('<script defer src="workbench-files.js"></script>',''))
+// Preserve stylesheet order and relative asset URLs. The math stylesheet
+// lives in its own folder and retains its own relative font paths.
+const html=fs.readFileSync(index,'utf8').replace('<script defer src="workbench-files.js"></script>','')
+let styleIndex=0
+const styles=html.replace(/(?:<link rel="stylesheet" href="[\w-]+\.css">\s*)+/g,group=>{
+  const bundle='layout-'+(++styleIndex)+'.css'
+  const contents=Array.from(group.matchAll(/href="([^"]+)"/g),m=>fs.readFileSync(path.join(web,m[1]),'utf8'))
+  fs.writeFileSync(path.join(web,bundle),contents.join('\n'))
+  return '<link rel="stylesheet" href="'+bundle+'">\n'
+})
+fs.writeFileSync(index,styles)
 readerAssets(path.join(dest,'desktop'))
 for(const name of ['koffi','@koromix/koffi-win32-x64']){
   const own=path.resolve(__dirname,'node_modules',name)

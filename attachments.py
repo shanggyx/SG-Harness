@@ -4,7 +4,6 @@ import io
 import json
 import re
 import stat
-import zipfile
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass, field
@@ -79,6 +78,7 @@ def office(z, entries, ext):
 
 
 def archive(raw, ext):
+    import zipfile
     with zipfile.ZipFile(io.BytesIO(raw)) as z:
         entries = checked_entries(z)
         if ext in {"docx", "xlsx", "pptx"}:
@@ -165,6 +165,7 @@ class Bundle:
 
 
 def prepare(items):
+    import zipfile
     if not isinstance(items, list) or len(items) > 9:
         raise ValueError("最多 9 个附件")
     bundle = Bundle()

@@ -40,12 +40,9 @@ from uuid import uuid4
 
 import config
 import ports
-import tools
 from checkpoint import RunCheckpoint, RunPaused, RunPreempted, TERMINAL_STATUSES
-from harness import HarnessV3, _runtime_settings
 from run_context import RunContext, bind_run
 from memory import MemoryStore
-from profiles import get_profile, list_profiles
 from protocol import MessageBus
 from router import ExecutionPlan, route_task
 
@@ -390,6 +387,9 @@ class WorkbenchRuntime:
                 raise
 
     def _start_run(self, payload: dict, continue_run: bool) -> dict:
+        import tools
+        from harness import HarnessV3, _runtime_settings
+        from profiles import get_profile
         settings = _runtime_settings()
         prompt = str(payload.get("prompt") or "").strip()
         mode = str(payload.get("mode") or config.HARNESS_MODE)
@@ -521,6 +521,7 @@ class WorkbenchRuntime:
         workspace: Path | None = None,
     ) -> dict:
         ws = (workspace or self.active_workspace).resolve()
+        import tools
         raw = tools.start_preview_server(start_command=command or None, preferred_port=preferred_port,
                                          startup_wait=6, workspace=ws)
 
@@ -531,6 +532,7 @@ class WorkbenchRuntime:
         return info
 
     def stop_preview(self) -> dict:
+        import tools
         msg = tools.stop_dev_server(self.active_workspace)
         info = tools.get_preview_server_info(self.active_workspace)
         self.emit("preview.stopped", {"message": msg, **info})
@@ -540,6 +542,8 @@ class WorkbenchRuntime:
     # Status snapshot
     # ------------------------------------------------------------------
     def status(self) -> dict:
+        import tools
+        from harness import _runtime_settings
         ws = self.active_workspace.resolve()
         cp = RunCheckpoint(ws).load()
         bus_state = MessageBus(ws)._read_state() if (ws / ".harness" / "state.json").exists() else {}
@@ -583,6 +587,8 @@ class WorkbenchHTTPServer(ThreadingHTTPServer):
 
 
 def _make_handler(rt: WorkbenchRuntime):
+    import tools
+    from profiles import list_profiles
     class Handler(BaseHTTPRequestHandler):
         protocol_version = "HTTP/1.1"
 
@@ -838,6 +844,7 @@ def run_server(port: int | None = None, workspace: str | None = None) -> None:
         print("\nShutting down Harness v2 Workbench...", flush=True)
     finally:
         httpd.server_close()
+        import tools
         tools.stop_dev_server(runtime.active_workspace)
 
 

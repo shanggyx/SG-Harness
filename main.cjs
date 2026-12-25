@@ -230,6 +230,13 @@ async function installUpdate(version,full){
     throw error
   }
 }
+function requestWorker(op,data){
+  return new Promise((resolve,reject)=>{
+    const id=++n
+    pending.set(id,{resolve,reject})
+    worker.stdin.write(JSON.stringify({id,op,data})+'\n')
+  })
+}
 async function serve(op,data){
   if(op==='restoreKeys')throw Error('仅允许启动时恢复')
   if(op==='savedModels')return secrets.list(accounts)
@@ -361,17 +368,26 @@ async function serve(op,data){
     data=task
     busy++
   }
-  return new Promise((resolve,reject)=>{
-    const id=++n
-    pending.set(id,{resolve,reject})
-    worker.stdin.write(JSON.stringify({id,op,data})+'\n')
-  }).then(result=>{
+  if(op==='account'&&data.action==='unlock'&&data.reuseDirect){
+    const entry=(await requestWorker('accounts',{})).rows[data.id]
+    const saved=entry?.locked&&secrets.list(accounts).find(r=>r.provider===entry.provider&&
+      r.url===entry.url.replace(/\/+$/,'')&&r.model===entry.model)
+    if(!saved)throw Error('未找到匹配的直连密钥')
+    data={...data,key:secrets.lookup(accounts,saved)}
+  }
+  return requestWorker(op,data).then(async result=>{
     if(op==='account'){
       if(['forget','remove'].includes(data.action))secrets.remove(accounts,data.id)
       if(['unlock','add'].includes(data.action)&&data.key?.trim()){
         const entry=data.action==='add'?Object.values(result.rows).find(r=>r.url&&r.name===data.name.trim()&&r.provider===data.provider):result.rows[data.id]
         if(!entry)throw Error('未找到对应账号，密钥未保存')
-        secrets.put(accounts,{...entry,key:data.key},entry.id)
+        try{
+          secrets.put(accounts,{...entry,key:data.key},entry.id)
+          if(!secrets.router(accounts).some(r=>r.routerId===entry.id&&r.key===data.key.trim()))throw Error()
+        }catch{
+          await requestWorker('account',{action:'forget',id:entry.id})
+          throw Error('未能将密钥写入本机账户，请检查存储空间后重新保存')
+        }
       }
     }
     return result

@@ -110,6 +110,7 @@ function createChatSidebar(state){
       const button=btn(menu,id,label,()=>{menu.hidePopover();fn()},glyph)
       button.append(label)
     }
+    action('newHere',group?'新建会话':'在此项目新建会话','SquarePen',()=>newChatIn(row.workspace))
     action('copyAbsolute','复制绝对路径','Copy',()=>copyAbsolute(row.workspace,group?null:row))
     if(group){
       action('copyRelative','复制相对路径','Copy',()=>copyLocation(row.workspace))

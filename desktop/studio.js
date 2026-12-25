@@ -19,7 +19,7 @@ function drawMeter(card,a,view,mini){
     el(head,'b',windows.length?windows[0].percent.toFixed(2)+'%':'—')
   }
   if(!windows.length&&!a.url){
-    const message=a.stale?'数据已过期，等待更新':view.busy?'正在同步额度…':profile.smoke?'隔离测试 · 未读取':a.blocked||({cursor:'T3 未返回当前用量池',codex:'T3 未返回订阅窗口','antigravity-cli':'T3 和 agy 均未返回额度'})[a.family]||'客户端未返回额度'
+    const message=a.stale?'数据已过期，等待更新':a.pending?'正在同步额度…':profile.smoke?'隔离测试 · 未读取':a.blocked||({cursor:'Cursor 额度需连接 T3 并启用相应用量池',codex:'Codex CLI 未返回额度，请检查订阅登录或稍后刷新','antigravity-cli':'agy 未返回额度，请检查客户端登录'})[a.family]||'客户端未返回额度'
     el(card,mini?'small':'p',message)
   }
   for(const w of mini?windows.slice(0,1):windows){
@@ -41,7 +41,7 @@ function paintMeters(view){
     const button=action($('meters'),'',()=>$('quota').click(),'')
     drawMeter(button,a,view,true)
   }
-  if(!profile.smoke)quotaTimer=setTimeout(syncQuota,view.busy?1500:185000)
+  if(!profile.smoke)quotaTimer=setTimeout(syncQuota,view.busy?420:185000)
 }
 async function syncQuota(){
   clearTimeout(quotaTimer)
@@ -50,13 +50,12 @@ async function syncQuota(){
     const view=await call('accounts',{refresh:!profile.smoke&&!lastView})
     lastView=view
     paintMeters(view)
-    if($('studio').open&&!$('accountPage').hidden)renderAccounts(view)
+    if($('studio').open&&!$('accountPage').hidden)renderAccounts(view,true)
   }catch(e){
     if(!running)$('meters').textContent='额度同步失败 · '+e.message
     quotaTimer=setTimeout(syncQuota,30000)
   }
 }
-syncQuota()
 const fmtTime=stamp=>new Date(1000*stamp).toLocaleString()
 const taskState=s=>states[s]||({interrupted:'中断待核对',returned:'已返回',incomplete:'未完成',running:'执行中'})[s]||s
 function el(parent,tag,text='',css=''){
@@ -291,7 +290,7 @@ async function account(action,id,extra={}){
 }
 $('includeConfig').onclick=()=>account('configured',null)
 $('refreshQuota').onclick=async()=>renderAccounts(await call('accounts',{refresh:true}))
-function renderAccounts(view){
+function renderAccounts(view,poll=false){
   if(!$('studio').open||$('accountPage').hidden)return
   lastView=view
   $('includeConfig').hidden=!info.configured||Object.values(view.rows).some(a=>a.provider==='configured')
@@ -299,11 +298,18 @@ function renderAccounts(view){
   $('refreshQuota').disabled=view.busy
   $('quotaNote').textContent=(view.busy?'正在同步本机客户端…':view.at?'上次同步 '+fmtTime(view.at):profile.smoke?'隔离测试 · 未查询真实客户端':'正在连接本机客户端…')+'  '+view.notes.join(' · ')
   paintMeters(view)
+  // Updating native quotas must never replace an active API password field.
+  if(poll&&$('accountList').childElementCount){
+    for(const card of $('accountList').querySelectorAll('[data-native]'))card.remove()
+  }else if(poll)poll=false
   const active=document.activeElement
   const fields=new Map([...$('accountList').querySelectorAll('input[data-id]')].map(i=>[i.dataset.id,i]))
-  $('accountList').replaceChildren()
+  if(!poll)$('accountList').replaceChildren()
+  const fragment=document.createDocumentFragment()
   for(const a of Object.values(view.rows)){
-    const card=el($('accountList'),'div','','card')
+    if(poll&&a.url)continue
+    const card=el(fragment,'div','','card')
+    if(!a.url)card.dataset.native=a.id
     const row=el(card,'div','','row')
     el(row,'div',a.name[0],'badge '+a.family)
     el(row,'strong',a.name===a.model?a.name:a.name+' · '+a.model)
@@ -330,19 +336,40 @@ function renderAccounts(view){
       controls.append(select)
       el(controls,'div','','grow')
       action(controls,conn.pin===a.id?'当前指定':'使用此模型',()=>selectAccount(a),'outlined chooseAccount').disabled=!!a.blocked
-      if(a.provider==='api'&&!a.locked)action(controls,'忘记密钥',async()=>{
-        if(await consent('忘记已保存的密钥？',a.name,'忘记'))account('forget',a.id)
-      })
+      if(a.provider==='api'&&!a.locked){
+        const saved=el(card,'div','','row keySaved')
+        el(saved,'span','密钥已加密保存 · 当前账户自动使用')
+        action(saved,'忘记密钥',async()=>{
+          if(await consent('忘记已保存的密钥？',a.name,'忘记'))account('forget',a.id)
+        })
+      }
       if(a.locked){
-        const line=el(card,'div','','row')
+        const line=el(card,'div','','row accountKey')
         const key=el(line,'input')
         key.placeholder='API Key · 仅当前账户保存'
         key.type='password'
         key.dataset.id=a.id
         key.value=fields.get(a.id)?.value||''
-        if(fields.get(a.id)===active)key.focus({preventScroll:true})
         key.autocomplete='off'
-        action(line,'解锁',()=>account('unlock',a.id,{key:key.value}))
+        const direct=savedModel(a.provider,a.url)?.model===a.model
+        const save=action(line,'保存密钥',async()=>{
+          if(save.disabled)return
+          const value=key.value.trim()
+          if(!value&&!direct)return key.focus()
+          save.disabled=true
+          try{
+            if(await account('unlock',a.id,{key:value,reuseDirect:!value})){
+              key.value=''
+              toast('已加密保存，下次登录自动使用')
+            }
+          }catch(e){failed(e)}finally{save.disabled=false}
+        })
+        if(direct){
+          key.placeholder='已保存相同地址和模型的直连密钥，可留空沿用'
+          key.oninput=()=>save.textContent=key.value.trim()?'保存密钥':'沿用直连密钥'
+          key.oninput()
+        }
+        key.onkeydown=e=>{if(e.key==='Enter'&&!e.isComposing){e.preventDefault();save.click()}}
       }
       if(a.uncertain)action(card,'核对用量',async()=>{
         const used=await ask('请查阅服务商账单，填写今天该账号在 Router 的累计用量')
@@ -355,6 +382,8 @@ function renderAccounts(view){
     drawMeter(card,a,view,false)
     if(a.blocked||a.recent)el(card,'p',[a.blocked,a.recent?'近 5 分钟失败过，降权中':''].filter(Boolean).join(' · '),'warn')
   }
+  $('accountList').prepend(fragment)
+  if(!poll&&active?.dataset.id)for(const i of $('accountList').querySelectorAll('input[data-id]'))if(i.dataset.id===active.dataset.id)i.focus({preventScroll:true})
 }
 $('accountForm').onsubmit=async e=>{
   e.preventDefault()

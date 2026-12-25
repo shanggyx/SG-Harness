@@ -11,7 +11,6 @@ import time
 from urllib.parse import urlsplit
 
 import config
-import tools
 
 # executable, fixed login arguments, fixed generation arguments
 CLIENTS = {
@@ -219,6 +218,7 @@ def _run_cli(provider, prompt, ws, readonly, stop, emit, model, isolated, timeou
         args[-1:] = [arg for image in images for arg in ("--image", image)] + ["--", "-"]
     if isolated and provider=="codex":
         args.insert(2,"--ignore-user-config")
+    import tools
     env = (tools._command_env("python") if provider=="codex" else None) or os.environ.copy()
     for name in (
         "OPENAI_API_KEY",

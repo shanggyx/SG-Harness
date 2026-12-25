@@ -18,7 +18,14 @@
 #studio #accountForm .line,#studio #accountForm label{margin:0}
 #studio #accountForm small{color:#79695e;margin-top:-6px}
 #studio #accountForm .primary{align-self:flex-end}
-#studio .accountPrefs{margin:10px 0 16px;font-size:13px;color:#79695e}
+#studio #accountList .accountPrefs,#studio #accountList .keySaved,#studio #accountList .accountKey{
+  display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin:12px 0;font-size:13px;color:#79695e
+}
+#studio #accountList .keySaved{justify-content:space-between;font-size:12px}
+#studio #accountList .accountKey input{flex:1;min-width:130px;width:auto;margin:0}
+#studio #accountList :is(.accountPrefs,.accountKey) :is(input,button,select){height:34px;margin:0;box-sizing:border-box}
+#studio #accountList .accountPrefs select{border:1px solid var(--line);border-radius:9px}
+#studio #accountList .meterRow{grid-template-columns:minmax(100px,1fr) minmax(40px,3fr) 86px 178px}
 #studio .accountPrefs select{width:auto;padding:6px 9px}
 .chooseAccount{color:#b9441a}
 #ttft{cursor:help}

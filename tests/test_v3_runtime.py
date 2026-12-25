@@ -153,7 +153,7 @@ class V3RuntimeTests(TestCase):
                 entered.set()
                 release.wait(5)
 
-        with patch("server.HarnessV3", SlowRun):
+        with patch("harness.HarnessV3", SlowRun):
             try:
                 with self.assertRaises(ValueError):
                     runtime.start_run({"prompt": ""})
