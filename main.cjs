@@ -295,7 +295,9 @@ async function serve(op,data){
     const workspace=await finder.directory(data.workspace,roots)
     if(!workspace)throw Error('当前工作区不可用')
     const appDirs=smoke?[home]:[app.getPath('appData'),process.env.LOCALAPPDATA]
-    return require('./lib/inspect.cjs').inspectLocal(data.request,{roots,workspace,appDirs,projects:[workspace]})
+    return require('./lib/inspect.cjs').inspectLocal(data.request,{roots,workspace,appDirs,
+      projects:[workspace,...(Array.isArray(data.projects)?data.projects.slice(0,9):[]),root],
+      personal:smoke?[]:['desktop','documents','downloads'].map(key=>app.getPath(key))})
   }
   if(op==='findDirectory'||op==='revealDirectory'||op==='openDocument'){
     const finder=require('./lib/folders.cjs')

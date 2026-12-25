@@ -19,6 +19,10 @@ REASONS = {
     "empty": ("没有返回可显示的正文", "请重新生成或切换模型。"),
     "incomplete": ("未收到完整的结束事件", "请核对客户端版本和连接状态，重试前检查任务进度。"),
     "stopped": ("任务已停止", "请核对停止前已完成的操作。"),
+    "startup": ("客户端在返回首个事件前退出", "还没有收到执行记录，无法确认具体原因。请检查客户端能否在当前目录启动，再重试或切换模型。"),
+    "trust": ("客户端要求确认工作区信任", "请在 Codex 中核对项目位置和信任状态，再重新运行。"),
+    "sandbox": ("客户端未能初始化沙箱", "请检查 Windows 沙箱设置和当前目录的访问权限，修复后重试。"),
+    "storage": ("本机存储空间不足", "请检查系统临时目录和工作区所在磁盘的可用空间。"),
     "launch": ("无法启动客户端", "检查客户端安装路径、工作目录和执行权限。"),
     "request": ("服务拒绝了请求", "请检查模型、请求参数和附件格式。"),
     "unknown": ("客户端未提供可识别的失败原因", "请检查客户端日志。仅凭退出码无法判断网络、登录或权限问题。"),
@@ -26,6 +30,14 @@ REASONS = {
 STATUS = {401:"login", 403:"permission", 408:"timeout", 429:"limit", 504:"timeout"}
 # Only publish known tokens, never a matched line (may include headers or prompts).
 SIGNALS = [
+    ("trust", r"not inside a trusted directory|project is (?:not trusted|untrusted)|untrusted (?:project|workspace)"),
+    ("sandbox", r"sandbox (?:setup|initialization) failed|failed to (?:start|initialize|set up) (?:windows )?sandbox"),
+    ("storage", r"no space left on device|disk (?:is )?full|磁盘空间不足|os error 112\b"),
+    ("config", r"failed to (?:parse|read|load) (?:user )?config|toml parse error|invalid value .{0,100}for .?--|unknown variant"),
+    ("launch", r"cannot find the (?:file|path) specified|no such file or directory|系统找不到指定的(?:文件|路径)|os error [23]\b"),
+    ("permission", r"拒绝访问|os error 5\b"),
+    ("network", r"failed to connect|connection dropped|proxy connect|os error 100(?:54|61)\b|连接被重置|远程主机强迫关闭"),
+    ("timeout", r"连接超时|os error 10060\b"),
     ("quota", r"insufficient_quota|quota exceeded|usage limit|credit balance|quota exhausted"),
     ("model", r"model_not_found|unsupported_model|model.{0,65}(?:not supported|does not exist|not found)"),
     ("context", r"context_length_exceeded|context window exceeded|context_window_exceeded"),
@@ -161,6 +173,14 @@ class ClientTrace:
         if not self.kind and stderr and not forced:
             self.signal(stderr, "stderr")
         kind = fallback if forced else self.kind or fallback
+        if self.provider == "codex" and not forced and not self.work and self.facts["最后事件"] == "未收到结构化事件":
+            self.phase = "客户端初始化（首个事件前）"
+            self.facts["启动信息"] = "收到标准错误输出" if stderr.strip() else "无标准错误输出"
+            code = re.search(r"(?:os error |winerror )(\d{1,5})\b", stderr, re.I)
+            if code:
+                self.facts["系统错误码"] = int(code[1])
+            if kind == "unknown":
+                kind = "startup"
         if forced:
             self.facts["错误来源"] = "本机执行控制"
         if kind in ("empty","incomplete"):

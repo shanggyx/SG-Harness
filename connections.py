@@ -269,6 +269,11 @@ def run_cli(provider, prompt, ws, readonly, stop, emit, model=None, *, isolated=
                 facts = exc.diagnostic["facts"]
                 facts["尝试次数"] = attempt
                 facts["执行模式"] = "只读" if readonly else "可写"
+                if provider == "codex":
+                    facts["客户端配置"] = "隔离配置" if isolated else "用户配置"
+                    facts["自动重试"] = ("已重试一次" if attempt > 1 else
+                        "可写任务不自动重复执行" if not readonly or full_access else
+                        "未满足安全重试条件" if not exc.retry or time.monotonic()+1 >= deadline else "等待重试")
                 if (not exc.retry or attempt > 1 or not readonly or full_access or
                         provider not in ("agy", "codex") or time.monotonic()+1 >= deadline):
                     raise
@@ -339,7 +344,10 @@ def _run_cli(provider, prompt, ws, readonly, stop, emit, model, isolated, timeou
             raw = out.read(4000000).decode("utf8", "replace").strip()
         trace.facts["退出码"] = proc.returncode
         err.seek(max(0, err.seek(0, os.SEEK_END) - 12000))
-        stderr = err.read().decode("utf8", "replace")
+        raw_error = err.read()
+        stderr = raw_error.decode("utf8", "replace")
+        if os.name == "nt" and "\ufffd" in stderr:
+            stderr += "\n" + raw_error.decode("mbcs", "replace")
         if provider == "agy" and (raw or not proc.returncode):
             raw = agy_result(raw, emit, trace, stderr)
         if proc.returncode or trace.failed:

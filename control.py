@@ -489,8 +489,10 @@ class Pool:
                     blocked = "子任务需要 API 或本地模型"
                 if blocked:
                     continue
+                # A local spending cap is not expiring provider credit. Keep
+                # the depletion penalty without rewarding spend near midnight.
                 windows = [
-                    (w, w["reset"] - time.time() if w["reset"] else None)
+                    (w, w["reset"] - time.time() if w["reset"] and k not in self.db["custom"] else None)
                     for w in row["windows"]
                 ]
                 base = 129 if prefer == row["family"] else bases[row["family"]]

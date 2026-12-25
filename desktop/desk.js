@@ -342,6 +342,16 @@ function show(kind,text,source,attachments,target,item){
       const details=actElement(div,'button','failureLink','查看详情')
       details.type='button'
       details.onclick=()=>inspectActivity(log,failure)
+      const recovery=localRecovery(item)
+      if(recovery){
+        const retry=actElement(div,'button','failureLink','在本机重新查找')
+        retry.type='button'
+        retry.onclick=()=>{
+          if(!ready||running||pendingEdit||switchingChat||window.uploading||queuedAssets.length||outbox.queued||$('input').value.trim()||!session.items.includes(item)||session.projectKey!==projectKey)
+            return toast('请先完成当前输入或任务')
+          return runFolder(recovery.prompt,recovery.request)
+        }
+      }
     }
   }
   if(attachments?.length)renderAssets(div,attachments)
@@ -781,9 +791,9 @@ function update(){
   if(running)return
   const lookup=!queuedAssets.length&&localIntent(prompt)
   if(lookup){
-    const label={list:'只读列目录',refs:'只读查配置引用',configs:'查找配置文件'}[lookup.action]||'本机文件搜索'
+    const label={obs:'只读核对 OBS 场景素材',list:'只读列目录',refs:'只读查配置引用',configs:'查找配置文件'}[lookup.action]||'本机文件搜索'
     $('route').textContent=label+' · 不调用模型'
-    $('route').title=[lookup.scope,lookup.query].filter(Boolean).join(' · ')
+    $('route').title=[lookup.drive&&lookup.drive+' 盘',lookup.scope,lookup.query].filter(Boolean).join(' · ')
     return
   }
   if(!prompt||prompt.startsWith('/')){

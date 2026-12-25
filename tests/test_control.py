@@ -114,6 +114,21 @@ class Studio(TestCase):
             self.pool.finish(api, 99999, False)
             self.assertNotEqual(self.task(prompt="你好")["steps"][0]["id"], api)
 
+    def test_local_cap_near_midnight_does_not_override_specialists(self):
+        api = self.profile("text", family="balanced", remote=True)
+        self.pool._probe_until = 0
+        with patch("connections.available", return_value=dict(codex=True, agy=True, cursor=True, t3=False)):
+            view = self.pool.view()
+        with patch.object(self.pool, "view", return_value=view):
+            for seconds in (30, 12 * 3600):
+                view["rows"][api]["windows"][0]["reset"] = time.time() + seconds
+                for prompt, expected in [("对比两种架构方案", G), ("检查项目里的依赖配置", X),
+                                         ("修复并发写入导致的数据丢失", C), ("你好", api)]:
+                    with self.subTest(seconds=seconds, prompt=prompt):
+                        self.assertEqual(self.app.preview_task(dict(prompt=prompt))["steps"][0]["id"], expected)
+            view["rows"][api]["windows"][0]["percent"] = 0.1
+            self.assertNotEqual(self.app.preview_task(dict(prompt="你好"))["steps"][0]["id"], api)
+
     def test_workspace_browse_commands(self):
         child = self.ws / "docs" / "Huawei 资料"
         child.mkdir(parents=True)

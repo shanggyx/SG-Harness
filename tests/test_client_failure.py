@@ -86,10 +86,18 @@ class ClientFailureTests(unittest.TestCase):
 
     def test_exit_and_stderr(self):
         for stderr, code in [(b"Authorization: Bearer private_marker\nHTTP 401", "login"),
-                             (b"private_marker", "unknown")]:
+                             (b"private_marker", "startup"),
+                             (b"Windows sandbox setup failed", "sandbox"),
+                             (b"not inside a trusted directory", "trust"),
+                             (b"TOML parse error private_marker", "config"),
+                             (b"os error 112", "storage")]:
             with self.assertRaises(ExecutionFailure) as caught:
                 self.run_client([([], stderr, 1)])
             diag = caught.exception.diagnostic
             self.assertEqual(diag["code"], code)
             self.assertEqual(diag["facts"]["退出码"], 1)
+            self.assertIn("首个事件前", diag["phase"])
+            self.assertIn("自动重试", diag["facts"])
+            if code == "storage":
+                self.assertEqual(diag["facts"]["系统错误码"], 112)
             self.assertNotIn("private_marker", str(diag))
