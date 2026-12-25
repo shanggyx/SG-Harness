@@ -26,7 +26,6 @@ function drawFolder(host,item){
   head.append(lucide.createElement(lucide.icons.FolderOpen))
   actElement(head,'b','',item.message)
   box.classList.add('msg')
-  if(item.at)messageTime(head,item)
   if(item.scanned)actElement(head,'small','',item.scanned.toLocaleString('en-US')+' 个目录')
   for(const dir of item.paths||[]){
     const b=actElement(box,'button','dirPath')
@@ -41,6 +40,7 @@ function drawFolder(host,item){
     }
   }
   if(item.hint)actElement(box,'div','dirHint',item.hint)
+  if(item.turn||item.at)messageActions(box,item,[item.message,...(item.paths||[]),item.hint].filter(Boolean).join('\n'))
   return box
 }
 async function runFolder(prompt,request,turn){

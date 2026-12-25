@@ -185,21 +185,20 @@ pre{max-height:55vh;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere}
 .msg:has(>.messageMeta){position:relative;margin-bottom:31px}
 .messageMeta,.messageActions,.messageVersions{display:flex;align-items:center;white-space:nowrap;user-select:none}
 .messageMeta{position:absolute;top:100%;left:0;gap:6px;padding-top:2px;font:12px/1.2 "Segoe UI","Microsoft YaHei UI",sans-serif;font-variant-numeric:tabular-nums}
-.msg.bot>.messageMeta{left:-5px}
+.msg.reply>.messageMeta{left:-5px}
 .msg.user>.messageMeta{left:auto;right:0}
-.msg.bot>.messageMeta:has(>.messageVersions){right:0}
-.msg.bot>.messageMeta:has(>.messageVersions)>.messageTime{margin-left:auto}
-.msg.tool .messageMeta{position:sticky;top:auto;bottom:0;background:#f7f7f6;width:fit-content}
+.msg.reply>.messageMeta:has(>.messageVersions){right:0}
+.msg.reply>.messageMeta:has(>.messageVersions)>.messageTime{margin-left:auto}
+.msg.tool .messageMeta{position:sticky;top:auto;bottom:0;background:#f7f7f6;width:auto}
 .msg.tool:has(>.messageMeta){margin-bottom:14px}
 .messageTime{color:#867d75;line-height:24px;cursor:default;opacity:0;transition:opacity .12s}
-.msg:hover .messageTime,.msg:focus-within .messageTime{opacity:1}
-@media(hover:none){.messageTime{opacity:1}}
+.msg:hover .messageTime{opacity:1}
 .messageVersions{gap:2px}
 .messageVersions button:disabled{opacity:.38}
 .messageVersions small{font-size:12px;line-height:1}
 .messageActions{gap:1px;opacity:0;pointer-events:none;transition:opacity .12s}
 .msg:hover .messageActions,.messageMeta:has(:focus-visible) .messageActions,
-#messages>.msg.bot:nth-last-child(1 of .msg.bot) .messageActions{opacity:1;pointer-events:auto}
+#messages>.msg.reply:nth-last-child(1 of .msg.reply) .messageActions{opacity:1;pointer-events:auto}
 @media(hover:none){.messageActions{opacity:1;pointer-events:auto}}
 .messageMeta button{padding:5px;color:#776c63;border-radius:7px}
 .messageMeta button:hover:enabled{background:#fbede4;color:#b3441f}
@@ -215,16 +214,15 @@ pre{max-height:55vh;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere}
 .commandResult pre.diffCode{padding:10px 12px;white-space:pre-wrap;overflow-wrap:anywhere;margin-bottom:0}
 .commandResult .commandHint{display:block;color:#b44117;font-size:12px;background:none;border:none;padding:5px 0 0}
 .commandResult .commandHint:hover{text-decoration:underline}
-/* Local command results keep their controls in the heading, outside the scroll area. */
+/* Keep local result controls outside scrollable command output. */
 .msg.tool:is(.diffResult,.commandResult){overflow:visible;max-height:none;position:relative;margin:18px 0 32px;padding:13px 15px;border:1px solid #eae3dc;border-radius:14px;background:#fffdfa;color:var(--text);font:14px/1.5 "Segoe UI","Microsoft YaHei UI",sans-serif;white-space:normal}
-.diffHeading{display:flex;gap:11px;align-items:center;padding-right:34px}
+.diffHeading{display:flex;gap:11px;align-items:center}
 .diffGlyph{width:32px;height:32px;background:#ffefe2;color:#bd4b21;display:grid;place-items:center;border-radius:10px;flex:none}
 .diffGlyph svg{width:17px;height:17px}
 .diffCaption{flex:1;min-width:0}
 .diffCaption small{display:block;margin-top:2px;color:#786e65;font-size:12px}
-.msg.tool:is(.diffResult,.commandResult)>.messageMeta{position:static;background:none;padding:0}
-:is(.diffResult,.commandResult) .messageActions{position:absolute;right:12px;top:15px}
-:is(.diffResult,.commandResult) .messageTime{position:absolute;right:12px;top:calc(100% + 2px);font-size:11px}
+.msg.tool:is(.diffResult,.commandResult)>.messageMeta{position:absolute;top:100%;bottom:auto;background:none;width:auto}
+.msg.dirResult>.messageMeta svg{margin-top:0}
 .diffDetails{border-top:1px solid #eee7e1;margin-top:11px;padding-top:9px}
 .diffDetails summary{cursor:pointer;color:#74665c;font-size:12px}
 .diffCode{max-height:35vh;overflow:auto;border-radius:8px;margin-top:9px;background:#f8f7f5;font:12px/1.7 Consolas,monospace;white-space:pre;tab-size:4}

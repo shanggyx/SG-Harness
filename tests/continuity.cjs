@@ -79,5 +79,15 @@ console.log('PASS bounded history, masking, isolation, weighted cache, per-model
   assert.equal(forkChat(row,items[0],'ask').journal[1].assistant,'')
   assert.equal(forkChat(row,items[4],'reply').journal[1].assistant,'last')
   assert.equal(forkChat(row,items[4],'reply').items.length,5)
+  const error={kind:'error',text:'RuntimeError',turn:'b'}
+  const failed={...row,items:[items[0],error,items[5]],journal:[row.journal[0],row.journal[2]]}
+  const branch=forkChat(failed,error,'retry')
+  assert.equal(branch.journal.length,2)
+  assert.equal(branch.journal[1].user,'question')
+  assert.equal(branch.journal[1].assistant,'')
+  assert.equal(branch.items.at(-1).kind,'error')
+  assert.equal(branch.title,'分支 · question')
+  failed.items[0].hiddenTurn=true
+  assert.equal(forkChat(failed,error,'local').journal.length,1)
   console.log('PASS fork isolation, boundaries, steering, partial reply and truncated display')
 }

@@ -253,7 +253,9 @@ function messageTime(parent,item){
   stamp.setAttribute('aria-label',stamp.title)
 }
 function messageActions(div,item,raw){
-  if(!item||!item.text)return
+  if(!item||!(raw??item.text))return
+  const reply=['bot','error','tool','folder'].includes(item.kind)
+  if(reply)div.classList.add('reply')
   const meta=actElement(div,'span','messageMeta')
   const actions=actElement(meta,'span','messageActions')
   messageTime(meta,item)
@@ -277,7 +279,7 @@ function messageActions(div,item,raw){
       copy.timer=setTimeout(()=>{copy.classList.remove('copied');copy.replaceChildren(lucide.createElement(lucide.icons.Copy))},1500)
     }catch(e){failed(e)}
   }
-  if(['bot','user'].includes(item.kind)&&item.turn&&!item.old&&!item.excluded){
+  if((reply||item.kind==='user')&&item.turn&&!item.old&&!item.excluded){
     revisionButtons(actions,item,control)
     control('分支到新聊天','GitBranch').onclick=()=>branchAt(item).catch(failed)
   }

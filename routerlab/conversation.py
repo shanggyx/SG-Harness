@@ -9,7 +9,8 @@ _WORK = re.compile(
     r"\b(?:file[s]?|workspace|repo(?:sitory)?|project|codebase|diff|commit|implement|install|run|edit|fix|modify|delete|open|build|test[s]?|deploy|debug|search|browse|latest|current|weather)\b",re.I)
 _TEXT = re.compile(
     r"^(?:(?:请|帮我|麻烦|你能|能不能|给我|可以|能否|请你|please|can you|could you)\s*)*"
-    r"(?:什么是|为什么|翻译|润色|改写|解释|介绍|讲解|计算|解答|求解|用一句话|总结|概括|归纳|"
+    r"(?:描述(?:一下|下)?你(?:自己|是|的|能|有)|你是(?:什么|哪个)(?:大)?模型|你(?:会|能)做什么|"
+    r"who are you\b|what (?:model are you|can you do)\b|什么是|为什么|翻译|润色|改写|解释|介绍|讲解|计算|解答|求解|用一句话|总结|概括|归纳|"
     r"写(?:一[封篇段个份首则])?(?:邮件|信|文案|通知|故事|诗|笑话|请假|报告|摘要|提纲)|"
     r"what (?:is|are)\b|why (?:is|are|does|do)\b|translate\b|explain\b|summari[sz]e\b|rewrite\b|write (?:an? )?(?:essay|email|poem|letter|story)\b)|"
     r"有什么区别|区别是什么|怎么算|是什么意思|是什么[？?。 ]*$|怎么理解|翻译成|用.{1,5}解释|"

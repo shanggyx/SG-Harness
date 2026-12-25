@@ -184,9 +184,9 @@ def agy_result(raw, emit):
             frame = json.loads(line)
         except ValueError:
             continue
-        if frame.get("event") == "result":
+        if isinstance(frame, dict) and frame.get("event") == "result":
             final = frame.get("result")
-    if not final:
+    if not isinstance(final, dict):
         raise RuntimeError("Gemini 未返回完整的 result 事件")
     usage = final.get("usage") or {}
     if "input_tokens" in usage:
@@ -198,7 +198,10 @@ def agy_result(raw, emit):
         if "Eligibility check failed" in msg and not usage.get("total_tokens"):
             raise RuntimeError("Gemini 登录资格检查失败，未收到生成用量")
         raise RuntimeError("Gemini 未成功完成任务")
-    return (final.get("response") or "").strip()
+    reply = final.get("response")
+    if not isinstance(reply, str) or not reply.strip():
+        raise RuntimeError("Gemini 已结束，但未返回可显示的正文。请重新生成或切换模型。")
+    return reply.strip()
 
 
 def run_cli(provider, prompt, ws, readonly, stop, emit, model=None, *, isolated=False, timeout=900, full_access=False):
@@ -265,7 +268,7 @@ def _run_cli(provider, prompt, ws, readonly, stop, emit, model, isolated, timeou
         else:
             out.seek(0)
             raw = out.read(4000000).decode("utf8", "replace").strip()
-        if provider == "agy" and raw:
+        if provider == "agy" and (raw or not proc.returncode):
             raw=agy_result(raw,emit)
         if proc.returncode:
             raise RuntimeError(

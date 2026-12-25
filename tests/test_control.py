@@ -91,6 +91,8 @@ class Studio(TestCase):
         self.pool._probe_until = 0
         with patch("connections.available", return_value=dict(codex=True, agy=True, cursor=True, t3=False)):
             for prompt, expected in [
+                ("描述一下你是什么模型，能力有什么，50 字以内", api),
+                ("你是什么模型，有什么能力？", api), ("What can you do?", api),
                 ("给我写一封请假邮件", api), ("Python 列表和元组有什么区别？", api),
                 ("请把这句话翻译成英语：明天见", api), ("总结一下上文", api),
                 ("解释下什么是闭包", api), ("对比两种架构方案", G),
@@ -106,7 +108,7 @@ class Studio(TestCase):
                         data = run.call_args.args[0]
                         self.assertEqual(data["account"], expected)
                         self.assertEqual(bool(data.get("chat")), expected == api)
-            for prompt in ("解释这个项目怎么运行", "什么是缓存，然后修改 app.py", "Explain the code in app.js"):
+            for prompt in ("描述一下你是如何修改项目的", "解释这个项目怎么运行", "什么是缓存，然后修改 app.py", "Explain the code in app.js"):
                 self.assertFalse(self.task(prompt=prompt)["direct_chat"])
             self.assertEqual(self.task(prompt="你好",pin=C)["steps"][0]["id"], C)
             self.pool.finish(api, 99999, False)
@@ -533,6 +535,32 @@ class Studio(TestCase):
         self.assertEqual([s["id"] for s in t["steps"]],[b,a,c])
         with self.assertRaises(ValueError):
             self.task(flow="chain",pins=dict(ideas=b,build=c,review=c))
+
+    def test_agy_public_reply_fallback(self):
+        from activity import ClientEvents
+
+        def parse(*steps, response="", status="SUCCESS", conversation="a"):
+            client = ClientEvents("agy", lambda *_: None)
+            for i, kind, state, text in steps:
+                client.accept(json.dumps(dict(event="step_update", step_update=dict(
+                    conversation_id="a", step_index=i, step_type=kind, state=state, text_delta=text))))
+            client.accept(json.dumps(dict(event="result", result=dict(
+                status=status, conversation_id=conversation, response=response))))
+            return connections.agy_result(client.last, lambda *_: None)
+
+        start = (1, "agent_response", "ACTIVE", "可见")
+        end = (1, "agent_response", "DONE", "正文")
+        hidden = (2, "thinking", "DONE", "private")
+        self.assertEqual(parse(start, end, response="  "), "可见正文")
+        self.assertEqual(parse(start, end, response="final"), "final")
+        self.assertEqual(parse(start, end, hidden, (3, "agent_response", "DONE", "answer")), "answer")
+        for steps in [(start,), (hidden,), (start, end, (2, "tool_call", "DONE", "private"))]:
+            with self.assertRaisesRegex(RuntimeError, "正文"):
+                parse(*steps)
+        with self.assertRaises(RuntimeError):
+            parse(start, end, status="ERROR")
+        with self.assertRaises(RuntimeError):
+            parse(start, end, conversation="b")
 
     def test_agy_structured_stdin_and_usage(self):
         prompt="中文\nsecond line & quotes ' "

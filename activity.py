@@ -29,10 +29,44 @@ def command_kind(cmd):
     return "运行命令"
 
 
+class GeminiReply:
+    """Only the final completed public response step may fill a missing result."""
+    def __init__(self):
+        self.reset()
+
+    def reset(self):
+        self.key = None
+        self.text = ""
+        self.done = False
+
+    def update(self, step):
+        if not isinstance(step, dict) or step.get("step_type") != "agent_response":
+            self.reset()
+            return
+        key = (step.get("conversation_id"), step.get("step_index"))
+        if key != self.key:
+            self.key, self.text, self.done = key, "", False
+        if self.done:
+            return
+        delta = step.get("text_delta")
+        if isinstance(delta, str):
+            self.text = (self.text + delta)[-60000:]
+        self.done = step.get("state") == "DONE"
+
+    def finish(self, result):
+        if not isinstance(result, dict) or result.get("status") != "SUCCESS" or not self.done:
+            return
+        if self.key[0] != result.get("conversation_id") or str(result.get("response") or "").strip():
+            return
+        result["response"] = self.text
+
+
 class ClientEvents:
     def __init__(self, provider, emit, workspace=None, snapshots=None):
         self.workspace,self.snapshots=workspace,snapshots
         self.commands={}
+        if provider == "agy":
+            self.reply = GeminiReply()
         self.provider, self.emit = provider, emit
         self.last = ""
         self.comment = ""
@@ -52,11 +86,17 @@ class ClientEvents:
             return
         event = frame.get("type") or frame.get("event")
         if self.provider == "agy":
-            if event == "result":
+            if event == "step_update":
+                self.reply.update(frame.get("step_update"))
+            elif event == "result":
+                self.reply.finish(frame.get("result"))
                 self.last = json.dumps(frame,ensure_ascii=False)
             elif event == "init":
+                self.reply = GeminiReply()
+                self.last = ""
                 self.step("Gemini 已连接")
             elif event in ("tool_use","tool_result","tool_call"):
+                self.reply = GeminiReply()
                 self.step("工具返回" if event == "tool_result" else "调用工具", frame.get("tool_name") or frame.get("name"))
             return
         if event == "turn.started":

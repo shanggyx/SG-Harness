@@ -202,7 +202,7 @@ if(typeof module!=='undefined')module.exports={chatHistory,contextPlan,eligibleT
 // a message count (activities and multiple replies share one turn).
 function forkChat(parent,item,id){
   const index=parent.items.indexOf(item)
-  if(index<0||!['user','bot'].includes(item.kind)||!item.turn||item.excluded||item.old)throw Error('无法定位分支点')
+  if(index<0||!['user','bot','error','tool','folder'].includes(item.kind)||!item.turn||item.excluded||item.old)throw Error('无法定位分支点')
   const source=parent.journal||[]
   const pos=source.findIndex(t=>t.turn===item.turn)
   const current=source[pos]
@@ -213,7 +213,10 @@ function forkChat(parent,item,id){
   const complete=item.kind==='bot'&&item.finalReply
   const items=structuredClone(parent.items.slice(0,index+1).filter(m=>m.turn!==item.turn||complete||m.kind!=='activity'))
   for(const m of items)delete m.choice
-  if(!item.hiddenTurn&&!item.local){
+  // Keep errors visible in the branch, but never send their text as an answer.
+  const question=items.find(m=>m.turn===item.turn&&m.kind==='user')
+  const local=item.kind==='folder'||item.kind==='tool'||question?.hiddenTurn
+  if(!local&&!item.hiddenTurn&&!item.local){
     if(complete&&current)journal.push(structuredClone(current))
     else{
       const user=items.filter(m=>m.turn===item.turn&&m.kind==='user').map(m=>m.text).join('\n')
@@ -223,7 +226,7 @@ function forkChat(parent,item,id){
     }
   }
   const row={id,workspace:parent.workspace,projectKey:parent.projectKey,items,
-    title:'分支 · '+(item.text||parent.title).replace(/\s+/g,' ').slice(0,32),parentId:parent.id,
+    title:'分支 · '+((item.kind==='error'||local?question?.text:item.text)||parent.title).replace(/\s+/g,' ').slice(0,32),parentId:parent.id,
     noHistory:parent.noHistory,compactThrough:Math.min(parent.compactThrough||0,end)}
   Object.defineProperty(row,'journal',{value:journal,writable:true,configurable:true})
   return row
