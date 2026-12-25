@@ -55,6 +55,16 @@ module.exports=async({run,wait,shot,win})=>{
       if(gap<28)throw Error('Insufficient separation '+gap)
       console.log('PASS learned memory, new chat injection, forget and /diff spacing',gap)
       await shot('diff-card')
+      for(const [i,prompt] of ['/files huawei','/files huawei','/read missing.txt','/find no_such_text_927','/locate no_symbol_927'].entries()){
+        await submit(prompt)
+        await wait("!running && document.querySelectorAll('.commandResult').length==="+(i+1))
+      }
+      const cards=await run("Array.from(document.querySelectorAll('.commandResult'),box=>[box.querySelector('b').textContent,box.nextElementSibling?.getBoundingClientRect().top-box.getBoundingClientRect().bottom])")
+      if(cards[0][0]!=='项目中没有匹配项'||cards[2][0]!=='找不到文件'||cards.slice(0,-1).some(([,gap])=>gap<28))throw Error(JSON.stringify(cards))
+      await run("document.querySelector('.commandHint').click()")
+      if(await run("$('input').value")!=='/finddir huawei')throw Error('missing search suggestion')
+      console.log('PASS command results',cards)
+      await shot('command-card')
       return
     }
     await submit('CSV 导出需要关注哪些边界条件？请只回答，不用工具。')

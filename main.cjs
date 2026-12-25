@@ -3,27 +3,42 @@ const {spawn}=require('node:child_process')
 const path=require('node:path'),fs=require('node:fs'),readline=require('node:readline')
 protocol.registerSchemesAsPrivileged([{scheme:'harness-media',privileges:{standard:true,secure:true,stream:true,corsEnabled:true}}])
 const smoke=process.argv.includes('--smoke')
+// Never pass installer state on to tasks or future installers launched by the app.
+for(const key of ['SGH_SETUP','SGH_HASH','SGH_EXE','SGH_TEMP','SGH_RESTART','SGH_RESTART_V2','SGH_WAIT_WINDOW'])delete process.env[key]
 const embedded=path.join(__dirname,'..','python','python.exe')
 const bundled=app.isPackaged&&fs.existsSync(embedded)
+if(app.isPackaged&&!bundled&&fs.existsSync(path.join(__dirname,'..','runtime.sha256'))){
+  dialog.showErrorBox('SG Harness · 安装不完整','找不到内置 Python 引擎。请使用完整安装包在原位置修复，无需安装系统 Python。')
+  process.exit(1)
+}
 const root=bundled&&!smoke?__dirname:app.isPackaged?path.resolve(__dirname,'../../../..'):__dirname
 app.setAppUserModelId('local.sg.harness')
 if(smoke){fs.mkdirSync(path.join(root,'.smoke'),{recursive:true});app.setPath('userData',path.join(root,'.smoke'))}
 const storage=require('./lib/storage.cjs')
 const legacy=path.join(app.getPath('appData'),'Harness')
 const locationStore=require('./lib/location.cjs')
-const runtimePython=process.env.HARNESS_PYTHON||(bundled?embedded:'python')
+// Installed builds ship a pinned interpreter. A developer's stale override
+// must not redirect the installed app or its document readers.
+const runtimePython=bundled?embedded:process.env.HARNESS_PYTHON||'python'
+process.env.LOCALAPPDATA=storage.localData()
 const pointer=path.join(app.getPath('appData'),'Harness.location.json')
 let selectedLocation,proposed,scheduled
 // Keep the instance lock stable even when the data directory changes.
-if(!smoke){fs.mkdirSync(legacy,{recursive:true});app.setPath('userData',legacy)}
+if(!smoke){
+  try{fs.mkdirSync(legacy,{recursive:true});app.setPath('userData',legacy)}
+  catch{
+    dialog.showErrorBox('SG Harness · 无法启动','无法访问当前 Windows 用户的应用数据目录，请检查写入权限。\n'+legacy)
+    process.exit(1)
+  }
+}
 if(!app.requestSingleInstanceLock())process.exit(0)
 let home=smoke?path.join(app.getPath('userData'),'case-'+Date.now()):storage.defaultHome
-if(!smoke&&!fs.existsSync(pointer)&&!fs.existsSync(path.parse(home).root)){
-  home=path.join(process.env.LOCALAPPDATA,'SG Harness Data')
-}
 if(!smoke){
   try{
-    selectedLocation=locationStore.resolveLocation(pointer,legacy,home,runtimePython)
+    selectedLocation=locationStore.resolveLocation(pointer,legacy,home,runtimePython,{
+      instanceRoot:app.hasSingleInstanceLock()?app.getPath('userData'):null,
+      onLocation:dir=>{home=dir}
+    })
     home=selectedLocation.home
     if(!fs.existsSync(pointer))locationStore.save(pointer,home)
     if(selectedLocation.error)dialog.showErrorBox('SG Harness · 存储迁移',selectedLocation.error)
@@ -36,7 +51,7 @@ if(!smoke){
       app.setPath(key,dir)
     }
   }catch(e){
-    dialog.showErrorBox('SG Harness · 存档不可用','请检查 '+home+' 的空间和访问权限。原存档未删除，不会自动切回 C 盘。\n'+e.message)
+    dialog.showErrorBox('SG Harness · 存档不可用','请检查 '+home+' 的空间和访问权限。不会覆盖已有存档。\n'+e.message)
     process.exit(1)
   }
 }
@@ -135,14 +150,9 @@ function boot(){
   const folder=accounts.user.id==='owner'?home:path.join(home,'profiles',accounts.user.id)
   fs.mkdirSync(folder,{recursive:true})
   const python=runtimePython
-  let configDir=bundled?folder:root
-  const link=path.join(folder,'config-source.json')
-  if(bundled&&fs.existsSync(link)){
-    const source=JSON.parse(fs.readFileSync(link,'utf8')).directory
-    if(typeof source==='string'&&/^[a-z]:[\\/]/i.test(source))configDir=source
-  }
+  const configDir=bundled?locationStore.configDirectory(folder):root
   worker=spawn(python,['-B','-u',path.join(__dirname,'desk.py'),folder],{
-    cwd:__dirname,windowsHide:true,env:{...process.env,...(bundled?{TIKTOKEN_CACHE_DIR:path.join(path.dirname(embedded),'encodings')}:{}),PYTHONUTF8:'1',HARNESS_CONFIG_DIR:configDir,...(smoke?{}:{TEMP:app.getPath('temp'),TMP:app.getPath('temp')})}
+    cwd:__dirname,windowsHide:true,env:{...process.env,...(bundled?{SG_HARNESS_PACKAGED:'1',TIKTOKEN_CACHE_DIR:path.join(path.dirname(embedded),'encodings')}:{}),PYTHONUTF8:'1',HARNESS_CONFIG_DIR:configDir,...(smoke?{}:{TEMP:app.getPath('temp'),TMP:app.getPath('temp')})}
   })
   const proc=worker
   const saved=secrets.router(accounts)
@@ -150,7 +160,7 @@ function boot(){
   const report=e=>{if(worker===proc)fail(e)}
   worker.stderr.on('data',b=>{if(smoke)process.stderr.write(b)})
   worker.on('error',report)
-  worker.on('exit',()=>report(Error('Python 服务已退出，请检查 HARNESS_PYTHON 和 requirements.txt 并重新启动')))
+  worker.on('exit',()=>report(Error(bundled?'内置引擎已退出。请检查安装文件是否完整，必要时使用完整安装包修复。':'Python 服务已退出，请检查 HARNESS_PYTHON 和 requirements.txt 并重新启动')))
   worker.stdin.on('error',report)
   readline.createInterface({input:worker.stdout}).on('line',line=>{
     if(worker!==proc)return

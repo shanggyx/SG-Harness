@@ -72,6 +72,25 @@ Filename: "{app}\SG Harness.exe"; WorkingDir: "{app}"; Description: "立即启�
 var
   StartupInitialized: Boolean;
 
+procedure CurStepChanged(CurStep: TSetupStep);
+var
+  Code: Integer;
+  AppExe: String;
+begin
+  if (CurStep <> ssPostInstall) or not WizardSilent or (GetEnv('SGH_RESTART') <> '1') then exit;
+  AppExe := ExpandConstant('{app}\SG Harness.exe');
+  if CompareText(GetEnv('SGH_EXE'), AppExe) <> 0 then exit;
+  { Older updaters wait for the installer's entire process tree. Ask the
+    desktop shell to open the application independently. }
+  if Exec(ExpandConstant('{win}\explorer.exe'), '"' + AppExe + '"',
+          ExpandConstant('{app}'), SW_SHOWNORMAL, ewNoWait, Code) then begin
+    Log('SG Harness: relaunch requested from the updated install directory');
+    { Old helpers check immediately when the installer exits. }
+    if GetEnv('SGH_WAIT_WINDOW') <> '1' then Sleep(2500);
+  end else
+    Log('SG Harness: desktop launch failed; updater will retry: ' + IntToStr(Code));
+end;
+
 function LinkName(Folder: String): String;
 begin
   Result := ExpandConstant(Folder + '\{#Title}.lnk');

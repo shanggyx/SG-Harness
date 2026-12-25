@@ -16,7 +16,11 @@ def _load_dotenv() -> None:
     ]
     if os.getenv("HARNESS_CONFIG_DIR"):
         base = Path(os.environ["HARNESS_CONFIG_DIR"])
-        candidates = [base / ".env", base.parent / "Harness_Engineering" / ".env"]
+        candidates = [base / ".env"]
+        # The installed app must never load a neighbouring project's .env
+        # by coincidence. Retain the development layout for source checkouts.
+        if os.getenv("SG_HARNESS_PACKAGED") != "1":
+            candidates.append(base.parent / "Harness_Engineering" / ".env")
     for env_path in candidates:
         if not env_path.exists():
             continue

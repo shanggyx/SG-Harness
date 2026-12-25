@@ -43,6 +43,10 @@ class Studio(TestCase):
             mock.start()
             self.addCleanup(mock.stop)
 
+    def test_first_install_without_clients(self):
+        with self.assertRaisesRegex(ValueError, "添加 API 或本地模型"):
+            self.pool.plan(dict(prompt="你好", readonly=True, direct_chat=True))
+
     def test_workspace_identity_and_shared_discovery(self):
         with patch("connections.available", return_value=dict(codex=None, agy=None, cursor=None, t3=None)) as probe:
             self.app.handle("info", {})
@@ -107,6 +111,22 @@ class Studio(TestCase):
             self.assertEqual(self.task(prompt="你好",pin=C)["steps"][0]["id"], C)
             self.pool.finish(api, 99999, False)
             self.assertNotEqual(self.task(prompt="你好")["steps"][0]["id"], api)
+
+    def test_workspace_browse_commands(self):
+        child = self.ws / "docs" / "Huawei 资料"
+        child.mkdir(parents=True)
+        (child / "demo.txt").write_text("test")
+        (self.ws / "huawei.md").write_text("notes")
+        browse = self.app.offline
+        self.assertEqual(set(browse("/files huawei").splitlines()), {"docs/Huawei 资料/", "huawei.md"})
+        self.assertEqual(browse('/files "docs/Huawei 资料"'), "docs/Huawei 资料/demo.txt")
+        self.assertEqual(browse('/READ\t"docs/Huawei 资料/demo.txt"'), "test")
+        self.assertEqual(browse('/files huawei.md'), "huawei.md")
+        self.assertEqual(browse('/files missing'), "没有匹配的文件或目录")
+        with self.assertRaisesRegex(ValueError, "escapes workspace"):
+            browse("/files ../outside")
+        with self.assertRaisesRegex(ValueError, "用法"):
+            browse("/find")
 
     def test_diff_staged_unstaged_and_scoped(self):
         import subprocess

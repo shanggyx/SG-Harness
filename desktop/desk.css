@@ -210,16 +210,20 @@ pre{max-height:55vh;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere}
 .opening.previewHistory #threadSkeleton{display:none}
 .opening.previewHistory #feed #messages{display:block!important}
 
-/* Local Git results keep their controls in the heading, outside the scroll area. */
-.msg.tool.diffResult{overflow:visible;max-height:none;position:relative;margin:18px 0 32px;padding:13px 15px;border:1px solid #eae3dc;border-radius:14px;background:#fffdfa;color:var(--text);font:14px/1.5 "Segoe UI","Microsoft YaHei UI",sans-serif;white-space:normal}
+.commandResult .diffCaption{overflow-wrap:anywhere}
+.commandResult pre.diffCode{padding:10px 12px;white-space:pre-wrap;overflow-wrap:anywhere;margin-bottom:0}
+.commandResult .commandHint{display:block;color:#b44117;font-size:12px;background:none;border:none;padding:5px 0 0}
+.commandResult .commandHint:hover{text-decoration:underline}
+/* Local command results keep their controls in the heading, outside the scroll area. */
+.msg.tool:is(.diffResult,.commandResult){overflow:visible;max-height:none;position:relative;margin:18px 0 32px;padding:13px 15px;border:1px solid #eae3dc;border-radius:14px;background:#fffdfa;color:var(--text);font:14px/1.5 "Segoe UI","Microsoft YaHei UI",sans-serif;white-space:normal}
 .diffHeading{display:flex;gap:11px;align-items:center;padding-right:34px}
 .diffGlyph{width:32px;height:32px;background:#ffefe2;color:#bd4b21;display:grid;place-items:center;border-radius:10px;flex:none}
 .diffGlyph svg{width:17px;height:17px}
 .diffCaption{flex:1;min-width:0}
 .diffCaption small{display:block;margin-top:2px;color:#786e65;font-size:12px}
-.msg.tool.diffResult>.messageMeta{position:static;background:none;padding:0}
-.diffResult .messageActions{position:absolute;right:12px;top:15px}
-.diffResult .messageTime{position:absolute;right:12px;top:calc(100% + 2px);font-size:11px}
+.msg.tool:is(.diffResult,.commandResult)>.messageMeta{position:static;background:none;padding:0}
+:is(.diffResult,.commandResult) .messageActions{position:absolute;right:12px;top:15px}
+:is(.diffResult,.commandResult) .messageTime{position:absolute;right:12px;top:calc(100% + 2px);font-size:11px}
 .diffDetails{border-top:1px solid #eee7e1;margin-top:11px;padding-top:9px}
 .diffDetails summary{cursor:pointer;color:#74665c;font-size:12px}
 .diffCode{max-height:35vh;overflow:auto;border-radius:8px;margin-top:9px;background:#f8f7f5;font:12px/1.7 Consolas,monospace;white-space:pre;tab-size:4}

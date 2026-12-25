@@ -325,7 +325,12 @@ function show(kind,text,source,attachments,target,item){
   if(kind==='bot')div.dataset.source=source||'助手'
   if(kind==='bot'&&item?.turn&&item.turn===current?.turn&&current.goal)div.dataset.goalTurn=item.turn
   if(kind==='bot'||(kind==='user'&&!text.trimStart().startsWith('/')))renderMarkdown(div,text,item)
-  else if(kind==='tool'&&item?.turn&&session.items.some(m=>m.kind==='user'&&m.turn===item.turn&&m.text.trim().split(/\s/,1)[0]==='/diff'))renderDiff(div,text)
+  else if((kind==='tool'||kind==='error')&&item?.turn){
+    const prompt=session.items.find(m=>m.kind==='user'&&m.turn===item.turn)?.text?.trim()||''
+    if(kind==='tool'&&/^\/diff(?:\s|$)/i.test(prompt))renderDiff(div,text)
+    else if(prompt.startsWith('/'))renderCommand(div,prompt,text,kind==='error')
+    else div.textContent=text
+  }
   else div.textContent=text
   if(attachments?.length)renderAssets(div,attachments)
   messageActions(div,item,text)

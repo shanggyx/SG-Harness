@@ -295,6 +295,41 @@ def edit_file(path: str, old_string: str, new_string: str, replace_all: bool = F
 _SKIP_DIRS = {".git", "node_modules", "__pycache__", ".venv", "venv", "dist", ".harness"}
 
 
+def browse_workspace(query: str) -> str:
+    """Desktop /files accepts a workspace path or a bare name fragment."""
+    target = _resolve(query)
+    root = workspace_path()
+    if target.is_dir():
+        return list_files(query)
+    if target.is_file():
+        return target.relative_to(root).as_posix()
+    if any(c in query for c in "/\\:"):
+        return f"[error] Not a directory: {query}"
+
+    needle = query.casefold()
+    matches = []
+    is_junction = getattr(os.path, "isjunction", lambda path: False)
+    for index, (base, dirs, files) in enumerate(os.walk(root)):
+        if index >= 3000:
+            matches.append("… 仅搜索前 3,000 个目录，请缩小范围")
+            break
+        parent = Path(base)
+        dirs[:] = sorted(d for d in dirs if d not in _SKIP_DIRS
+                         and not (parent / d).is_symlink()
+                         and not is_junction(parent / d)
+                         and (parent / d).resolve().is_relative_to(root))
+        for name in dirs + sorted(files):
+            if needle not in name.casefold() or name.lower().startswith(".env"):
+                continue
+            path = parent / name
+            if not path.resolve().is_relative_to(root):
+                continue
+            matches.append(path.relative_to(root).as_posix() + ("/" if name in dirs else ""))
+            if len(matches) == 200:
+                return "\n".join(matches + ["… 仅显示前 200 项"])
+    return "\n".join(matches) or "没有匹配的文件或目录"
+
+
 def list_files(directory: str = ".") -> str:
     p = _resolve(directory)
     if not p.is_dir():

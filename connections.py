@@ -54,7 +54,7 @@ def locate(name):
         return shutil.which("pi"), "pi"
     if name == "codex" and not exe and os.name == "nt":
         matches = list(
-            (Path(os.environ["LOCALAPPDATA"]) / "OpenAI/Codex/bin").glob("*/codex.exe")
+            (Path(os.getenv("LOCALAPPDATA") or Path.home() / "AppData/Local") / "OpenAI/Codex/bin").glob("*/codex.exe")
         )
         if matches:
             exe = str(max(matches, key=lambda p: p.stat().st_mtime))
@@ -77,7 +77,7 @@ def login(name):
     exe, actual = locate(name)
     if name == "t3":
         exe = str(
-            Path(os.environ["LOCALAPPDATA"]) / "Programs/t3code/T3 Code (Beta).exe"
+            Path(os.getenv("LOCALAPPDATA") or Path.home() / "AppData/Local") / "Programs/t3code/T3 Code (Beta).exe"
         )
         if not Path(exe).is_file():
             raise ValueError("请打开 T3 Code，在 Providers 中连接 Cursor")

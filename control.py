@@ -529,6 +529,8 @@ class Pool:
                         raise ValueError("指定账号已移除，请重新选择模型")
                     if account["blocked"]:
                         raise ValueError(account["name"] + " · " + account["blocked"])
+                if view["rows"] and all(row.get("blocked") == "未安装客户端" for row in view["rows"].values()):
+                    raise ValueError("没有可用账号。请在「账号额度」添加 API 或本地模型，或安装并登录支持的客户端后重启应用。")
                 if task.get("audio"):
                     raise ValueError("没有可用的音频通道。请在账号额度中为支持声音的 API 开启音频输入，视频还需开启图文模式，或选择仅画面")
                 if task.get("vision"):

@@ -3,16 +3,94 @@ const commandOptions=[
   ['/goal','持续迭代目标','目标描述','Target'],
   ['/context','查看上下文与保留内容','','Layers'],
   ['/compact','压缩早期对话','[保留重点]','Minimize2'],
-  ['/files','浏览工作区文件','[目录]','Files'],
+  ['/files','浏览目录或搜索文件名','[目录或名称]','Files'],
   ['/memory','管理个人偏好与项目记忆','','NotebookPen'],
   ['/docker','临时容器 · 不挂载项目，留空查看镜像','[本地镜像 命令]','Container'],
   ['/open','本机打开文件或目录','路径或文件名','FolderOpen'],
   ['/read','读取文件','相对路径','FileText'],
   ['/find','搜索项目文本','关键词','Search'],
+  ['/finddir','在本机查找文件夹','目录名','FolderSearch'],
   ['/locate','定位函数或类','符号名','ScanSearch'],
   ['/diff','查看 Git 变更','','GitCompare'],
   ['/run','运行命令，需审批','命令','Terminal']
 ]
+// Render saved and live local results alike. Keep the original output for copying.
+function renderCommand(div,prompt,text,failed){
+  const [name,...parts]=prompt.split(/\s+/)
+  const cmd=name.toLowerCase(),arg=parts.join(' ').replace(/^["']|["']$/g,'')
+  const option=commandOptions.find(([key])=>key===cmd)
+  const exit=/^(?:\[exit_code=|\(no output, exit_code=)(-?\d+)/.exec(text)
+  const missingDir=cmd==='/files'&&text.startsWith('[error] Not a directory:')
+  const missingFile=cmd==='/read'&&text.startsWith('[error] File not found:')
+  const failure=failed||missingFile||(cmd!=='/read'&&(text.startsWith('[error]')||Number(exit?.[1]||0)!==0))
+  let title=option?.[1]?.split(/[，·]/)[0].trim()||'本地命令',hint=arg,body=text,action=''
+  if(missingDir||cmd==='/files'&&text==='没有匹配的文件或目录'){
+    title=missingDir?'找不到这个目录':'项目中没有匹配项'
+    hint='请检查「'+arg+'」的名称，或用 /files 查看当前项目。'
+    if(arg&&!/[\\/:*?"<>|\r\n]/.test(arg))action='/finddir '+arg
+  }else if(missingFile){
+    title='找不到文件'
+    hint='请确认「'+arg+'」相对于项目根目录的路径。'
+    const basename=arg.split(/[\\/]/).pop()
+    if(basename)action='/files '+basename
+  }else if(failure){
+    title=exit?'命令退出 · 退出码 '+exit[1]:(option?title+'失败':'无法执行本地命令')
+    const reason=text.replace(/^(?:\[error\]|\w+Error:)\s*/,'')
+    hint=exit?arg:reason.startsWith('Path escapes workspace')?'路径超出了当前项目，请使用项目内的路径。':
+      /[一-龥]/.test(reason)?reason.split('\n')[0].slice(0,160):'请检查命令参数和项目访问权限。'
+  }else if(cmd==='/files'){
+    const empty=text==='(empty)'
+    const paths=text.split('\n'),limit=paths.at(-1).startsWith('...(')||paths.at(-1).startsWith('… ')?paths.pop():''
+    title=empty?'目录为空':paths.length?'文件与目录 · '+paths.length:'未找到匹配项'
+    hint=[arg||'当前项目',limit.startsWith('...(')?'仅显示前 200 项':limit].filter(Boolean).join(' · ')
+    body=empty?'':paths.join('\n')
+  }else if(cmd==='/find'){
+    const count=/^Found (\d+) match\(es\)(.*):\r?\n/.exec(text)
+    if(count){
+      title='找到 '+count[1]+' 处匹配'+(count[2]?' · 已截断':'')
+      body=text.slice(count[0].length)
+    }else if(text.startsWith('(no matches for /')){
+      title='未找到匹配文本'
+      hint='项目文本中没有「'+arg+'」，请尝试更短的关键词。'
+      body=''
+    }
+  }else if(cmd==='/locate'){
+    const [summary,...matches]=text.split('\n')
+    title=matches[0]==='没有匹配的文件'?'未定位到符号':'符号定位'
+    hint=summary
+    body=matches[0]==='没有匹配的文件'?'':matches.join('\n')
+  }else if(cmd==='/run'||cmd==='/docker'){
+    title=cmd==='/run'?'命令已执行':'临时容器'
+    if(exit){hint='执行成功，没有输出。';body=''}
+  }
+  div.classList.remove('error')
+  div.classList.add('tool','commandResult')
+  div.dataset.command=cmd
+  const head=actElement(div,'div','diffHeading')
+  const glyph=actElement(head,'span','diffGlyph')
+  glyph.append(lucide.createElement(lucide.icons[failure?'CircleAlert':option?.[3]]||lucide.icons.Terminal))
+  const caption=actElement(head,'div','diffCaption')
+  actElement(caption,'b','',title)
+  if(hint)actElement(caption,'small','',hint)
+  if(action){
+    const button=actElement(caption,'button','commandHint',cmd==='/files'?'在本机查找文件夹 →':'在项目中查找文件 →')
+    button.title=action
+    button.onclick=()=>{
+      const input=$('input')
+      if(input.value.trim())return toast('请先保留或清空草稿，再输入 '+action)
+      composerHistory.prepare()
+      input.value=action
+      input.focus()
+      input.dispatchEvent(new Event('input'))
+    }
+  }
+  if(!body||(cmd==='/files'&&body==='没有匹配的文件或目录'))return
+  const details=actElement(div,'details','diffDetails')
+  details.open=!failure&&body.length<2000&&body.split('\n',13).length<=12
+  actElement(details,'summary','',failure?'原始输出':cmd==='/files'?'查看路径':'查看内容')
+  actElement(details,'pre','diffCode',body)
+}
+
 const goalOptions=[
   commandOptions[0],
   ['/goal status','查看目标、进度与验收记录','','ListChecks'],
