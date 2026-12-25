@@ -1,5 +1,8 @@
 'use strict'
 const harnessReleases=[
+  {version:'3.8.25',title:'修复 Windows Hello 误解绑',
+    features:['点击 Windows Hello 状态行只展开或收起管理面板。解除绑定需输入本机账户密码并明确确认。'],
+    fixes:['修复点击「已绑定」会立即删除绑定的问题。旧版已解除的绑定需重新验证后绑定。']},
   {version:'3.8.24',title:'启动加载与侧栏滚动',
     features:['打开项目、常用入口、会话和项目列表可一起滚动。左栏顶部和底部保持固定。','启动时先显示工作台，再加载本地账号、会话和执行引擎。'],
     fixes:['改用无控制台的 Windows 更新助手，避免后续更新弹出 PowerShell。','移除常驻调宽短条和项目计数，加深项目下的会话缩进。']},

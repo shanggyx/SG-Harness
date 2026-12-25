@@ -200,9 +200,38 @@ document.addEventListener('submit',async e=>{
       row('remember','key-round','记住密码与自动登录',s.saved?'已记住':'未记住')+
       row('profile','lock-keyhole','修改账户名与密码','至少 8 位')+
       row('recoveryCode','shield-check',s.recovery?'重新生成恢复码':'生成恢复码',s.recovery?'已设置':'建议设置')+
-      row(s.fingerprint?'removeFingerprint':'setFingerprint','fingerprint',s.fingerprint?'解除 Windows Hello':'绑定 Windows Hello',s.fingerprint?'已绑定':'未绑定')+
+      row('manageHello','fingerprint','Windows Hello',s.fingerprint?'已绑定':'未绑定')+
       '<div class="row accountLinks">'+btn('register','创建其他账户','outlined')+btn('switch','切换账户','outlined')+grow+btn('logout','退出登录','link')+'</div>'
+    area.querySelector('[data-do=manageHello]').setAttribute('aria-expanded','false')
     draw()
+  }
+  function manageHello(){
+    const bound=sessionInfo.fingerprint,revision=accountRevision
+    const hint=bound?'当前账户已绑定 Windows Hello。解除后无法再用 Windows Hello 登录此账户，不影响 Windows 系统设置或其他账户。':'输入本机账户密码，再按 Windows 提示验证身份，即可绑定。'
+    panel(bound?'管理 Windows Hello':'绑定 Windows Hello',
+      '<p>'+hint+'</p><form id="securityForm"><label>本机账户密码<input name="password" type="password" required maxlength="128" autocomplete="current-password"></label>'+
+      '<div class="row">'+grow+btn('close','取消','outlined')+'<button type="submit" class="primary">'+(bound?'确认解除绑定':'绑定 Windows Hello')+'</button></div></form>')
+    const form=$('#securityForm')
+    if(!form)return
+    const submit=form.querySelector('[type=submit]')
+    form.onsubmit=async ev=>{
+      ev.preventDefault()
+      if(!form.isConnected||submit.disabled)return
+      submit.disabled=true
+      try{
+        const password=form.elements.password.value
+        const state=bound?await call('removeFingerprint',{password,confirmRemoval:true}):await call('setFingerprint',{password})
+        if(accountRevision!==revision)return
+        if(state.fingerprint===bound)throw Error('Windows Hello 状态未改变，请重新检查')
+        await settings()
+      }catch(err){
+        if(form.isConnected){
+          form.reset()
+          notify(err.message)
+          form.elements.password.focus()
+        }
+      }finally{submit.disabled=false}
+    }
   }
   window.accountPage=settings
   window.clearAccount=()=>{accountRevision++;collapse();anchor=null;area.replaceChildren()}
@@ -228,7 +257,8 @@ document.addEventListener('submit',async e=>{
         return panel('切换账户',accountForm(false,names))
       }
       if(action==='register')return panel('创建其他账户','<p>会话、任务板与调度设置独立。系统登录、项目 API 和有权访问的磁盘文件仍由同一 Windows 用户共享。</p>'+accountForm(true))
-      if(action==='forgetPassword'||action==='removeFingerprint'){await call(action);return await settings()}
+      if(action==='manageHello')return manageHello()
+      if(action==='forgetPassword'){await call(action);return await settings()}
       const profile=action==='profile',remember=action==='remember'
       const extra=profile?'<label>账户名<input name="name" value="'+esc(sessionInfo.name)+'" required maxlength="24"></label><label>新密码<input name="newPassword" maxlength="128" type="password" autocomplete="new-password" required></label>'+strengthBar()+'<label>确认新密码<input type="password" name="repeat" required></label>':
         remember?durationField(sessionInfo.days||30)+'<label class="auto-choice"><input name="automatic" type="checkbox" '+(sessionInfo.automatic?'checked':'')+'>关闭后重开自动登录</label>':''
@@ -249,12 +279,8 @@ document.addEventListener('submit',async e=>{
               $('#greeting').textContent=$('#greeting').textContent.split('，')[0]+'，'+s.name
               $('#accountSummary').textContent=(s.owner?'本机主账户':'本机账户')+'  ·  快捷登录未开启'
               area.querySelector('[data-do=remember] small').textContent='未记住'
-              const hello=area.querySelector('[data-do=removeFingerprint]')
-              if(hello){
-                hello.dataset.do='setFingerprint'
-                hello.childNodes[1].textContent='绑定 Windows Hello'
-                hello.querySelector('small').textContent='未绑定'
-              }
+              const hello=area.querySelector('[data-do=manageHello] small')
+              if(hello)hello.textContent='未绑定'
               for(const img of document.querySelectorAll('img[src^="harness-media:"]'))
                 img.src=img.src.replace(/local\/\d+\//,'local/'+s.generation+'/')
               form.reset()
