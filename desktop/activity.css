@@ -102,3 +102,12 @@ button.actLine:not(:last-child):before{left:11px;top:17px}
 .exchangeLink svg{width:14px;height:14px;flex:none}
 .exchangeLink[data-state=error] b,.exchangeBack{color:#af411f}
 .exchangeBack{font-size:13px;margin-bottom:10px}
+
+.localRows{max-height:42vh;overflow:auto;scrollbar-width:thin;margin-top:10px;user-select:text}
+.localEntry{padding:6px 0;overflow-wrap:anywhere}
+.localEntry b{font-size:13px;color:#72482d;font-weight:600}
+.localEntry .dirPath{gap:9px;margin-top:3px;padding:8px 12px;line-height:1.5}
+.localEntry svg{height:15px;width:15px;flex:none;color:#aa653f}
+.localReference{display:block;text-align:left;padding:7px 10px;font-size:13px;color:#a34622;white-space:normal;overflow-wrap:anywhere}
+button.localReference{color:#21724c}
+.dirHint,.dirHead b{overflow-wrap:anywhere}

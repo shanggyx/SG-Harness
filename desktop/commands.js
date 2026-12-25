@@ -6,6 +6,8 @@ const commandOptions=[
   ['/files','浏览目录或搜索文件名','[目录或名称]','Files'],
   ['/memory','管理个人偏好与项目记忆','','NotebookPen'],
   ['/docker','临时容器 · 不挂载项目，留空查看镜像','[本地镜像 命令]','Container'],
+  ['/ls','只读列出本机文件和子目录','目录名或本机路径','FolderOpen'],
+  ['/refs','查找配置中的文件引用','应用名或目录 文件名','Search'],
   ['/open','本机打开文件或目录','路径或文件名','FolderOpen'],
   ['/read','读取文件','相对路径','FileText'],
   ['/find','搜索项目文本','关键词','Search'],

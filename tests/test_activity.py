@@ -92,3 +92,16 @@ class Timeline(unittest.TestCase):
         self.assertEqual(detail["fields"]["路径"],"report.md")
         self.assertEqual(detail["output"],"report line")
         self.assertNotIn('private_marker',str(self.log))
+
+    def test_readonly_inventory(self):
+        import tempfile
+        from pathlib import Path
+        from connections import readonly_inventory
+        with tempfile.TemporaryDirectory() as d:
+            base=Path(d)
+            for name in ['.env','src/app.py','src/token.txt','node_modules/lib/a.js','.git/config','auth.json']:
+                file=base/name
+                file.parent.mkdir(exist_ok=True,parents=True)
+                file.write_text('private_marker')
+            self.assertEqual(readonly_inventory(base,'简单打招呼'),[])
+            self.assertEqual(readonly_inventory(base,'看看项目结构并分析'),['src/','src/app.py'])

@@ -219,7 +219,7 @@ async function createVersion(next,turn,prompt,attachments){
   const {id,group}=root.choice
   const key=crypto.randomUUID(),switches={...session.switches}
   switches[group]=[...(switches[group]||[id]),key]
-  next.items.push({kind:'user',at:Date.now(),turn,text:prompt,attachments,hiddenTurn:!!(session.noHistory||prompt.startsWith('/')||(!attachments?.length&&folderIntent(prompt))),choice:{id:key,group}})
+  next.items.push({kind:'user',at:Date.now(),turn,text:prompt,attachments,hiddenTurn:!!(session.noHistory||prompt.startsWith('/')||(!attachments?.length&&localIntent(prompt))),choice:{id:key,group}})
   return commitVersion(next,archive,id,null,switches,pendingEdit.prior)
 }
 async function switchVersion(item,direction){

@@ -127,7 +127,7 @@ function setupOutbox(){
   function enqueue(text,when=0,repeat=null){
     if(!ready||switchingChat||pendingEdit||window.uploading||!session)return
     if(!text.trim()&&!queuedAssets.length)return toast('请输入消息或添加附件')
-    if(/^\/(?:context|compact|goal|memory)(?:\s|$)/.test(text.trimStart())||folderIntent(text))return toast('会话管理和打开目录请在任务结束后直接操作')
+    if(/^\/(?:context|compact|goal|memory)(?:\s|$)/.test(text.trimStart())||localIntent(text))return toast('会话管理和打开目录请在任务结束后直接操作')
     if(queuedAssets.length&&text.trimStart().startsWith('/'))return toast('本地命令不能附带文件')
     if(list(session).length>=24||text.length>50000)return toast('每个会话最多排队 24 条，单条最多 50,000 字')
     const item={id:crypto.randomUUID(),text,when,repeat,at:Date.now(),assets:queuedAssets.slice(),projectKey,selection:selection(),savedNotes:notesFor(session)}
@@ -207,7 +207,7 @@ function setupOutbox(){
       const text=field.value.trim()
       if(item){
         if(!text&&!item.assets.length)return toast('请输入任务内容')
-        if(/^\/(?:context|compact|goal|memory)(?:\s|$)/.test(text)||folderIntent(text)||item.assets.length&&text.startsWith('/'))return toast('请直接发送此类命令')
+        if(/^\/(?:context|compact|goal|memory)(?:\s|$)/.test(text)||localIntent(text)||item.assets.length&&text.startsWith('/'))return toast('请直接发送此类命令')
         Object.assign(item,{text,when,repeat,paused:!!repeat&&item.paused,warned:false})
         change()
       }else if(!enqueue(text,when,repeat))return

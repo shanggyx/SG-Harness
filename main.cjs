@@ -289,6 +289,14 @@ async function serve(op,data){
     return true
   }
   if(!worker)boot()
+  if(op==='inspectLocal'){
+    const finder=require('./lib/folders.cjs')
+    const roots=smoke?[home]:finder.fixed()
+    const workspace=await finder.directory(data.workspace,roots)
+    if(!workspace)throw Error('当前工作区不可用')
+    const appDirs=smoke?[home]:[app.getPath('appData'),process.env.LOCALAPPDATA]
+    return require('./lib/inspect.cjs').inspectLocal(data.request,{roots,workspace,appDirs,projects:[workspace]})
+  }
   if(op==='findDirectory'||op==='revealDirectory'||op==='openDocument'){
     const finder=require('./lib/folders.cjs')
     const roots=smoke?[home]:finder.fixed()

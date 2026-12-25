@@ -779,9 +779,11 @@ function update(){
   $('input').rows=Math.max(3,Math.min(9,$('input').value.split('\n').length))
   clearTimeout(routeTimer)
   if(running)return
-  if(!queuedAssets.length&&folderIntent(prompt)){
-    $('route').textContent='本机文件搜索 · 不调用模型'
-    $('route').title='按目录名或路径查询，重名时手动选择'
+  const lookup=!queuedAssets.length&&localIntent(prompt)
+  if(lookup){
+    const label={list:'只读列目录',refs:'只读查配置引用',configs:'查找配置文件'}[lookup.action]||'本机文件搜索'
+    $('route').textContent=label+' · 不调用模型'
+    $('route').title=[lookup.scope,lookup.query].filter(Boolean).join(' · ')
     return
   }
   if(!prompt||prompt.startsWith('/')){
@@ -858,7 +860,7 @@ async function submit(prompt,resume=false,ticket=null,goalRun=null,queued=null){
   if(!ticket&&!resume&&/^\/goal(?:\s|$)/.test(prompt))return goalCommand(prompt)
   if(running)return
   if(!resume&&!ticket&&/^\/(context|compact)(?:\s|$)/.test(prompt))return handleContextCommand(prompt)
-  const folder=!goalRun&&!ticket&&!resume&&!assets.length&&folderIntent(prompt)
+  const folder=!goalRun&&!ticket&&!resume&&!assets.length&&localIntent(prompt)
   if(pendingEdit&&(ticket||resume||!session.items.some(m=>m.turn===pendingEdit.turn)))return toast('请先取消当前编辑')
   if(folder&&!pendingEdit)return runFolder(prompt,folder)
   const local=!!folder||prompt.startsWith('/')&&!resume&&!ticket
