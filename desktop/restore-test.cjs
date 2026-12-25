@@ -118,6 +118,31 @@ module.exports=async({win,home,run,wait})=>{
   assert(gaps.every(([above,below])=>above>=4.5 && below>=12),JSON.stringify(gaps))
   console.log('PASS version spacing around folder result',gaps)
   await run(`(()=>{
+    reset()
+    current={turn:'denied',source:'Gemini',provider:'agy'}
+    add('user','检查配置')
+    const log=beginActivity({})
+    recordActivity('stage.end',{label:'只读查看',status:'error',ms:1234})
+    const error='Gemini · 客户端拒绝了工具调用'
+    endActivity({status:'error',ms:1300,error,diagnostic:{code:'denied',title:'客户端拒绝了工具调用',
+      phase:'调用工具',hint:'请打开相关项目',facts:{'退出码':0,'失败工具':'run_command','result.status':'SUCCESS',denied_actions:1}}})
+    add('error',error)
+    session.items=JSON.parse(displayPage(session).items)
+    reset(session)
+    openActivity(session.items.find(m=>m.kind==='activity'))
+    return true
+  })()`)
+  await wait("document.querySelectorAll('#activityList .actLine[data-state=error]').length===2")
+  for(const node of ["document.querySelector('.failureLink')","document.querySelectorAll('#activityList .actLine[data-state=error]')[0]","document.querySelectorAll('#activityList .actLine[data-state=error]')[1]"]){
+    await run(node+".click()")
+    await wait("$('actInspect').open && ['denied_actions','run_command','SUCCESS','请打开相关项目','调用工具'].every(k=>$('inspectBody').textContent.includes(k))")
+    await run("$('inspectClose').click()")
+  }
+  await run("reset();current={turn:'legacy',provider:'codex',source:'Codex'};add('user','检查');beginActivity({});endActivity({status:'error'});add('error','RuntimeError · codex 退出码 1，请检查登录、模型额度和项目授权。');delete session.items[1].rows.at(-1).evidence;reset(session);document.querySelector('.failureLink').click()")
+  await wait("$('actInspect').open && $('inspectBody').textContent.includes('旧版未记录具体原因') && !$('messages').textContent.includes('RuntimeError')")
+  await run("$('inspectClose').click()")
+  console.log('PASS saved error diagnostics, stage and final inspection, legacy fallback')
+  await run(`(()=>{
     tab('account')
     const base=structuredClone(lastView)
     for(const a of Object.values(base.rows)){

@@ -3,6 +3,7 @@ import json
 import re
 import threading
 from queue import Empty, Queue
+from client_failure import ClientTrace
 
 
 def brief(value, size=420):
@@ -65,6 +66,7 @@ class ClientEvents:
     def __init__(self, provider, emit, workspace=None, snapshots=None):
         self.workspace,self.snapshots=workspace,snapshots
         self.commands={}
+        self.trace = ClientTrace(provider)
         if provider == "agy":
             self.reply = GeminiReply()
         self.provider, self.emit = provider, emit
@@ -84,6 +86,12 @@ class ClientEvents:
             return
         if not isinstance(frame, dict):
             return
+        tool = self.trace.observe(frame)
+        if tool:
+            name, state = tool
+            if state in ("DONE", "ERROR", "FAILED", "DENIED"):
+                ok = state == "DONE"
+                self.step("工具完成" if ok else "工具失败", name + " · " + state, "ok" if ok else "error")
         event = frame.get("type") or frame.get("event")
         if self.provider == "agy":
             if event == "step_update":

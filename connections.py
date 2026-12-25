@@ -11,6 +11,7 @@ import time
 from urllib.parse import urlsplit
 
 import config
+from client_failure import ClientTrace, ExecutionFailure
 
 # executable, fixed login arguments, fixed generation arguments
 CLIENTS = {
@@ -177,7 +178,8 @@ def cli_input(provider, prompt):
     return prompt.encode("utf8")
 
 
-def agy_result(raw, emit):
+def agy_result(raw, emit, trace=None, stderr=""):
+    trace = trace or ClientTrace("agy")
     final = None
     for line in raw.splitlines():
         try:
@@ -187,20 +189,20 @@ def agy_result(raw, emit):
         if isinstance(frame, dict) and frame.get("event") == "result":
             final = frame.get("result")
     if not isinstance(final, dict):
-        raise RuntimeError("Gemini 未返回完整的 result 事件")
-    usage = final.get("usage") or {}
+        raise trace.failure("incomplete", stderr)
+    trace.result(final)
+    usage = final.get("usage") if isinstance(final.get("usage"), dict) else {}
     if "input_tokens" in usage:
         emit("model.usage", dict(input=usage["input_tokens"], output=usage.get("output_tokens"),
                                 **({"model":final["model"],"reportedModel":True} if final.get("model") else {}),
-                                cached=usage.get("cache_read_tokens"), total=usage.get("total_tokens")))
+                                cached=usage.get("cache_read_tokens"), total=usage.get("total_tokens"),
+                                **({"reasoning":usage["thinking_tokens"]} if type(usage.get("thinking_tokens")) is int else {})))
     if final.get("status") != "SUCCESS":
-        msg=final.get("error","")
-        if "Eligibility check failed" in msg and not usage.get("total_tokens"):
-            raise RuntimeError("Gemini 登录资格检查失败，未收到生成用量")
-        raise RuntimeError("Gemini 未成功完成任务")
+        raise trace.failure("unknown", stderr)
     reply = final.get("response")
     if not isinstance(reply, str) or not reply.strip():
-        raise RuntimeError("Gemini 已结束，但未返回可显示的正文。请重新生成或切换模型。")
+        # SUCCESS with empty output is not itself evidence of a network failure.
+        raise trace.failure("empty")
     return reply.strip()
 
 
@@ -210,7 +212,25 @@ def run_cli(provider, prompt, ws, readonly, stop, emit, model=None, *, isolated=
     if bundle:
         prompt += bundle.instruction()
     with (bundle or Bundle()).cli_files() as images:
-        return _run_cli(provider, prompt, ws, readonly, stop, emit, model, isolated, timeout, full_access, images)
+        if provider == "agy" and readonly:
+            prompt = ("只读模式。需要检查文件时仅使用内置只读文件工具，不调用 run_command。"
+                      "工具失败时不要反复调用。若无法读取或缺少信息，直接用文字说明需要的文件或路径。\n" + prompt)
+        deadline = time.monotonic() + timeout
+        for attempt in (1, 2):
+            try:
+                return _run_cli(provider, prompt, ws, readonly, stop, emit, model, isolated,
+                                deadline - time.monotonic(), full_access, images)
+            except ExecutionFailure as exc:
+                facts = exc.diagnostic["facts"]
+                facts["尝试次数"] = attempt
+                facts["执行模式"] = "只读" if readonly else "可写"
+                if (not exc.retry or attempt > 1 or not readonly or full_access or
+                        provider not in ("agy", "codex") or time.monotonic()+1 >= deadline):
+                    raise
+                emit("activity", dict(title="连接异常 · 自动重试", detail=exc.diagnostic["title"] +
+                     "，1 秒后重试一次", state="info", evidence={"diagnostic":exc.diagnostic}))
+                if stop.wait(1):
+                    raise ExecutionFailure("stopped", provider, "等待重试", {"尝试次数":1}) from None
 
 
 def _run_cli(provider, prompt, ws, readonly, stop, emit, model, isolated, timeout, full_access, images):
@@ -235,28 +255,32 @@ def _run_cli(provider, prompt, ws, readonly, stop, emit, model, isolated, timeou
     from execution_details import Snapshots
     snapshots=Snapshots(ws) if provider=="codex" and not readonly else None
     events = ClientEvents(provider,emit,ws,snapshots)
+    trace = events.trace
     with tempfile.TemporaryFile() as inp, tempfile.TemporaryFile() as out, tempfile.TemporaryFile() as err:
         inp.write(cli_input(provider,prompt))
         inp.seek(0)
-        proc = tools.WorkspaceProcess(
-            args,
-            cwd=ws,
-            env=env,
-            stdin=inp,
-            stdout=subprocess.PIPE if structured else out,
-            stderr=err,
-            **tools._popen_kwargs(),
-        )
+        try:
+            proc = tools.WorkspaceProcess(
+                args, cwd=ws, env=env, stdin=inp,
+                stdout=subprocess.PIPE if structured else out,
+                stderr=err, **tools._popen_kwargs(),
+            )
+        except OSError as exc:
+            raise ExecutionFailure("launch", provider, "启动客户端", {"系统错误码":exc.errno}) from None
         live = LiveOutput(proc.stdout,events) if structured else None
         deadline = time.monotonic() + timeout
         try:
             while proc.poll() is None:
                 if live:
                     live.pump()
-                if stop.wait(0.10) or time.monotonic() > deadline:
+                stopped = stop.wait(0.10)
+                loop = provider == "agy" and readonly and trace.tool_errors >= 6 and not events.last
+                if stopped or loop or time.monotonic() > deadline:
                     tools._kill_tree(proc)
                     tools._wait_after_kill(proc)
-                    raise RuntimeError("已停止或超时，请检查已写入的文件")
+                    if not stopped and not loop:
+                        trace.facts["等待上限（秒）"] = round(timeout, 1)
+                    raise trace.failure("stopped" if stopped else "loop" if loop else "timeout", forced=True)
         finally:
             if tools.IS_WINDOWS:
                 proc.close_job()
@@ -268,17 +292,18 @@ def _run_cli(provider, prompt, ws, readonly, stop, emit, model, isolated, timeou
         else:
             out.seek(0)
             raw = out.read(4000000).decode("utf8", "replace").strip()
+        trace.facts["退出码"] = proc.returncode
+        err.seek(max(0, err.seek(0, os.SEEK_END) - 12000))
+        stderr = err.read().decode("utf8", "replace")
         if provider == "agy" and (raw or not proc.returncode):
-            raw=agy_result(raw,emit)
-        if proc.returncode:
-            raise RuntimeError(
-                f"{provider} 退出码 {proc.returncode}，请检查登录、模型额度和项目授权。"
-            )
+            raw = agy_result(raw, emit, trace, stderr)
+        if proc.returncode or trace.failed:
+            raise trace.failure("unknown", stderr)
+        if not raw:
+            raise trace.failure("empty", stderr)
     if provider == "t3":
         raw = (
             "已派发到 T3 → Cursor，审批、停止及结果请在 T3 查看。会话 "
             + json.loads(raw)["threadId"]
         )
-    if not raw:
-        raise RuntimeError("客户端没有返回文本。请检查客户端版本和登录状态。")
     return raw[-60000:]

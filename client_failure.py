@@ -1,0 +1,181 @@
+"""Allow-listed execution diagnostics. Never persist stderr, raw events or tool arguments."""
+import re
+
+REASONS = {
+    "eligibility": ("客户端资格检查未通过", "请检查客户端的连接和账号资格，当前信息无法确认是否已退出登录。"),
+    "loop": ("同一只读工具反复失败，已停止", "请先确认项目范围或直接附上相关文件。"),
+    "config": ("客户端参数或配置无效", "请检查客户端版本和配置文件。"),
+    "denied": ("客户端拒绝了工具调用", "请打开相关项目或附上配置文件，再用只读方式查看。"),
+    "permission": ("访问被拒绝", "检查账号访问范围和项目权限，确认目标在当前工作区内。"),
+    "login": ("登录验证失败", "请在对应客户端重新登录，或核对 API 密钥。"),
+    "quota": ("可用额度不足", "请查看账号额度或切换账号。"),
+    "limit": ("请求过于频繁", "等待限流解除后再试。"),
+    "model": ("模型不可用", "请检查模型 ID 和账号可用模型。"),
+    "context": ("输入超出模型上下文", "请压缩对话或缩小附件范围。"),
+    "network": ("网络连接失败或中断", "请检查网络、代理和服务连接后重试。"),
+    "timeout": ("请求超时", "请检查服务响应和网络状况，重试前核对已执行的操作。"),
+    "service": ("上游服务暂时不可用", "请稍后重试或切换模型。"),
+    "tool": ("工具执行失败", "请核对目标文件、工作区和工具可用性。"),
+    "empty": ("没有返回可显示的正文", "请重新生成或切换模型。"),
+    "incomplete": ("未收到完整的结束事件", "请核对客户端版本和连接状态，重试前检查任务进度。"),
+    "stopped": ("任务已停止", "请核对停止前已完成的操作。"),
+    "launch": ("无法启动客户端", "检查客户端安装路径、工作目录和执行权限。"),
+    "request": ("服务拒绝了请求", "请检查模型、请求参数和附件格式。"),
+    "unknown": ("客户端未提供可识别的失败原因", "请检查客户端日志。仅凭退出码无法判断网络、登录或权限问题。"),
+}
+STATUS = {401:"login", 403:"permission", 408:"timeout", 429:"limit", 504:"timeout"}
+# Only publish known tokens, never a matched line (may include headers or prompts).
+SIGNALS = [
+    ("quota", r"insufficient_quota|quota exceeded|usage limit|credit balance|quota exhausted"),
+    ("model", r"model_not_found|unsupported_model|model.{0,65}(?:not supported|does not exist|not found)"),
+    ("context", r"context_length_exceeded|context window exceeded|context_window_exceeded"),
+    ("login", r"unauthenticated|unauthorized|invalid_api_key|not logged in|token.{0,16}expired|please log in"),
+    ("limit", r"rate.limit|too many requests|resource_exhausted"),
+    ("permission", r"permission.denied|access.denied|forbidden|operation not permitted|sandbox.denied"),
+    ("timeout", r"timed? ?out|deadline.exceeded|etimedout"),
+    ("network", r"connection (?:reset|refused|aborted|closed)|stream disconnected|network (?:error|unreachable)|dns error|failed to lookup|econnreset|econnrefused|enotfound|unexpected eof|error sending request|apiconnectionerror"),
+    ("config", r"unexpected argument|unknown flag|unrecognized option|error loading config|invalid configuration"),
+    ("service", r"service unavailable|bad gateway|server_error|internal server error|overloaded"),
+]
+TOOLS = {"run_command", "view_file", "list_dir", "grep_search", "find_by_name", "read_file",
+         "search_web", "read_url_content", "write_to_file", "replace_file_content"}
+CLIENTS = {"agy":"Gemini", "codex":"Codex", "cursor":"Cursor", "t3":"T3"}
+
+
+def classify(value):
+    if isinstance(value, dict):
+        value = " ".join(str(value.get(k, ""))[:2048] for k in
+                         ("status", "code", "type", "status_code", "message", "error"))
+    text = str(value or "")[-12000:].lower()
+    status = re.search(r"(?:http(?:/\d(?:\.\d)?)?|status(?: code)?|code)[: =]+([45]\d\d)\b|^\s*([45]\d\d)\b", text)
+    http = int(status[1] or status[2]) if status else None
+    for kind, pattern in SIGNALS:
+        if re.search(pattern, text):
+            return kind, http
+    if not http and "eligibility check failed" in text:
+        return "eligibility", None
+    return STATUS.get(http, "service" if http and http >= 500 else "request" if http else ""), http
+
+
+class ExecutionFailure(RuntimeError):
+    def __init__(self, kind, provider, phase, facts, retry=False):
+        title, hint = REASONS[kind]
+        self.retry = retry
+        self.diagnostic = dict(code=kind, title=title, phase=phase, hint=hint, facts=dict(facts))
+        self.client = CLIENTS.get(provider, "模型服务" if provider == "api" else "客户端")
+        super().__init__(f"{self.client} · {title}。{hint}")
+
+
+class ClientTrace:
+    def __init__(self, provider):
+        self.provider = provider
+        self.work = self.failed = False
+        self.phase = "连接客户端"
+        self.facts = {"最后事件":"未收到结构化事件"}
+        self.tool_errors = 0
+        self.last_index = None
+        self.kind = ""
+
+    def signal(self, value, source):
+        kind, status = classify(value)
+        if kind or not self.kind:
+            self.kind = kind
+            self.facts["错误来源"] = source
+            if status:
+                self.facts["HTTP"] = status
+
+    def observe(self, frame):
+        event = frame.get("type") or frame.get("event")
+        if event in ("init","step_update","result","thread.started","turn.started","item.started",
+                     "item.completed","turn.failed","error","response.failed","turn.completed"):
+            self.facts["最后事件"] = event
+        if event in ("error", "turn.failed", "response.failed"):
+            self.failed = event != "error" or self.failed
+            self.signal(frame.get("error") or frame, event)
+        if frame.get("usage"):
+            self.work = True
+        if event in ("item.started", "item.completed", "item.updated", "tool_use", "tool_result", "tool_call"):
+            self.work = True
+            self.phase = "执行任务"
+        if event in ("init", "turn.started"):
+            self.phase = "等待模型回复"
+        if event == "turn.completed":
+            self.work = True
+            self.phase = "读取回复"
+            self.kind = ""
+            self.facts = {"最后事件":event}
+        if event != "step_update":
+            return
+        step = frame.get("step_update")
+        if not isinstance(step, dict) or step.get("step_type") == "user_input":
+            return
+        self.work = True
+        if step.get("step_type") == "agent_response":
+            self.phase = "生成回复"
+        if step.get("step_type") == "tool":
+            self.phase = "调用工具"
+            name = step.get("tool_name")
+            tool = name if isinstance(name, str) and name in TOOLS else "其他工具"
+            state = step.get("state")
+            if state == "DONE":
+                self.tool_errors = 0
+            if state in ("ERROR", "FAILED", "DENIED"):
+                if self.facts.get("失败工具") != tool:
+                    self.tool_errors = 0
+                index = step.get("step_index")
+                if type(index) is int and index != self.last_index and tool != "其他工具":
+                    self.tool_errors += 1
+                    self.last_index = index
+                    self.facts["连续失败次数"] = self.tool_errors
+                self.facts["失败工具"] = tool
+                if type(step.get("step_index")) is int:
+                    self.facts["step_index"] = step["step_index"]
+                info = step.get("tool_info")
+                self.signal(info.get("error") if isinstance(info, dict) else None, "step_update.tool_info.error")
+                self.kind = "denied" if state == "DENIED" else self.kind or "tool"
+            return tool, state
+
+    def result(self, final):
+        status = final.get("status")
+        self.facts["result.status"] = status if status in ("SUCCESS","ERROR","FAILED","CANCELLED") else "其他或缺失"
+        reply = final.get("response")
+        self.facts["result.response"] = ("缺失" if "response" not in final else
+            "有正文" if isinstance(reply, str) and reply.strip() else "空或格式异常")
+        usage = final.get("usage")
+        if isinstance(usage, dict):
+            for k in ("input_tokens","output_tokens","thinking_tokens"):
+                if type(usage.get(k)) is int:
+                    self.work |= usage[k] > 0
+                    self.facts[k] = usage[k]
+        self.facts["最后事件"] = "result"
+        if final.get("error"):
+            self.signal(final["error"], "result.error")
+        denied = final.get("denied_actions")
+        if denied:
+            self.kind = "denied"
+            self.phase = "调用工具"
+            self.facts["denied_actions"] = len(denied) if isinstance(denied, list) else "有拒绝记录"
+            self.facts["错误来源"] = "result.denied_actions"
+
+    def failure(self, fallback, stderr="", forced=False):
+        if not self.kind and stderr and not forced:
+            self.signal(stderr, "stderr")
+        kind = fallback if forced else self.kind or fallback
+        if forced:
+            self.facts["错误来源"] = "本机执行控制"
+        if kind in ("empty","incomplete"):
+            self.phase = "读取回复"
+        return ExecutionFailure(kind, self.provider, self.phase, self.facts,
+                                retry=not self.work and kind in ("network","timeout","service") and not forced)
+
+
+def api_failure(exc):
+    status = getattr(exc, "status_code", None)
+    name = type(exc).__name__
+    if isinstance(status, int) and 400 <= status <= 599:
+        kind, _ = classify(str(status)+" "+str(getattr(exc, "code", "") or ""))
+        return ExecutionFailure(kind, "api", "请求模型", {"HTTP":status})
+    kind = {"IncompleteStream":"incomplete","ContextLengthError":"context",
+            "APIConnectionError":"network","APITimeoutError":"timeout","TimeoutError":"timeout"}.get(name)
+    if kind:
+        return ExecutionFailure(kind, "api", "请求模型", {"错误来源":name})

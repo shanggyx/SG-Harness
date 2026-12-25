@@ -324,6 +324,7 @@ function show(kind,text,source,attachments,target,item){
   $('welcome').hidden=true
   const div=document.createElement('div')
   div.className='msg '+kind
+  if(kind==='error')text=failureText(text)
   if(kind==='bot')div.dataset.source=source||'助手'
   if(kind==='bot'&&item?.turn&&item.turn===current?.turn&&current.goal)div.dataset.goalTurn=item.turn
   if(kind==='bot'||(kind==='user'&&!text.trimStart().startsWith('/')))renderMarkdown(div,text,item)
@@ -334,6 +335,15 @@ function show(kind,text,source,attachments,target,item){
     else div.textContent=text
   }
   else div.textContent=text
+  if(kind==='error'&&item?.turn&&!div.classList.contains('commandResult')){
+    const log=session.items.find(m=>m.turn===item.turn&&m.kind==='activity')
+    const failure=log?.rows.findLast(r=>r.state==='error')
+    if(failure){
+      const details=actElement(div,'button','failureLink','查看详情')
+      details.type='button'
+      details.onclick=()=>inspectActivity(log,failure)
+    }
+  }
   if(attachments?.length)renderAssets(div,attachments)
   messageActions(div,item,text)
   const host=target||$('messages')

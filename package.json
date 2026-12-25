@@ -1,7 +1,7 @@
 {
   "name": "sg-harness",
   "productName": "SG Harness",
-  "version": "3.8.29",
+  "version": "3.8.30",
   "private": true,
   "main": "main.cjs",
   "scripts": {

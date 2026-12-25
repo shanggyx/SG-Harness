@@ -576,7 +576,7 @@ class Studio(TestCase):
         events=[]
         text=connections.agy_result('{"event":"init"}\n'+json.dumps(frame),lambda k,d:events.append(d))
         self.assertEqual(text,"ok")
-        self.assertEqual(events,[dict(input=100,output=33,cached=50,total=133)])
+        self.assertEqual(events,[dict(input=100,output=33,cached=50,total=133,reasoning=23)])
         with self.assertRaises(RuntimeError):
             connections.agy_result('{"event":"result","result":{"status":"ERROR"}}',lambda *_:None)
 

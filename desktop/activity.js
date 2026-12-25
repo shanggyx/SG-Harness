@@ -56,6 +56,22 @@ function activityDiff(parent,change){
   }
 }
 let inspectedRow
+// Old sessions retain only a message. Do not infer a network or permission error from exit 1.
+function failureText(text){
+  const plain=String(text||'').replace(/^RuntimeError\s*·\s*/,'')
+  const legacy=plain.match(/^codex 退出码 (\d+)，请检查登录、模型额度和项目授权。$/i)
+  return legacy?'Codex 退出码 '+legacy[1]+'。旧版未记录具体原因。':plain
+}
+function attachFailure(log,diagnostic){
+  const last=log.rows.at(-1)
+  const stage=log.rows.findLast(r=>r.state==='error'&&r.title.startsWith('阶段结束'))
+  for(const r of new Set([stage,last])){
+    if(!r||r.state!=='error'||r.evidence?.diagnostic)continue
+    r.evidence={...r.evidence,diagnostic}
+    r.detail=r===stage?[r.detail,diagnostic.phase].filter(Boolean).join(' · '):diagnostic.title
+    if(inspectedRow===r)inspectActivity(log,r)
+  }
+}
 function inspectActivity(log,row){
   const modal=$('actInspect'),body=$('inspectBody'),e=row.evidence||{}
   const previous=inspectedRow===row?body.scrollTop:0
@@ -74,9 +90,21 @@ function inspectActivity(log,row){
     actElement(body,'h4','',title)
     actElement(body,'pre','inspectCode',value)
   }
+  if(e.diagnostic){
+    const d=e.diagnostic
+    actElement(body,'div','inspectReason',d.title)
+    const list=actElement(body,'dl','failureFacts')
+    const facts={'失败环节':d.phase,'错误类别':d.code,...d.facts}
+    for(const [label,value] of Object.entries(facts)){
+      if(value==null||value==='')continue
+      actElement(list,'dt','',label)
+      actElement(list,'dd','',String(value))
+    }
+    if(d.hint)actElement(body,'div','inspectNote',d.hint)
+  }
   if(e.reason)actElement(body,'div','inspectReason',e.reason)
   if(e.note)actElement(body,'div','inspectNote',e.note)
-  if(!row.evidence)block('步骤说明',row.detail)
+  if(!row.evidence)block('步骤说明',row.detail||(row.state==='error'?'客户端没有提供更多失败信息。':''))
   block('搜索内容',e.pattern)
   if(!e.changes?.length)block(e.command?'命令中识别的文件':e.pattern?'匹配文件':'路径',e.paths?.join('\n'))
   block('工作目录',e.cwd)
@@ -176,6 +204,10 @@ function openActivity(log){
 }
 function drawActivity(host,log){
   verifyActivity(log)
+  if(log.status==='error'&&!log.rows.at(-1)?.evidence?.diagnostic){
+    const saved=session.items.find(m=>m.kind==='error'&&m.turn===log.turn)
+    if(saved)attachFailure(log,{title:actText(failureText(saved.text)),phase:'旧版执行记录',hint:'当时没有保存结构化错误字段，无法进一步判断原因。'})
+  }
   const root=actElement(host,'section','actBox')
   const bar=actElement(root,'div','actBar')
   const toggle=actElement(bar,'button','actToggle')
@@ -256,6 +288,13 @@ function endActivity(data,log=liveActivity,row=session){
   for(const row of log.rows)if(row.state==='live'){row.state='unknown';row.detail+=(row.detail?' · ':'')+'未收到结束事件'}
   appendActivity(log,states[data.status]||'执行结束',data.status==='sent'?'请在目标客户端继续查看':data.status==='completed_unverified'?'收到回复，未执行独立验收':'',
     ['error','completed_failed_acceptance'].includes(data.status)?'error':data.status==='completed_passed'?'ok':'info')
+  if(data.status==='error'){
+    attachFailure(log,data.diagnostic||{
+      title:actText(failureText(data.error))||'执行端没有返回详细原因',
+      phase:log.rows.findLast(r=>r.title.startsWith('已委派'))?.title||'执行任务',
+      hint:'请检查上方最近一次操作及工具返回。'
+    })
+  }
   if(log===liveActivity)liveActivity=null
   verifyActivity(log,row)
   actRefresh(log)

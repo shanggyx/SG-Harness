@@ -13,6 +13,7 @@ from urllib.parse import urlsplit
 import config
 import attachments
 import connections
+from client_failure import ExecutionFailure, api_failure
 
 # Start PATH probes while importing the rest of the desktop engine.
 if __name__ == "__main__":
@@ -435,7 +436,12 @@ class Desktop(Dispatch, WorkbenchRuntime):
                     details["error"] = "已在安全点暂停"
             except Exception as exc:
                 status = "error"
-                details["error"] = public_error(exc, data.get("key"))
+                failure = exc if isinstance(exc, ExecutionFailure) else api_failure(exc)
+                if failure:
+                    details["diagnostic"] = failure.diagnostic
+                    details["error"] = str(failure)
+                else:
+                    details["error"] = public_error(exc, data.get("key")).removeprefix("RuntimeError · ")
                 for key in self.pool.keys.values():
                     if key:
                         details["error"] = details["error"].replace(key, "***")
