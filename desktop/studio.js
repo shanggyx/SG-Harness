@@ -34,6 +34,18 @@ function drawMeter(card,a,view,mini){
 
   }
 }
+let manualQuota=false,quotaRequest=0
+function quotaNotice(view,reused){
+  const clients=Object.values(view.rows).filter(a=>!a.url&&!a.disabled&&a.blocked!=='未安装客户端')
+  if(!clients.length)return '暂无可刷新的客户端额度'
+  const missing=clients.filter(a=>a.cached||!a.windows.length)
+  if(missing.length===clients.length)return '额度刷新失败，未获取到最新数据'
+  if(missing.length)return '部分额度刷新成功 · '+missing.map(a=>a.name).join('、')+' 未更新'
+  return reused?'额度已是最新':'额度刷新成功'
+}
+function requestQuota(refresh){
+  return call('accounts',{refresh})
+}
 function paintMeters(view){
   clearTimeout(quotaTimer)
   $('meters').replaceChildren()
@@ -41,18 +53,34 @@ function paintMeters(view){
     const button=action($('meters'),'',()=>$('quota').click(),'')
     drawMeter(button,a,view,true)
   }
-  if(!profile.smoke)quotaTimer=setTimeout(syncQuota,view.busy?420:185000)
+  if(manualQuota||!profile.smoke)quotaTimer=setTimeout(syncQuota,view.busy||manualQuota?420:185000)
 }
-async function syncQuota(){
+async function syncQuota(manual=false){
   clearTimeout(quotaTimer)
   if(!ready)return void(quotaTimer=setTimeout(syncQuota,1500))
+  if(manual){
+    manualQuota=true
+    $('refreshQuota').disabled=true
+  }
+  const request=++quotaRequest
   try{
-    const view=await call('accounts',{refresh:!profile.smoke&&!lastView})
+    const view=await requestQuota(manual||(!profile.smoke&&!lastView))
+    if(request!==quotaRequest)return
+    // A forced read inside the client's five-second cooldown can return immediately.
+    const notice=manualQuota&&!view.busy&&quotaNotice(view,manual&&view.at===lastView?.at)
+    if(notice)manualQuota=false
     lastView=view
-    paintMeters(view)
     if($('studio').open&&!$('accountPage').hidden)renderAccounts(view,true)
+    else paintMeters(view)
+    if(notice)toast(notice)
   }catch(e){
-    if(!running)$('meters').textContent='额度同步失败 · '+e.message
+    if(request!==quotaRequest)return
+    if(manualQuota){
+      manualQuota=false
+      $('refreshQuota').disabled=false
+      $('quotaNote').textContent='额度同步失败，请稍后重试'
+      toast('额度刷新失败，请稍后重试')
+    }else if(!running)$('meters').textContent='额度同步失败 · '+e.message
     quotaTimer=setTimeout(syncQuota,30000)
   }
 }
@@ -289,13 +317,13 @@ async function account(action,id,extra={}){
   return true
 }
 $('includeConfig').onclick=()=>account('configured',null)
-$('refreshQuota').onclick=async()=>renderAccounts(await call('accounts',{refresh:true}))
+$('refreshQuota').onclick=()=>syncQuota(true)
 function renderAccounts(view,poll=false){
   if(!$('studio').open||$('accountPage').hidden)return
   lastView=view
   $('includeConfig').hidden=!info.configured||Object.values(view.rows).some(a=>a.provider==='configured')
   $('includeConfig').textContent='加入项目 API · '+info.host+' / '+info.model
-  $('refreshQuota').disabled=view.busy
+  $('refreshQuota').disabled=manualQuota||view.busy
   $('quotaNote').textContent=(view.busy?'正在同步本机客户端…':view.at?'上次同步 '+fmtTime(view.at):profile.smoke?'隔离测试 · 未查询真实客户端':'正在连接本机客户端…')+'  '+view.notes.join(' · ')
   paintMeters(view)
   // Updating native quotas must never replace an active API password field.

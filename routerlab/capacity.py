@@ -287,6 +287,7 @@ def relevant(agent, model, data, now):
         blocked=reason,
         windows=valid,
         known=bool(valid),
+        cached=bool(a.get("cached")),
         stale=bool(windows and not valid),
         model=model,
     )

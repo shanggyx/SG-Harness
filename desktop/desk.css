@@ -193,7 +193,10 @@ pre{max-height:55vh;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere}
 .msg.tool:has(>.messageMeta){margin-bottom:14px}
 .messageTime{color:#867d75;line-height:24px;cursor:default;opacity:0;transition:opacity .12s}
 .msg:hover .messageTime{opacity:1}
-.messageVersions{gap:2px}
+/* Leave room on both sides of the persistent version switcher, even on cards. */
+#messages>.msg:has(>.messageMeta>.messageVersions):not(.tool:not(.diffResult,.commandResult)){margin-bottom:46px}
+.messageMeta:has(>.messageVersions){padding-top:6px}
+.messageVersions{gap:4px}
 .messageVersions button:disabled{opacity:.38}
 .messageVersions small{font-size:12px;line-height:1}
 .messageActions{gap:1px;opacity:0;pointer-events:none;transition:opacity .12s}

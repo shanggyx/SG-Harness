@@ -47,7 +47,10 @@ class NativeQuota(unittest.TestCase):
                 if not cache.get()["busy"]:
                     break
                 time.sleep(.01)
+            self.assertFalse(q.relevant(q.C, "default", cache.data, time.time())["cached"])
             cli.side_effect = ValueError
             cache.load()
             self.assertTrue(cache.data["providers"][q.C]["cached"])
+            row = q.relevant(q.C, "default", cache.data, time.time())
+            self.assertTrue(row["known"] and row["cached"])
             t3.assert_not_called()

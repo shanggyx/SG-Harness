@@ -112,4 +112,40 @@ module.exports=async({win,home,run,wait})=>{
   await run("current={turn:crypto.randomUUID(),hiddenTurn:true};add('user','打开目录');session.items.push({kind:'folder',turn:current.turn,hiddenTurn:true,message:'找到目录',paths:['demo'],at:Date.now()});reset(session);true")
   await wait("("+visible+")('.dirResult .messageActions') && document.querySelectorAll('.dirResult .messageAction').length===3")
   console.log('PASS latest error actions, hover-only timestamps, retry, branch and local result actions')
+  await run("reset();current={turn:'spacing',hiddenTurn:true};session.switches={group:['one','two']};add('user','打开目录');session.items[0].choice={group:'group',id:'two'};session.items.push({kind:'folder',turn:current.turn,hiddenTurn:true,message:'已打开',paths:['demo'],at:Date.now()});current={turn:'next'};add('user','下一条');reset(session);true")
+  await wait("document.querySelectorAll('.messageVersions').length===2")
+  const gaps=await run("Array.from(document.querySelectorAll('.messageVersions'),v=>{const m=v.closest('.msg'),b=v.getBoundingClientRect();return [b.top-m.getBoundingClientRect().bottom,m.nextElementSibling.getBoundingClientRect().top-b.bottom]})")
+  assert(gaps.every(([above,below])=>above>=4.5 && below>=12),JSON.stringify(gaps))
+  console.log('PASS version spacing around folder result',gaps)
+  await run(`(()=>{
+    tab('account')
+    const base=structuredClone(lastView)
+    for(const a of Object.values(base.rows)){
+      a.blocked='';a.disabled=false;a.cached=false
+      a.windows=[{label:'每周',percent:65,at:123}]
+    }
+    base.at=123
+    window.testQuota=base
+    window.reads=[]
+    requestQuota=async force=>{reads.push(force);return structuredClone(testQuota)}
+    renderAccounts(base)
+    $('toast').hidden=true
+    base.busy=true
+    $('refreshQuota').click()
+    $('refreshQuota').click()
+    return true
+  })()`)
+  await wait("reads.length>0 && $('refreshQuota').disabled")
+  assert(await run("$('toast').hidden && reads.filter(Boolean).length===1"))
+  await run("testQuota.busy=false;testQuota.at++;true")
+  await wait("!$('refreshQuota').disabled && !$('toast').hidden && $('toast').textContent==='额度刷新成功' && $('studio').contains($('toast'))")
+  await run("$('toast').hidden=true;syncQuota()")
+  assert(await run("$('toast').hidden"))
+  await run("Object.values(testQuota.rows)[0].cached=true;testQuota.at++;$('refreshQuota').click()")
+  await wait("!$('toast').hidden && $('toast').textContent.startsWith('部分额度刷新成功')")
+  await run("Object.values(testQuota.rows).forEach(a=>a.cached=true);testQuota.at++;$('refreshQuota').click()")
+  await wait("$('toast').textContent.startsWith('额度刷新失败')")
+  await run("requestQuota=async()=>{throw Error('offline')};$('refreshQuota').click()")
+  await wait("!$('refreshQuota').disabled && $('toast').textContent==='额度刷新失败，请稍后重试'")
+  console.log('PASS manual quota completion, duplicate click, silent polling, partial and failed refresh')
 }
