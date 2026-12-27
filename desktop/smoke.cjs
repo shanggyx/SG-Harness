@@ -23,27 +23,41 @@ module.exports=async(win,home)=>{
   await new Promise(r=>setTimeout(r,1000))
   await wait("document.querySelector('.health.ok') && document.getElementById('meters').children.length===3")
   if(await run("$('brandVersion').textContent")!==require('../package.json').version)throw Error('Sidebar version mismatch')
+  if(process.platform==='win32'&&process.argv.includes('--clipboard-check'))await checkClipboard(win,home)
+  if(process.argv.includes('--picture-check')){
+    await checkPictureClicks({win,run,wait})
+    if(!process.argv.includes('--caption-check'))return
+  }
   if(process.platform==='win32'&&process.argv.includes('--caption-check')){
     const assert=require('node:assert/strict')
     await wait(captionVisible)
-    assert.equal(await run("getComputedStyle(document.querySelector('#windowCaption [data-caption=close] svg')).strokeWidth"),'2px')
+    const captionIcons=await run("Array.from(document.querySelectorAll('#windowCaption svg'),svg=>{const r=svg.getBoundingClientRect();return [getComputedStyle(svg).strokeWidth,r.top+r.height/2]})")
+    assert.deepEqual(captionIcons.map(([stroke])=>stroke),['1.15px','1.15px','1.15px'])
+    assert.equal(new Set(captionIcons.map(([,center])=>center)).size,1)
+    const checkCaption=async modal=>{
+      assert(await run(captionVisible))
+      assert.equal(await run("getComputedStyle(document.querySelector('#windowCaption')).pointerEvents"),modal?'none':'auto')
+      if(modal)assert.equal(await run("getComputedStyle(document.querySelector('dialog:modal'),'::backdrop').backdropFilter"),'blur(5px)')
+    }
+    await checkCaption(false)
     await shot('caption-home')
     await run("openSettings('releases')")
     await wait("document.querySelector('#config:modal .close svg')")
-    assert(!await run(captionVisible))
-    assert.equal(await run("getComputedStyle(document.querySelector('#config .close svg')).strokeWidth"),'2.5px')
+    await checkCaption(true)
+    assert.equal(await run("getComputedStyle(document.querySelector('#config .close svg')).strokeWidth"),'1.95px')
     await shot('caption-settings')
     await run("document.querySelector('#profileSaved').showModal()")
-    assert(!await run(captionVisible))
+    await checkCaption(true)
     await run("document.querySelector('#profileSaved').close()")
-    assert(!await run(captionVisible))
+    await checkCaption(true)
     await run("document.querySelector('#config .close').click()")
     await wait(captionVisible)
     await run("document.querySelector('#stats').showModal()")
-    assert(!await run(captionVisible))
+    await checkCaption(true)
     await run("document.querySelector('#stats').close()")
     await wait(captionVisible)
-    console.log('PASS login, normal view, nested modals, close and restore, both X weights',home)
+    await checkCaption(false)
+    console.log('PASS login, normal view, nested modal blur, blocked clicks, restore, aligned caption strokes and dialog X weight',home)
     return
   }
   if(process.argv.some(a=>['--restore-check','--baseline-check'].includes(a)))return require('./restore-test.cjs')({win,home,run,wait})
@@ -618,9 +632,7 @@ module.exports=async(win,home)=>{
     await wait("queuedAssets.length===2 && document.querySelector('#attached img')?.naturalWidth>0")
     if(!await run("document.querySelectorAll('#attached .assetCopy').length===3"))throw Error('Missing clipboard controls')
     await shot('attachments')
-    await run("window.thumb=document.querySelector('#attached img');thumb.click()")
-    if(await run("$('assetView').open"))throw Error('Single click opened queued image')
-    await run("thumb.dispatchEvent(new MouseEvent('dblclick',{bubbles:true}))")
+    await run("document.querySelector('#attached img').click()")
     await wait("$('assetView').open && document.querySelector('#assetContent img')?.naturalWidth>0")
     await run("const full=document.querySelector('#assetContent img');full.click();window.dispatchEvent(new Event('blur'));full.dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,clientX:680,clientY:360}))")
     await wait("$('assetView').open && $('pictureMenu')?.innerText.includes('复制图片')")
@@ -648,7 +660,7 @@ module.exports=async(win,home)=>{
     await wait("$('assetView').open && $('assetTitle').textContent==='test-photo.png' && $('assetContent').firstChild.naturalWidth>0")
     await run("$('assetContent').click()")
     await wait("!$('assetView').open")
-    console.log('PASS queue double click, preview menu, zoom, Esc, reply images and backdrop')
+    console.log('PASS queue single click, preview menu, zoom, Esc, reply images and backdrop')
     const video=process.env.HARNESS_TEST_WEBM
     if(video){
       const data=fs.readFileSync(video).toString('base64')
@@ -706,4 +718,95 @@ module.exports=async(win,home)=>{
     if(JSON.stringify(await replyLayout())!==JSON.stringify(beforeHover))throw Error('Reply actions moved on hover')
     console.log('PASS hover visibility, trailing timestamps and stable reply actions',beforeHover)
   }finally{server.close()}
+}
+
+async function checkClipboard(win,home){
+  const assert=require('node:assert/strict')
+  const {ClipboardItem,nativeImage,clipboard}=require('electron')
+  const {Library}=require('../lib/assets.cjs'),clip=require('../lib/clipboard.cjs')
+  const sys=clip.api(),original={...sys}
+  const store=new Library({file:()=>path.join(home,'clip.sqlite'),master:Buffer.alloc(32,15)})
+  // Keep the user's clipboard intact. Use real Electron image objects and Win32 drop handles.
+  let items=[],held=null,sequence=1
+  const bindings={ClipboardItem,nativeImage,clipboard:{
+    async write(data){items=data;sequence++},async read(){return items}
+  }}
+  Object.assign(sys,{
+    has:format=>format===15?!!held:format===8&&items.length>0,
+    sequence:()=>sequence,open:()=>true,close:()=>true,empty:()=>true,
+    write:(format,h)=>{assert.equal(format,15);held=h;return h},read:()=>held
+  })
+  const bytes=a=>Buffer.concat([...store.read(a)])
+  const copy=(a,image)=>clip.copy(store,a.id,win,home,image,bindings)
+  const paste=(token=clip.capture())=>clip.paste(store,{token,slots:9},bindings)
+  try{
+    assert.equal(typeof clipboard.write,'function')
+    assert.equal(typeof clipboard.read,'function')
+    assert.equal(clip.capture(),null)
+    const png=path.join(__dirname,'icon.png')
+    const txt=path.join(home,'中文 文件.txt'),zip=path.join(home,'测试.zip'),jpg=path.join(home,'测试.jpg')
+    fs.writeFileSync(txt,'附件内容')
+    fs.writeFileSync(zip,Buffer.from([80,75,3,4,0,255]))
+    fs.writeFileSync(jpg,nativeImage.createFromPath(png).toJPEG(90))
+    const pdf=path.join(home,'报告 样本.pdf')
+    fs.writeFileSync(pdf,'%PDF-1.7\n%%EOF')
+    const files=await clip.importFiles(store,[png,jpg,txt,zip,pdf],9)
+    for(const a of files.slice(0,2)){
+      await copy(a,true)
+      assert(items[0] instanceof ClipboardItem)
+      assert(items[0].types.includes('image/png'))
+      const token=clip.capture()
+      const [image]=await paste(token)
+      assert.equal(image.mime,'image/png')
+      assert.deepEqual(nativeImage.createFromBuffer(bytes(image)).getSize(),nativeImage.createFromBuffer(bytes(a)).getSize())
+      assert.deepEqual(bytes(image),Buffer.from(await (await items[0].getType('image/png')).arrayBuffer()))
+      await assert.rejects(paste(token),/重新粘贴/)
+    }
+    const stale=clip.capture()
+    sequence++
+    await assert.rejects(paste(stale),/内容已变化/)
+    items=[new ClipboardItem({'image/png':new Blob(['invalid'],{type:'image/png'})})]
+    await assert.rejects(paste(),/图片格式无效/)
+    bindings.clipboard.write=bindings.clipboard.read=async()=>{throw Error('busy')}
+    await assert.rejects(copy(files[0],true),/图片复制失败/)
+    await assert.rejects(paste(),/读取剪贴板图片失败/)
+    for(const a of files){
+      await copy(a,false)
+      assert(held)
+      const [file]=await paste()
+      assert.equal(file.name,a.name)
+      assert.deepEqual(bytes(file),bytes(a))
+      sys.free(held)
+      held=null
+    }
+    console.log('PASS Electron PNG/JPEG, Windows PNG/JPEG/TXT/ZIP/PDF, stale and reused tokens, clipboard errors')
+  }finally{
+    if(held)sys.free(held)
+    Object.assign(sys,original)
+    clip.clear()
+    store.close()
+  }
+}
+
+async function checkPictureClicks({win,run,wait}){
+  const png=fs.readFileSync(path.join(__dirname,'icon.png')).toString('base64')
+  await run("importAssets(['第一张.png','第二张.png'].map(name=>new File([Uint8Array.from(atob("+JSON.stringify(png)+"),c=>c.charCodeAt(0))],name,{type:'image/png'}))).then(()=>true)")
+  await wait("queuedAssets.length===2 && document.querySelector('#attached img')?.naturalWidth>0")
+  const click=async selector=>{
+    const point=await run("(()=>{const img=document.querySelector("+JSON.stringify(selector)+");img.scrollIntoView({block:'nearest'});const r=img.getBoundingClientRect();return {x:Math.floor(r.left+r.width/2),y:Math.floor(r.top+r.height/2)}})()")
+    win.webContents.sendInputEvent({type:'mouseMove',...point})
+    for(const type of ['mouseDown','mouseUp'])win.webContents.sendInputEvent({type,button:'left',clickCount:1,...point})
+    await wait("$('assetView').open && $('assetContent').querySelector('img')?.naturalWidth>0 && $('assetTitle').textContent==='第一张.png'")
+  }
+  await click('#attached img')
+  await run("document.querySelector('#assetView [data-gallery-step=\"1\"]').click()")
+  await wait("$('assetTitle').textContent==='第二张.png'")
+  await run("$('assetView').close();add('user','附件预览',queuedAssets.slice());resetAssets()")
+  await wait("document.querySelector('.msg.user img')?.naturalWidth>0")
+  await click('.msg.user img')
+  await run("$('assetView').close();openSettings('storage')")
+  await wait("document.querySelector('#assetLibrary img')?.naturalWidth>0")
+  await click('#assetLibrary [data-view-photo][title^=\"第一张.png\"] img')
+  await run("$('assetView').close();$('config').close()")
+  console.log('PASS single mouse click in composer, sent message and library, gallery navigation')
 }

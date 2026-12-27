@@ -70,19 +70,13 @@ function openPhoto(node,a){
   if(pos<0||!active())return previewAsset(a)
   previewAsset(a,{images,pos,active})
 }
-function bindPicture(node,a,queued=false,open=false){
+function bindPicture(node,a,open=false){
   if(!open){boundPhotos.set(node,a);node.dataset.viewPhoto=''}
-  node.title=a.name+' · '+(open?'双击缩放':queued?'双击查看':'单击查看')+' · 右键更多'
+  node.title=a.name+' · '+(open?'双击缩放':'单击查看')+' · 右键更多'
   node.oncontextmenu=e=>pictureMenu(e,a,open)
   if(open){
     node.draggable=false
     node.ondblclick=zoomPicture
-  }else if(queued){
-    node.onclick=null
-    node.ondblclick=()=>openPhoto(node,a)
-    node.onkeydown=e=>{
-      if(e.key==='Enter'||e.key===' '){e.preventDefault();openPhoto(node,a)}
-    }
   }else node.onclick=()=>openPhoto(node,a)
 }
 {

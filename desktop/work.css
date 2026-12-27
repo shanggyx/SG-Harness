@@ -114,13 +114,13 @@ dialog::backdrop{background:#2b211937;backdrop-filter:blur(5px)}
 #windowCaption button{width:46px;height:48px;padding:0;border-radius:0;app-region:no-drag}
 #windowCaption button:hover{background:#0000000e}
 #windowCaption button:focus-visible{outline-offset:-3px}
-#windowCaption svg{width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:1.3}
-#windowCaption [data-caption="close"] svg{stroke-width:2;stroke-linecap:round}
+#windowCaption svg{width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:1.15}
 #windowCaption [data-caption="close"]:hover{color:white;background:#c42b1c}
-#windowCaption:not(.maximized) .restoreWindow,#windowCaption.maximized .expandWindow,
-body:has(dialog:modal) #windowCaption{display:none}
+#windowCaption:not(.maximized) .restoreWindow,#windowCaption.maximized .expandWindow{display:none}
+/* Paint all three buttons under the same backdrop as the rest of the header. */
+body:has(dialog:modal) #windowCaption{pointer-events:none}
 body:has(dialog:modal) :is(header,.brand,#lockScreen){app-region:no-drag}
-dialog button svg[data-lucide="x"],dialog button svg.lucide-x{stroke-width:2.5}
+dialog button svg[data-lucide="x"],dialog button svg.lucide-x{stroke-width:1.95}
 #toast{font-size:13px}
 @media(max-height:780px){
 .vista{padding:21px 28px 37px}#overview{margin-top:12px}

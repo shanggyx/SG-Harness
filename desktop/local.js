@@ -44,7 +44,7 @@ function renderAssets(container,items,mode='history'){
       const img=document.createElement('img')
       img.src=mediaURL(a);img.alt='';img.loading='lazy'
       view.append(img)
-      bindPicture(view,a,mode==='queue')
+      bindPicture(view,a)
     }else{
       const ext=document.createElement('b')
       ext.textContent=(a.name.includes('.')?a.name.split('.').pop():'FILE').toUpperCase().slice(0,5)
@@ -136,7 +136,7 @@ function previewAsset(a,album){
     if(kind==='image')el.alt=a.name
     el.controls=true
     el.onerror=()=>{if(el.isConnected)pane.textContent='附件不可用或格式不支持，可尝试另存为。'}
-    if(kind==='image')bindPicture(el,a,false,true)
+    if(kind==='image')bindPicture(el,a,true)
     el.src=mediaURL(a)
     pane.append(el)
   }else pane.textContent='此格式仅支持另存为。不会自动解压或执行。'

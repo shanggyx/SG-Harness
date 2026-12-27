@@ -281,8 +281,9 @@ async function serve(op,data){
   }
   if(op==='copyMessage'){
     if(typeof data.text!=='string'||data.text.length>1000000)throw Error('复制内容无效')
-    if(!smoke)require('electron').clipboard.writeText(data.text)
-    else win.webContents.send('update',{event:'smoke.copy',data:{text:data.text}})
+    if(smoke)win.webContents.send('update',{event:'smoke.copy',data:{text:data.text}})
+    else try{await require('electron').clipboard.writeText(data.text)}
+    catch{throw Error('文字复制失败，请重试')}
     return true
   }
   if(op==='pauseUpdate'){upgradeAbort?.abort();return !!upgradeAbort}
