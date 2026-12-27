@@ -9,6 +9,7 @@ jobs/
 dist/
 node_modules/
 .smoke/
+desktop/icon.ico
 desktop/lucide.min.js
 desktop/LICENSE
 experiments/public/data/

@@ -5,6 +5,7 @@ function folderIntent(text){
   const m=text.trim().match(/^(?:(?:请|麻烦|帮我|帮忙|给我|你|能否|能不能|直接|在(?:文件)?资源管理器(?:中|里)?|一下)\s*)*(打开|查找|找|搜索|定位到|搜|\/open|\/finddir)(?:一下|下)?\s*(.+?)\s*(?:好吗|可以吗|吧)?[。！!？?]*$/i)
   if(!m)return null
   let target=m[2].trim()
+  if(/(?:并(?:且)?|再|随后|接着|[，,])\s*(?:编辑|复制|移动|粘贴|保存|运行|执行|下载|上传)/.test(target))return null
   const filename=target.replace(/^文件[：:\s]+/,'').replace(/(?:这个|该)?文件$/,'').trim().replace(/^[“"'「【]|[”"'」】]$/g,'').trim()
   if(!/^\/finddir$/i.test(m[1])&&/\.[a-z0-9]{1,12}$/i.test(filename)&&
      !/[*?"<>|\r\n]|(?:然后|并且|接着|帮我|顺便|执行命令|并打开|删除|运行脚本)|^https?:/i.test(filename))
@@ -26,7 +27,7 @@ function scopedLookup(subject,drive,previous,wasFile){
     .replace(/(?:吗|嘛|么|吧|啊|呀|呢|的呀|的啊|来着|没|没有了)+$/,'').trim()
   const open=/^(?:打开|\/open\s)/i.test(base)&&!/(?:有没|是否|看看|查找|存在)/.test(base)
   const check=/(?:有没有|是否有|是否存在|有无|存在|找得到|找不到|能不能找到)|^有\s*|[吗嘛呢？?]$/.test(subject)
-  const verb=/^(?:看一看|看看|看一下|看下|确认|查看|检查|查找|找找|找|搜索|搜搜|搜|查查|查|定位|打开|\/open\s)(?:一下|一找|一搜|下)?\s*/i
+  const verb=/^(?:看一看|看看|看一下|看下|确认|查看|检查|查找|查询|找找|找|搜索|搜搜|搜|查查|查|定位|打开|\/open\s)(?:一下|一找|一搜|下)?\s*/i
   const driveSpec=/(?:在|到|去)?\s*[a-z]\s*盘(?:上|里|中|下)?(?:面)?的?\s*/i
   let name=base.replace(driveSpec,'').trim()
   if(drive&&previous&&/^(?:再看看|看看|换成|呢)$/.test(name))
@@ -62,7 +63,7 @@ const scopeKey=s=>String(s||'').toLowerCase().replace(/[\s_-]/g,'').replace(/^ob
 const lookupScope=m=>m?.scope||(m?.action==='obs'||m?.rows?.some(r=>obsScene(r.path))?'OBS':'')
 function referenceLookup(text,items){
   if(text.startsWith('/'))return null
-  const missing=/缺失|缺少|不见|找不到|丢失|丢了|失效|无法加载|加载不了|加载失败|显示不出|不显示|不存在|没了|打不开|缺了|缺文件|找不着|无法显示|读不到|不出来|没显示|无法读取|无法打开|离线|路径错误|文件损坏/.test(text)
+  const missing=/缺失|缺少|不见|找不到|丢失|丢了|失效|无法加载|加载不了|加载失败|显示不出|不显示|不存在|没了|打不开|缺了|缺文件|找不着|无法显示|读不到|不出来|没显示|无法读取|无法打开|离线|失联|无法载入|载入失败|路径错误|文件损坏/.test(text)
   const why=/为什么|为何|为啥|原因|怎么回事|怎么会|咋回事|怎么了|怎么解决|怎么修复|如何解决|怎么找回|导致/.test(text)
   const config=/配置|场景|设置|引用|用的|用了|使用的|指向/.test(text)
   const last=items.findLast(m=>m.kind==='folder'&&!m.old&&!m.excluded)
@@ -78,7 +79,7 @@ function referenceLookup(text,items){
     (/^(?:那|这个|它|所以)?(?:是)?(?:为什么|为啥|怎么回事|是什么原因)$/.test(text)||/这个文件|这张|同名|它|引用|换成|再查|素材/.test(text))
   const subject=text.replace(/^(?:(?:请|你|麻烦|帮我|帮忙|给我|能否|能不能|直接|我想|可以|现在|重新|核对|再|为什么|为何|为啥|在|那|打开|检查|看看|查看|看下|看一下|查一下|查找|查查|查下|找一下|列出|定位|搜索|确认|一下|我的|我用的)\s*)+/,'')
   const path=text.match(/["“]([a-z]:[\\/][^"”]+)["”]|([a-z]:[\\/][^，,。]*?)(?=下的|里的|中的|目录|文件夹|[，,\s])/i)
-  const app=subject.match(/^["“「]([^"”」]{2,45})["”」]|^(visual studio code|vs code|[a-z][\w+-]{1,45})(?![\w.-])|^([\u4e00-\u9fff]{2,10}?)(?=(?:里|中|内|下)?的?(?:配置|设置|引用|加载|找不到|丢失|缺失|无法加载))/i)
+  const app=subject.match(/^["“「]([^"”」]{2,45})["”」]|^(visual studio code|vs code|[a-z][\w+-]{1,45})(?![\w.-])|^([\u4e00-\u9fff]{2,10}?)(?=\s*(?:里|中|内|下)?的?(?:配置|设置|引用|加载|找不到|丢失|缺失|无法加载|无法载入|失联|载入失败))/i)
   let scope=config&&(path?.[1]||path?.[2]||(/(?:项目|工作区|当前目录)/.test(subject)?'.':''))
   if(!scope&&app)scope=app[1]||app[2]||app[3]
   if(typeof scope==='string'&&!path&&/\.[a-z0-9]{1,10}$/i.test(scope))scope=''
@@ -245,10 +246,52 @@ function guardInspection(request,items){
   }
   return {...request,...(blocked.size?{excludedPaths:[...blocked]}:{}),...(unknown?{savedOnly:true}:{})}
 }
+// Resolve requests only from the user's words and the last local inspection.
+// A match creates a read-only preview. It never authorizes a write.
+function configIntent(input,items=[]){
+  if(typeof input!=='string'||input.length>600||/^\s*\/|[\r\n;&|<>]|https?:|脚本|代码|编写|开发|实现|测试用例|重构|教程|如何|怎么|为什么|假如|假设|举例|批量|然后|并且|顺便|所有|全部|不要|不用|不许|不想(?:再)?(?:去掉|删|改|换|移除)|不(?:想|该|必|再|需要)?[^，。]{0,15}(?:删掉|删除|去掉|移除|清空|替换|改为|换成)|禁止|先不|别(?:再)?(?:删|改|移|去|换)|不允许|(?<!能)不能|只读|不要读取|别读|别查|删除文件|删掉文件|删除原|删掉原|卸载/.test(input.replace(/能不能/g,'')))return null
+  const text=input.trim().replace(/[？?!！。]+$/,'')
+  const verb=text.match(/去掉|移除|删掉|取消关联|清空|解除|删除|替换|换成|改为|改成|重新指定|重新关联|重连/)
+  if(!verb)return null
+  const mode=/换|改|重新|重连/.test(verb[0])?'replace':'clear'
+  const last=items.findLast(m=>!m.old&&!m.excluded&&['folder','bot','error'].includes(m.kind))
+  const prior=last?.kind==='folder'&&['obs','refs'].includes(last.action)?last:null
+  const pointing=/这个|那个|这条|这项|这张|刚才|上面|它|该项|这处/.test(text)
+  const explicit=/引用|关联|配置|素材源|图像源|图片源|来源路径|设置里/.test(text)
+  if(!explicit&&!(prior&&pointing))return null
+  if(/(?:删除|删掉|移除|去掉).{0,6}(?:配置文件|原文件|整个|文件夹)|(?:删除|删掉).*(?:\.png|\.jpg|\.\w{2,8})$/i.test(text)&&!/引用|关联/.test(text))return null
+  const subject=text.replace(/^(?:(?:请|能不能|能否|可以|麻烦|帮忙|帮我|给我|你|我想|把|将|从|在|那就|直接|去掉|移除|清空|删掉|删除|替换|取消关联|解除|一下)\s*)+/,'')
+  const app=subject.match(/^["「“]([^"」”\\/:.]{2,45})["」”]|^(visual studio code|vs code|obs studio|[a-z][\w+-]{1,45})(?![\w.-])(?=\s|里|中|的|配置|设置)|^([\u4e00-\u9fff]{2,10}?)(?=\s*(?:(?:里|中|内)?的?(?:配置|设置|引用|这个|素材|图片|图像)|(?:里|中|内|的)\s*[\w.-]+\.\w+))/i)
+  let scope=app?.slice(1).find(Boolean)
+  if(/^(?:这个|那个|上面|刚才|当前|之前|这里|该软件|它|配置|这个文件|这条|这项)$/i.test(scope))scope=''
+  const body=mode==='replace'?text.split(/替换为|替换成|换成|改为|改成/)[0]:text
+  const tail=body.split(/[\s，,。:：/\\]|(?:配置里|设置里|引用|素材|路径|中的|里的|的|替换|清空|移除|这个|删掉|去掉|把|将)/).find(v=>/^[\p{L}\d_.-]+\.[a-z0-9]{1,12}$/iu.test(v))
+  const name=body.match(/["「“]([^"」”\\/:]{1,128}\.[a-z0-9]{1,12})["」”]/i)?.[1]||
+    tail||body.match(/([\w.-]+\.[a-z0-9]{1,12})(?![\w.-])/i)?.[1]
+  const compatible=prior&&(!scope||scopeKey(scope)===scopeKey(lookupScope(prior)))
+  const old=compatible&&prior.query!=='场景素材'?prior.query:''
+  if(!scope&&compatible&&(pointing||lookupLeaf(name)===lookupLeaf(old)||/引用|关联/.test(text)))scope=lookupScope(prior)
+  if(!scope&&!prior&&!name&&!/引用|关联/.test(text))return null
+  if(scopeKey(scope)==='vscode')scope='VSCode'
+  const sourceAction=scopeKey(scope)==='obs'?'obs':'refs'
+  const stem=subject.match(/(?:这个|那个|的|配置里|引用的)\s*([\w-]{2,64})\s*(?:配置|引用|素材|图像|图片|关联)/i)?.[1]
+  if(!name&&!stem&&!pointing&&!/引用|关联|素材源|图片源|图像源/.test(text))return null
+  const inherit=old&&(!stem||lookupLeaf(old).split('.')[0]===stem.toLowerCase())&&(pointing||/引用|关联/.test(text))
+  const query=name||(inherit?old:'')||(sourceAction==='obs'?stem:'')
+  const reason=!scope||!query?'请先用 /refs 应用名 文件名 核对具体引用，再指定要清空或替换的那一项。':
+    compatible&&(prior.singleFile||prior.savedOnly||prior.historyOnly||prior.partial)?'上次检查只获准读取一次或范围受限，不能据此修改。请在应用中核对。':''
+  // Anchor a follow-up to the previously observed config and value. Never
+  // silently retarget a different profile that acquired a matching filename.
+  const anchors=compatible&&query&&lookupLeaf(query)===lookupLeaf(old)?
+    (prior.rows||[]).filter(r=>!r.candidate&&r.reference).map(({path,reference,digest})=>({path,reference,digest})):[]
+  return {action:'configEdit',mode,scope,sourceAction,query:query||'文件引用',reason,anchors}
+}
 function localIntent(text){
-  if(unsafeLookup(text))return null
   const row=typeof session==='undefined'?null:session
   const prior=row&&!row.noHistory?(typeof pendingEdit!=='undefined'&&pendingEdit?row.items.slice(0,row.items.findIndex(m=>m.turn===pendingEdit.turn)):row.items):[]
+  const edit=configIntent(text,prior)
+  if(edit)return edit
+  if(unsafeLookup(text))return null
   const request=inspectionIntent(text,prior)
   if(request)return guardInspection(request,row?.items||[])
   return !/[a-z]\s*盘|为什么|如何|为何|为啥/i.test(text)?folderIntent(text):null
@@ -259,13 +302,67 @@ function localRecovery(item){
   const i=session.items.findIndex(m=>m.kind==='user'&&m.turn===item.turn)
   if(i<0||session.items[i].attachments?.length)return
   const prompt=session.items[i].text
-  const request=inspectionIntent(prompt,session.noHistory?[]:session.items.slice(0,i))
+  const prior=session.noHistory?[]:session.items.slice(0,i)
+  const edit=configIntent(prompt,prior)
+  if(edit&&!edit.reason&&!deniedLookup(session.items.find(m=>m.kind==='activity'&&m.turn===item.turn)))return {prompt,request:edit}
+  const request=inspectionIntent(prompt,prior)
   if(!request||request.open||!['find','obs','refs','configs','list'].includes(request.action))return
   if(!request.scope&&deniedLookup(session.items.find(m=>m.kind==='activity'&&m.turn===item.turn)))return
   return {prompt,request:guardInspection(request,session.items)}
 }
 function inspectionLines(item){
   return (item.rows||[]).map(r=>[r.detail,r.path,r.reference,r.status].filter(Boolean).join(' · '))
+}
+function editGuard(item,items){
+  return guardInspection({scope:item.scope,query:item.query,action:item.sourceAction,explain:true,preview:true},items)
+}
+function previewTargets(result,anchors=[]){
+  if(result.partial||result.singleFile||result.savedOnly)return []
+  return result.rows.filter(r=>r.proof&&r.reference&&!r.candidate&&(!anchors.length||
+    anchors.some(a=>a.path===r.path&&a.reference===r.reference&&(!a.digest||a.digest===r.digest))))
+}
+async function previewEdit(item,request){
+  item.mode=request.mode
+  item.sourceAction=request.sourceAction
+  item.rows=[]
+  item.message='尚未修改配置'
+  const check=editGuard(item,session.items)
+  if(request.reason||check.savedOnly){
+    item.hint=request.reason||'有未能确定范围的访问拒绝，已停止核对。'
+    return
+  }
+  const result=await call('inspectLocal',{request:check,workspace,projects:[]})
+  item.rows=previewTargets(result,request.anchors)
+  if(!item.rows.length){
+    item.hint=[result.message,result.hint,request.anchors?.length&&'上次检查的引用可能已变化，请重新检查。','没有可安全修改的独立文件引用。请核对配置路径、格式和访问权限。'].filter(Boolean).join('\n')
+    return
+  }
+  item.message=request.scope+' · 请选择要'+(request.mode==='clear'?'清空':'替换')+'的引用'
+  item.hint='仅预览，尚未写入。请先关闭相关应用。每次只更改一处路径，保留来源和原文件。确认后先备份，再写入并校验。'
+}
+function configButton(parent,box,item,row){
+  const undo=!row
+  const b=actElement(parent,'button','failureLink configApply',undo?'恢复修改前的配置…':item.mode==='clear'?'清空此引用…':'选择替换文件…')
+  b.type='button'
+  b.onclick=async()=>{
+    if(!ready||running||pendingEdit||switchingChat||outbox.queued||!session.items.includes(item)||session.projectKey!==projectKey||item.old||item.excluded)return toast('请回到当前有效会话，等待其他任务完成')
+    if(readonly||permission==='readonly')return toast('只读模式下不能修改配置')
+    const check=editGuard(item,session.items)
+    const key=p=>p?.toLowerCase().replaceAll('\\','/')
+    if(check.savedOnly||check.excludedPaths?.some(p=>[row?.path,row?.reference,item.changedPath].some(v=>v&&key(p)===key(v))))return toast('访问受限，未修改配置')
+    const owner=session
+    b.disabled=true
+    try{
+      const result=await call('editConfigReference',{mode:undo?'undo':item.mode,row,id:item.undoId,permission})
+      if(result.cancelled)return toast('已取消，配置未变更')
+      Object.assign(item,{message:result.message,hint:result.hint,rows:[],changedPath:result.path,
+        undoId:undo&&result.verified?undefined:result.id,text:result.message+'\n'+result.hint})
+      persist(owner)
+      if(owner===session)box.replaceWith(drawFolder(document.createDocumentFragment(),item))
+      toast(result.message)
+    }catch(e){failed(e)}
+    finally{b.disabled=false}
+  }
 }
 function drawInspection(box,item){
   const list=actElement(box,'div','localRows')
@@ -294,11 +391,12 @@ function drawInspection(box,item){
     }
     if(r.reference){
       const ref=actElement(wrap,r.target?'button':'div','localReference','引用 → '+r.reference+' · '+r.status)
+      if(item.action==='configEdit'&&r.proof)configButton(wrap,box,item,r)
       if(r.target)ref.onclick=()=>call('openDocument',{path:r.target,reveal:true}).then(toast).catch(failed)
     }
   }
 }
-if(typeof module!=='undefined')module.exports={folderIntent,inspectionIntent,localIntent,savedDiagnosis,deniedLookup,guardInspection}
+if(typeof module!=='undefined')module.exports={previewTargets,configIntent,folderIntent,inspectionIntent,localIntent,savedDiagnosis,deniedLookup,guardInspection}
 function drawFolder(host,item){
   const box=document.createElement('section')
   box.className='dirResult'
@@ -321,6 +419,7 @@ function drawFolder(host,item){
     }
   }
   if(item.rows?.length)drawInspection(box,item)
+  if(item.action==='configEdit'&&item.undoId)configButton(box,box,item)
   if(item.hint)actElement(box,'div','dirHint',item.hint)
   if((item.allowPick||item.savedOnly&&!item.historyOnly)&&['refs','obs'].includes(item.action)&&lookupScope(item)&&item.query){
     const pick=actElement(box,'button','failureLink','选择配置文件，仅授权本次读取')
@@ -342,12 +441,13 @@ async function runFolder(prompt,request,turn){
   if(!turn&&!request.pickConfig){add('user',prompt);clearSentDraft()}
   setBusy(true)
   $('stop').hidden=true
-  $('route').textContent=request.pickConfig?'只读核对所选配置':request.savedOnly?'仅分析已有记录 · 不访问文件':'本机文件搜索 · 不调用模型'
+  $('route').textContent=request.action==='configEdit'?'本机配置预览 · 不调用模型':request.pickConfig?'只读核对所选配置':request.savedOnly?'仅分析已有记录 · 不访问文件':'本机文件搜索 · 不调用模型'
   const loading=drawFolder($('messages'),{message:request.pickConfig?'请选择本次允许读取的配置文件…':request.savedOnly?'正在整理已有记录…':'正在本机查找「'+request.query+'」…'})
   $('feed').scrollTop=$('feed').scrollHeight
   const item={kind:'folder',query:request.query,action:request.action,scope:request.scope,drive:request.drive,missing:request.missing,file:!!request.file,at:Date.now(),hiddenTurn:true,turn:current.turn,paths:[],message:'',text:''}
   let status='local',cancelled=false
   try{
+    if(request.action==='configEdit'){await previewEdit(item,request);return}
     if(request.savedOnly&&!request.pickConfig){
       Object.assign(item,savedDiagnosis(request,session.noHistory?[]:session.items))
       return
@@ -398,7 +498,7 @@ async function runFolder(prompt,request,turn){
     if(r.limited)item.hint='本次达到搜索范围上限。可补充父目录缩小范围。'
   }catch(e){
     status='error'
-    item.message=(item.paths.length||item.rows?.length)?'已找到，但打开失败':'本机查找失败'
+    item.message=request.action==='configEdit'?'配置预览失败，未写入':(item.paths.length||item.rows?.length)?'已找到，但打开失败':'本机查找失败'
     item.hint=e.message.replace(/^Error invoking remote method.*?Error: /,'')
   }finally{
     loading.remove()

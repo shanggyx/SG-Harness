@@ -475,6 +475,9 @@ class Pool:
         cfg = view["routes"]
         p = cfg["policy"]
         prompt = task["prompt"]
+        from intent import readonly_constraint
+        # Permissions also apply when planning directly, without the desktop preview.
+        restricted = bool(task.get("readonly") or readonly_constraint(task.get("subject") or prompt))
         role, detail, hard = strategy.classify(
             (task.get("subject") or prompt)[:6000], p
         )
@@ -487,7 +490,7 @@ class Pool:
         ):
             raise ValueError("无效阶段")
         if flow in ("chain","pair") and (
-            stage != "auto" or pin != "auto" or task.get("readonly")
+            stage != "auto" or pin != "auto" or restricted
         ):
             raise ValueError("协作包含实施阶段，请取消强制只读并使用自动分配")
         pins = task.get("pins") or {}
@@ -532,7 +535,7 @@ class Pool:
             bases["review"] = 100 if kind == "review" else 65
             if chat:
                 bases.update({G: 96, X: 85, C: 78})
-            readonly = bool(task.get("readonly") or kind in ("ideas", "review"))
+            readonly = bool(restricted or kind in ("ideas", "review"))
             fixed = pins.get("build" if kind=="small" else kind, pin)
             ranked = []
             for k, row in view["rows"].items():

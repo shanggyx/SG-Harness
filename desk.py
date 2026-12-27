@@ -28,6 +28,7 @@ from router import ExecutionPlan, route_task
 from routerlab.conversation import conversation_only
 from run_context import RunContext, bind_run
 from server import WorkbenchRuntime
+from decisions import DecisionDesk
 
 OUTPUT_LOCK = threading.Lock()
 
@@ -101,7 +102,7 @@ def attachment_question(text):
     return bool(re.search(r"分析|总结|概括|提取|识别|翻译|读取|解读|看图|描述|列出|有什么|是什么|讲了|多少|\b(describe|summari[sz]e|extract|translate|read|analyse|analyze|what)\b", text, re.I))
 
 
-class Desktop(Dispatch, WorkbenchRuntime):
+class Desktop(DecisionDesk, Dispatch, WorkbenchRuntime):
     def __init__(self, home):
         super().__init__(workspace_root=home / "projects", ui_port=0)
         self.active_workspace = self.workspace_root / "草稿"
@@ -155,6 +156,10 @@ class Desktop(Dispatch, WorkbenchRuntime):
         if cmd in usage and not arg:
             raise ValueError(f"用法 {cmd} {usage[cmd]}")
         with bind_run(RunContext(self.active_workspace, {})):
+            if cmd == "/search":
+                return self.project_search(arg)
+            if cmd == "/review":
+                return self.project_review(arg)
             if cmd == "/files":
                 return tools.browse_workspace(arg or ".")
             if cmd == "/locate" and arg:
@@ -177,7 +182,7 @@ class Desktop(Dispatch, WorkbenchRuntime):
                 return execute(arg, self._stop_event, self.request_approval)
             if cmd == "/run" and arg:
                 if not self.request_approval(arg, "在所选项目运行命令"):
-                    raise ValueError("你已拒绝执行")
+                    raise ValueError("本次未执行。"+(getattr(self,"decision_note","") or "你已拒绝执行"))
                 return tools.run_bash(arg)
         raise ValueError(
             "可用本地命令  /files  /read 文件名  /find 关键词  /locate 函数或类  /diff  /run 命令  /docker 镜像 命令"
@@ -344,6 +349,8 @@ class Desktop(Dispatch, WorkbenchRuntime):
                 user_memory_path=self.home / "preferences.json",
                 on_event=self.emit,
                 approve_command=self.request_approval,
+                ask_user=self.request_input,
+                refusal=lambda: getattr(self,"decision_note",""),
                 poll_steer=self._poll_steer,
             )
             try:
@@ -369,7 +376,7 @@ class Desktop(Dispatch, WorkbenchRuntime):
         quick = data.get("provider") == "router" and data.get("autoDispatch") is True
         goal = data.get("goalRun")
         if goal and (not quick or files or not isinstance(goal, dict)):
-            raise ValueError("持续目标仅支持 Agent Router 无附件派发")
+            raise ValueError("持续目标仅支持自动分流，暂不接收附件")
         chat = (not goal and (quick or data.get("provider") != "router") and not data.get("resume")
                 and not data.get("prompt", "").strip().startswith("/")
                 and (conversation_only(data.get("prompt", "").strip()) or
@@ -485,11 +492,22 @@ class Desktop(Dispatch, WorkbenchRuntime):
                     self.pool.keys[k] = r["key"]
             return True
         if op == "plan":
-            return dict(asdict(plan_for(data)), chat=conversation_only(data.get("prompt", "").strip()) or bool(data.get("attachments") and attachment_question(data["prompt"])))
+            from routerlab import strategy
+            result = asdict(plan_for(data))
+            text = data["prompt"].strip()
+            result["chat"] = conversation_only(text) or bool(data.get("attachments") and attachment_question(text))
+            if data.get("provider", "router") == "router" and not result["chat"]:
+                role, details, _ = strategy.classify(text[:6000], strategy.DEFAULTS)
+                learned = next((r for r in details["reasons"] if r["label"].startswith("SVM")), None)
+                result["roleHint"] = dict(id=role, label=strategy.ROLES[role],
+                                          source="本机 SVM" if learned else "本机规则")
+            return result
         if op == "stop":
             return self.stop_run()
         if op == "approve":
-            return self.resolve_approval(data["id"], data["allow"] is True)
+            if "choice" in data:
+                return self.decide(data.get("id"), data["choice"], data.get("answer",""), data.get("kind"))
+            return self.resolve_approval(data.get("id"), data.get("allow"))
         if op == "steer":
             return self.steer(data["prompt"])
         if op == "read":

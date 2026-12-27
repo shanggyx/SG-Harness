@@ -312,6 +312,30 @@ module.exports=async({win,home,run,wait})=>{
   fs.writeFileSync(path.join(home,'SynthPlayer','player.ini'),'track='+path.join(home,'gone','intro.wav'))
   await run("reset();session.noHistory=false;submit('SynthPlayer 为什么加载不了 intro.wav').then(()=>true)")
   assert(await run("session.items.at(-1).scope==='SynthPlayer'&&session.items.at(-1).rows[0].missing"))
+  const dialog=require('electron').dialog, nativeConfirm=dialog.showMessageBox
+  const ini=path.join(home,'SynthPlayer','player.ini'),iniOriginal=fs.readFileSync(ini,'utf8')
+  try{
+    await run("setPermission('default');submit('去掉这个引用').then(()=>true)")
+    assert.equal(fs.readFileSync(ini,'utf8'),iniOriginal)
+    assert(await run("session.items.at(-1).action==='configEdit'&&!!document.querySelector('.configApply')"))
+    const click=()=>run("document.querySelector('.configApply').onclick().then(()=>true)")
+    await run("setPermission('readonly');true")
+    dialog.showMessageBox=async()=>({response:1})
+    await click()
+    assert.equal(fs.readFileSync(ini,'utf8'),iniOriginal)
+    await run("setPermission('default');true")
+    dialog.showMessageBox=async()=>({response:0})
+    await click()
+    assert.equal(fs.readFileSync(ini,'utf8'),iniOriginal)
+    dialog.showMessageBox=async()=>({response:1})
+    await click()
+    assert.equal(fs.readFileSync(ini,'utf8'),'track=')
+    await run("session.items=JSON.parse(displayPage(session).items);reset(session);true")
+    await click()
+    assert.equal(fs.readFileSync(ini,'utf8'),iniOriginal)
+  }finally{dialog.showMessageBox=nativeConfirm}
+  console.log('PASS configuration preview, read-only, cancel, verified edit, restored undo')
+  await run("submit('SynthPlayer 为什么加载不了 intro.wav').then(()=>true)")
   await run("session.items=JSON.parse(displayPage(session).items);reset(session);session.items.push({kind:'user',turn:'denied',text:'SynthPlayer 找不到 intro.wav'},{kind:'activity',turn:'denied',rows:[{evidence:{failure:'user denied permission'}}]});true")
   lookup.inspectLocal=()=>{probes++;throw Error('unexpected access')}
   try{

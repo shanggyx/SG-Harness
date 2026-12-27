@@ -110,7 +110,7 @@ function oldSource(row,m){
     const [p,,model]=JSON.parse(row.scope)
     if(Object.hasOwn(labels,p))return workerName(p,model)
   }catch{}
-  return row.scope?.startsWith('router/')?'Agent Router':'助手'
+  return row.scope?.startsWith('router/')?'自动分流':'助手'
 }
 function positionAccess(){
   const anchor=$('readonly').getBoundingClientRect(),menu=$('accessMenu')

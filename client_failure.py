@@ -20,6 +20,7 @@ REASONS = {
     "empty": ("没有返回可显示的正文", "请重新生成或切换模型。"),
     "incomplete": ("未收到完整的结束事件", "请核对客户端版本和连接状态，重试前检查任务进度。"),
     "stopped": ("任务已停止", "请核对停止前已完成的操作。"),
+    "stdin": ("客户端未收到任务正文", "请检查 CLI 启动脚本和标准输入。优先使用原生程序，确认后重新发送。"),
     "startup": ("客户端在返回首个事件前退出", "还没有收到执行记录，无法确认具体原因。请检查客户端能否在当前目录启动，再重试或切换模型。"),
     "trust": ("客户端要求确认工作区信任", "请在 Codex 中核对项目位置和信任状态，再重新运行。"),
     "sandbox": ("客户端未能初始化沙箱", "请检查 Windows 沙箱设置和当前目录的访问权限，修复后重试。"),
@@ -31,6 +32,8 @@ REASONS = {
 STATUS = {401:"login", 403:"permission", 408:"timeout", 429:"limit", 504:"timeout"}
 # Only publish known tokens, never a matched line (may include headers or prompts).
 SIGNALS = [
+    ("stdin", r"no prompt provided via stdin|failed to read (?:prompt from |from )?stdin|empty prompt (?:on|from) stdin"),
+    ("config", r"model provider .{1,100} not found"),
     ("trust", r"not inside a trusted directory|project is (?:not trusted|untrusted)|untrusted (?:project|workspace)"),
     ("sandbox", r"sandbox (?:setup|initialization) failed|failed to (?:start|initialize|set up) (?:windows )?sandbox"),
     ("storage", r"no space left on device|disk (?:is )?full|磁盘空间不足|os error 112\b"),
@@ -224,6 +227,15 @@ class ClientTrace:
             code = re.search(r"(?:os error |winerror )(\d{1,5})\b", stderr, re.I)
             if code:
                 self.facts["系统错误码"] = int(code[1])
+            # Persist only public diagnostic phrases, never a free-form line of stderr.
+            for phrase in ("No prompt provided via stdin", "failed to read stdin", "unexpected argument",
+                           "TOML parse error", "not inside a trusted directory", "Windows sandbox setup failed",
+                           "stream disconnected", "connection refused", "not logged in", "no space left on device"):
+                if phrase.lower() in stderr.lower():
+                    self.facts["客户端错误摘要"] = phrase
+                    break
+            if kind == "stdin":
+                self.phase = "传递任务（首个事件前）"
             if kind == "unknown":
                 kind = "startup"
         if forced:

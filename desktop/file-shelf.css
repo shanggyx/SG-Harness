@@ -1,0 +1,32 @@
+#shelfDialog{--sh-bg:#fff;--sh-pan:#f6f7f8;--sh-line:#dedfe2;--sh-text:#242527;--sh-muted:#60656d;--sh-accent:#242527;--sh-inv:#fff;background:var(--sh-bg);color:var(--sh-text);border:1px solid var(--sh-line);border-radius:20px;padding:20px;box-shadow:0 16px 75px #0002;width:min(760px,92vw);max-width:92vw;max-height:90vh;box-sizing:border-box}
+#shelfDialog[open]{display:flex;flex-direction:column;gap:12px}
+#shelfDialog *{box-sizing:border-box}
+#shelfDialog [hidden]{display:none!important}
+#shelfDialog::backdrop{background:#1e20254a;backdrop-filter:none}
+#shelfDialog .shHead,#shelfDialog .shBar,#shelfDialog .shFoot,#shelfDialog .shRow{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:0}
+#shelfTitle{font-size:18px}#shelfDialog .shHead span,#shelfRoot,#shelfHint,#shelfCount,#shelfList small{color:var(--sh-muted);font-size:12px;line-height:1.6;overflow-wrap:anywhere}
+#shelfDialog .shHead span{background:var(--sh-pan);padding:3px 8px;border-radius:7px}
+#shelfDialog button,#shelfDialog select,#shelfDialog input[type=search]{display:inline-flex;align-items:center;justify-content:center;font-size:13px;font-weight:500;background:var(--sh-bg);color:var(--sh-text);min-height:34px;height:auto;cursor:pointer;border:1px solid var(--sh-line);border-radius:10px;padding:7px 12px;margin:0;width:auto;white-space:normal}
+#shelfDialog button:enabled:hover{background:var(--sh-pan);border-color:var(--sh-muted)}
+#shelfDialog button:disabled{opacity:.48;cursor:default}
+#shelfDialog #shelfClose{margin-left:auto;font-size:21px;line-height:1;min-width:36px;border-color:transparent}
+#shelfDialog #shelfHistory{margin-left:auto}
+#shelfDialog #shelfFilter{width:auto;min-width:110px;flex:1;cursor:text}
+#shelfDialog :focus-visible{outline:2px solid #5388c9;outline-offset:1px}
+#shelfList{overflow:auto;overscroll-behavior:contain;max-height:47vh;min-height:68px;border-block:1px solid var(--sh-line);font-size:14px;scrollbar-width:thin;padding:4px 0}
+#shelfList .shBlank{padding:26px 10px;text-align:center}
+#shelfList .shBlank b{font-size:16px}
+#shelfList p{font-size:13px;color:var(--sh-muted);margin:7px}
+#shelfList .shRow{padding:10px;flex-wrap:nowrap}
+#shelfList .shRow+.shRow{border-top:1px solid var(--sh-line)}
+#shelfList label:hover{background:var(--sh-pan)}
+#shelfList label,#shelfList input[type=checkbox]{cursor:pointer}
+#shelfList input[type=checkbox]{display:block;width:16px;min-width:16px;height:16px;min-height:16px;padding:0;margin:0;accent-color:#477764}
+#shelfList .shRow span{flex:1;min-width:0;overflow-wrap:anywhere}
+#shelfList small{display:block}
+#shelfList .shMove span:last-child{font-weight:550}
+#shelfCount{margin-right:auto}
+#shelfDialog #shelfApply,#shelfDialog #shelfNext{color:var(--sh-inv);background:var(--sh-accent);font-weight:550}
+#shelfDialog #shelfApply.shWarn{color:white;background:#ad3f2c}
+#shelfDialog #shelfNext:hover,#shelfDialog #shelfApply:hover{filter:brightness(1.15)}
+:is([data-theme=dark],.dark) #shelfDialog{--sh-bg:#252629;--sh-pan:#303136;--sh-line:#424448;--sh-text:#f7f7f7;--sh-muted:#c1c4c8;--sh-accent:#eee;--sh-inv:#222}

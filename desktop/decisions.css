@@ -1,0 +1,28 @@
+/* Inline in the thread, outside the modal stack. */
+.bottom:has(#gate[open])>.composer,.bottom:has(#gate[open])>.hint,.bottom:has(#gate[open])>#outbox,.bottom:has(#gate[open])>#goalProgress,article:has(#gate[open])>#overview{display:none!important}
+.bottom:has(#gate[open]){min-height:0;padding:6px 0 16px}
+.bottom #gate{position:static;inset:auto;width:100%;max-width:100%;max-height:min(68vh,640px);overflow:auto;overscroll-behavior:contain;box-shadow:0 6px 22px #261f0b0a;margin:0;padding:12px 15px;color:#242525;background:#fff;border:1px solid #dadbdc;border-radius:18px;scrollbar-width:thin}
+#gate[open]{display:flex;flex-direction:column;gap:7px}
+#gate[open]>*{flex:none}
+#gate .gateTop,#gate .gateFooter{display:flex;align-items:center;gap:8px}
+#gateType{font-size:12px;font-weight:600;color:#39624a;background:#edf6ef;border-radius:8px;padding:4px 9px}
+#gate[data-kind=permission] #gateType{color:#905314;background:#fff0da}
+#gateClock,#gateScope,#gateHint{font-size:12px;line-height:1.5;color:#606265;overflow-wrap:anywhere}
+#gate .gateTop button{padding:6px 9px;font-size:12px;color:#565859}
+#gate #reason{font-size:16px;font-weight:600;line-height:1.5;overflow-wrap:anywhere}
+#gate #command{background:#f6f6f6;color:#2b2d2e;border-radius:9px;white-space:pre-wrap;overflow-wrap:anywhere;overflow:auto;font:13px/1.5 Consolas,monospace;max-height:16vh;margin:0;padding:9px 11px;unicode-bidi:plaintext}
+#gate .gateOptions{display:grid;gap:4px}
+#gate .gateOptions button{width:100%;margin:0;display:flex;align-items:center;text-align:left;justify-content:flex-start;height:auto;gap:12px;border-radius:11px;padding:7px 10px;border:1px solid transparent;white-space:normal;min-height:43px}
+#gate .gateOptions button[hidden]{display:none!important}
+#gate .gateOptions button:hover,#gate .gateOptions button:focus-visible{background:#f4f5f5;border-color:#e6e6e6}
+#gate .gateOptions kbd{margin:0;display:grid;flex:none;place-items:center;border-radius:7px;width:26px;height:26px;background:#f0f1f2;color:#46484a;font:600 12px system-ui}
+#gate .gateOptions strong,#gate .gateOptions small{display:block;overflow-wrap:anywhere;line-height:1.48}
+#gate .gateOptions strong{font-size:14px;font-weight:550}
+#gate .gateOptions small{font-size:12px;color:#626465}
+#gate #gateAnswer{resize:vertical;min-height:37px;max-height:120px;flex:1;min-width:0;padding:8px 11px;border-radius:10px;font-size:13px;line-height:1.5;border:1px solid #dbdcde;margin:0;color:inherit;cursor:text}
+#gate #gateCommit{background:#242527;color:#fff;padding:9px 14px;white-space:nowrap}
+#gate :focus-visible{outline:2px solid #4674af;outline-offset:1px}
+#gate button{cursor:pointer}
+#gate button:disabled{cursor:default;opacity:.5}
+#resumeDecision{width:100%;margin:4px 0 10px;background:#fff5e6;color:#844810;padding:10px 16px;border-radius:12px}
+@media (max-height:690px){.bottom #gate{max-height:77vh;padding:9px 12px}#gate[open]{gap:4px}#gate .gateOptions button{padding:5px 10px}}

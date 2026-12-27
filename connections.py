@@ -7,6 +7,7 @@ from pathlib import Path
 import shutil
 import subprocess
 import tempfile
+import threading
 import time
 from urllib.parse import urlsplit
 
@@ -49,10 +50,15 @@ CLIENTS = {
 
 
 def locate(name):
+    # cmd.exe batch wrappers may consume a redirected input file before exec.
+    if name == "codex" and os.name == "nt":
+        native = shutil.which("codex.exe")
+        if native:
+            return native, name
     exe = shutil.which(CLIENTS[name][0])
     if name == "github" and not exe:
         return shutil.which("pi"), "pi"
-    if name == "codex" and not exe and os.name == "nt":
+    if name == "codex" and os.name == "nt":
         matches = list(
             (Path(os.getenv("LOCALAPPDATA") or Path.home() / "AppData/Local") / "OpenAI/Codex/bin").glob("*/codex.exe")
         )
@@ -60,7 +66,28 @@ def locate(name):
             exe = str(max(matches, key=lambda p: p.stat().st_mtime))
     if name == "cursor" and not exe:
         exe = shutil.which("agent")
+    if not exe and name in ("cursor", "gemini") and os.name == "nt":
+        root = Path(os.getenv("LOCALAPPDATA") or Path.home() / "AppData/Local") / "Probe/clients"
+        script = root / ("cursor/index.js" if name == "cursor" else "gemini-deps/@google/gemini-cli/bundle/gemini.js")
+        if script.is_file() and _node_for(name, script):
+            exe = str(script)
     return exe, name
+
+
+def _node_for(name, script):
+    if name == "cursor":
+        node = Path(script).with_name("node.exe")
+        return str(node) if node.is_file() else None
+    return shutil.which("node.exe")
+
+
+def client_prefix(exe, name):
+    if os.name == "nt" and name in ("gemini", "cursor") and str(exe).lower().endswith(".js"):
+        binary = _node_for(name, exe)
+        if not binary:
+            raise ValueError("未找到启动客户端所需的 Node.js")
+        return [binary, str(exe)]
+    return [exe]
 
 
 def available():
@@ -85,7 +112,7 @@ def login(name):
         raise ValueError("找不到客户端，请先安装 " + CLIENTS[name][0] + " 并重启应用")
     args = ["auth", "login", "github-copilot"] if actual != name else CLIENTS[name][1]
     subprocess.Popen(
-        [exe, *args],
+        [*client_prefix(exe, actual), *args],
         cwd=Path.home(),
         stdin=None,
         stdout=None,
@@ -168,7 +195,7 @@ def command(provider, readonly, model=None, *, full_access=False):
             args[0:0] = ["--mode", "plan"]
         else:
             raise ValueError("此客户端没有已验证的只读模式，请改用 Codex 或 API。")
-    return [exe, *args]
+    return [*client_prefix(exe, actual), *args]
 
 
 def cli_input(provider, prompt):
@@ -292,6 +319,19 @@ def run_cli(provider, prompt, ws, readonly, stop, emit, model=None, *, isolated=
                     raise ExecutionFailure("stopped", provider, "等待重试", {"尝试次数":1}) from None
 
 
+def _send_input(stream, payload, result):
+    # Pump in parallel with stdout. Either pipe can exceed the OS buffer.
+    try:
+        try:
+            stream.write(payload)
+            stream.flush()
+        finally:
+            stream.close()
+        result["输入状态"] = "管道写入完成"
+    except (OSError, ValueError):
+        result["输入状态"] = "客户端提前关闭输入"
+
+
 def _run_cli(provider, prompt, ws, readonly, stop, emit, model, isolated, timeout, full_access, images):
     args = command(provider, readonly, model, full_access=full_access)
     if images:
@@ -309,24 +349,32 @@ def _run_cli(provider, prompt, ws, readonly, stop, emit, model, isolated, timeou
         "AGENTFLOW_API_KEY",
     ):
         env.pop(name, None)
+    for key, owner in (("DEEPSEEK_API_KEY", None), ("GEMINI_API_KEY", "gemini"),
+                       ("GOOGLE_API_KEY", "gemini"), ("CURSOR_API_KEY", "cursor")):
+        if provider != owner:
+            env.pop(key, None)
     from activity import ClientEvents, LiveOutput
     structured = provider in ("codex","agy")
     from execution_details import Snapshots
     snapshots=Snapshots(ws) if provider=="codex" and not readonly else None
     events = ClientEvents(provider,emit,ws,snapshots)
     trace = events.trace
-    with tempfile.TemporaryFile() as inp, tempfile.TemporaryFile() as out, tempfile.TemporaryFile() as err:
-        inp.write(cli_input(provider,prompt))
-        inp.seek(0)
+    payload = cli_input(provider, prompt)
+    delivery = {"输入方式": "标准输入管道", "输入字节": len(payload),
+                "启动方式": "批处理脚本" if str(args[0]).lower().endswith((".cmd", ".bat")) else "直接启动"}
+    trace.facts.update(delivery)
+    with tempfile.TemporaryFile() as out, tempfile.TemporaryFile() as err:
         try:
             proc = tools.WorkspaceProcess(
-                args, cwd=ws, env=env, stdin=inp,
+                args, cwd=ws, env=env, stdin=subprocess.PIPE,
                 stdout=subprocess.PIPE if structured else out,
                 stderr=err, **tools._popen_kwargs(),
             )
         except OSError as exc:
-            raise ExecutionFailure("launch", provider, "启动客户端", {"系统错误码":exc.errno}) from None
+            raise ExecutionFailure("launch", provider, "启动客户端", {**delivery, "系统错误码":exc.errno}) from None
         live = LiveOutput(proc.stdout,events) if structured else None
+        sender = threading.Thread(target=_send_input, args=(proc.stdin, payload, delivery), daemon=True)
+        sender.start()
         deadline = time.monotonic() + timeout
         try:
             while proc.poll() is None:
@@ -343,10 +391,12 @@ def _run_cli(provider, prompt, ws, readonly, stop, emit, model, isolated, timeou
                         break
                     if not stopped and not loop:
                         trace.facts["等待上限（秒）"] = round(timeout, 1)
+                    trace.facts.update(delivery)
                     raise trace.failure("stopped" if stopped else "loop" if loop else "timeout", forced=True)
         finally:
             if tools.IS_WINDOWS:
                 proc.close_job()
+            sender.join(timeout=1)
             if live:
                 live.pump(final=True)
                 live.closed.set()
@@ -355,6 +405,7 @@ def _run_cli(provider, prompt, ws, readonly, stop, emit, model, isolated, timeou
         else:
             out.seek(0)
             raw = out.read(4000000).decode("utf8", "replace").strip()
+        trace.facts.update(delivery)
         trace.facts["退出码"] = proc.returncode
         err.seek(max(0, err.seek(0, os.SEEK_END) - 12000))
         raw_error = err.read()

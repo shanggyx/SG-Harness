@@ -105,6 +105,7 @@ class Dispatch:
             task["prompt"] = prompt
         if not task["resume"]:
             from router import route_task
+            from intent import local_reference_request
 
             subject = task.get("subject") or task["prompt"]
             # A review-only qualifier is local to the review stage. Keep every
@@ -120,6 +121,7 @@ class Dispatch:
             detected = route_task(
                 task.get("subject") or task["prompt"], "fast", resuming_existing=True
             )
+            task["reference_review"] = local_reference_request(subject)
             task["readonly"] = bool(
                 task["readonly"] or task["direct_chat"] or detected.intent in ("inspect", "explain")
             )
@@ -310,6 +312,13 @@ class Dispatch:
                     if step.get("inspection"):
                         data["prompt"] = "请只读查看工作区，依据实际内容回答问题，注明依据。\n" + task["prompt"]
                     self.emit("stage.start", dict(step, chat=bool(task.get("chat")), primaryChild=bool(data.get("child"))))
+                if task.get("reference_review"):
+                    data["readonly"] = True
+                    data["prompt"] = (
+                        "仅依据用户提供的信息和已有核查摘要解释配置引用。不要调用工具、猜测目录或更改文件。"
+                        "没有核查结果时，请用户在主窗口用 /refs 应用名 文件名 核对，修改需通过本机预览和确认。\n"
+                        + task["prompt"]
+                    )
                 self.stage = dict(step, status="running")
                 self.job["stages"].append(self.stage)
                 self.board.save()
@@ -324,7 +333,7 @@ class Dispatch:
                     status = self.execute(data, plan)
                 except ExecutionFailure as exc:
                     # Local file access failures say nothing about provider health.
-                    if exc.diagnostic["code"] in ("denied", "missing_file"):
+                    if exc.diagnostic["code"] in ("denied", "missing_file", "stdin"):
                         local_failure = True
                         self.stage["failure_code"] = exc.diagnostic["code"]
                     raise

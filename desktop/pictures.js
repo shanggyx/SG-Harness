@@ -10,6 +10,7 @@ function zoomPicture(){
   return original
 }
 function pictureMenu(e,a,open){
+  const source=e.currentTarget
   e.preventDefault()
   e.stopPropagation()
   $('pictureMenu')?.remove()
@@ -29,7 +30,7 @@ function pictureMenu(e,a,open){
     menu.append(button)
   }
   if(open)add($('assetView').classList.contains('original')?'适应窗口':'原始尺寸','Scaling',zoomPicture)
-  else add('查看大图','Expand',()=>previewAsset(a))
+  else add('查看大图','Expand',()=>openPhoto(source,a))
   add('复制图片','Copy',()=>copyAsset(a,true))
   add('复制文件','Files',()=>copyAsset(a,false))
   add('复制文件名','Text',async()=>{await call('copyMessage',{text:a.name});toast('已复制文件名')})
@@ -49,7 +50,28 @@ function pictureMenu(e,a,open){
   menu.style.top=Math.max(6,Math.min(e.clientY,innerHeight-menu.offsetHeight-8))+'px'
   menu.firstChild.focus({preventScroll:true})
 }
+// Thumbnail bindings live only as long as their DOM node. Resolve a group
+// at open time so deleted attachments and other sessions cannot reappear.
+const boundPhotos=new WeakMap()
+function openPhoto(node,a){
+  const owner=profile.generation,project=projectKey
+  let images
+  if(node.classList.contains('filePhoto')){
+    images=files.filter(f=>f.picture&&f.size<=100*1024*1024)
+      .map(f=>({id:f.picture,name:f.path.split(/[\\/]/).pop(),size:f.size,mime:'image/*'}))
+  }else{
+    const area=node.closest('#messages')||node.closest('.assetList')
+    images=area?[...area.querySelectorAll('[data-view-photo]')].filter(b=>b.checkVisibility())
+      .map(b=>boundPhotos.get(b)).filter(x=>x&&!x.broken):[a]
+  }
+  const index=images.findIndex(t=>t===a)
+  const pos=index<0?images.findIndex(t=>t.id===a.id):index
+  const active=()=>owner===profile.generation&&projectKey===project&&node.isConnected
+  if(pos<0||!active())return previewAsset(a)
+  previewAsset(a,{images,pos,active})
+}
 function bindPicture(node,a,queued=false,open=false){
+  if(!open){boundPhotos.set(node,a);node.dataset.viewPhoto=''}
   node.title=a.name+' · '+(open?'双击缩放':queued?'双击查看':'单击查看')+' · 右键更多'
   node.oncontextmenu=e=>pictureMenu(e,a,open)
   if(open){
@@ -57,16 +79,16 @@ function bindPicture(node,a,queued=false,open=false){
     node.ondblclick=zoomPicture
   }else if(queued){
     node.onclick=null
-    node.ondblclick=()=>previewAsset(a)
+    node.ondblclick=()=>openPhoto(node,a)
     node.onkeydown=e=>{
-      if(e.key==='Enter'||e.key===' '){e.preventDefault();previewAsset(a)}
+      if(e.key==='Enter'||e.key===' '){e.preventDefault();openPhoto(node,a)}
     }
-  }else node.onclick=()=>previewAsset(a)
+  }else node.onclick=()=>openPhoto(node,a)
 }
 {
   const viewer=document.getElementById('assetView')
   viewer.onclick=e=>{
-    if(viewer.classList.contains('imageLightbox')&&!e.target.closest('img,#pictureMenu,#assetSave'))viewer.close()
+    if(viewer.classList.contains('imageLightbox')&&!e.target.closest('img,#pictureMenu,#assetSave,.gallery-nav'))viewer.close()
   }
   viewer.addEventListener('keydown',e=>{
     if(e.key==='Escape'&&viewer.classList.contains('imageLightbox')){

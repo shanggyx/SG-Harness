@@ -193,7 +193,7 @@ function renderGoals({goals,jobs}){
     const row=el(card,'div','','row')
     if(['active','paused'].includes(g.status))action(row,'持续迭代',async()=>{
       if(running)return toast('请等待当前任务结束后再启动持续迭代')
-      const n=await ask('每批轮数上限（1 至 1000） · '+(conn.pin?conn.model:'Agent Router 自动委派'),'8')
+      const n=await ask('每批轮数上限（1 至 1000） · '+(conn.pin?conn.model:'自动分流'),'8')
       if(n===null)return
       if(!/^\d+$/.test(n)||Number(n)<1||Number(n)>1000)return toast('请输入 1 至 1000 的整数')
       if($('input').value||queuedAssets.length)return toast('请先清理输入框或在新会话中执行')
@@ -535,7 +535,7 @@ function modelFormHint(){
   const a=editingModel
   const project=a?.provider==='configured'
   const changed=a?.url&&$('endpoint').value.trim().replace(/\/+$/,'')!==a.url.replace(/\/+$/,'')
-  $('accountHint').textContent=!a?'加入后可在 Agent Router 自动分配，也可在执行账号中手动指定。':
+  $('accountHint').textContent=!a?'加入后可参与自动分流，也可在执行账号中手动指定。':
     !a.url?'仅修改调度池中的显示名称和客户端模型 ID，不更改登录信息。':
     project?'项目 API 沿用项目配置。单独更换地址、模型 ID 或密钥时，将转成独立 API，项目配置不变。':
     '保留原有路由规则、用量和启用状态。更换服务地址时不会携带原密钥。'

@@ -23,6 +23,8 @@ class RunContext:
     persist: Callable | None = None
     trace: Any = None
     gateway: Any = None
+    ask_user: Callable | None = None
+    refusal: Callable | None = None
 
 
 active_run: ContextVar[RunContext | None] = ContextVar("harness_run", default=None)

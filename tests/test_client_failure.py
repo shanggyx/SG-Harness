@@ -1,3 +1,7 @@
+import hashlib
+import sys
+import threading
+import tempfile
 import io
 import json
 import unittest
@@ -9,6 +13,47 @@ from client_failure import ExecutionFailure, api_failure, classify
 
 
 class ClientFailureTests(unittest.TestCase):
+    def test_local_reference_fallback(self):
+        from intent import recognize_intent, local_reference_request
+        from routerlab.routing import route
+        for text in ("能不能去掉 OBS 的这个logo配置，我不想每次打开都要显示 logo 不存在",
+                     "移除播放器的字幕引用", "怎么处理剪辑软件素材失联", "清空壁纸路径"):
+            self.assertEqual(recognize_intent(text).category, "inspect")
+        self.assertFalse(local_reference_request("实现一个批量替换图片引用的脚本"))
+        self.assertFalse(local_reference_request("重构程序，删除无效路径"))
+        self.assertFalse(any(r["label"]=="组合约束" for r in route("能不能帮忙",3)["reasons"]))
+        self.assertTrue(any(r["label"]=="组合约束" for r in route("不能写入文件",3)["reasons"]))
+
+    def test_prefer_native(self):
+        with patch("connections.os.name", "nt"), patch("connections.shutil.which", side_effect=lambda x: {
+                "codex.exe": "native.exe", "codex": "wrapper.cmd"}.get(x)):
+            self.assertEqual(connections.locate("codex"), ("native.exe", "codex"))
+
+    def test_large_duplex_pipe(self):
+        prompt = "保留完整上下文\n带空格、引号'&以及中文。\n" * 30000
+        fake = """import sys,hashlib,json
+for i in range(2048):
+    print(json.dumps({'type':'padding','data':'a'*128}))
+sys.stdout.flush()
+value=hashlib.sha256(sys.stdin.buffer.read()).hexdigest()
+print(json.dumps({'type':'item.completed','item':{'type':'agent_message','text':value}}))
+"""
+        with tempfile.TemporaryDirectory() as ws, patch('connections.command', return_value=[sys.executable,'-c',fake]):
+            text = connections.run_cli('codex',prompt,ws,True,threading.Event(),lambda *_:None,timeout=20)
+            self.assertEqual(text,hashlib.sha256(prompt.encode()).hexdigest())
+
+    def test_early_cli_exit(self):
+        fake = "import sys;sys.stderr.write('No prompt provided via stdin secret_marker');sys.exit(1)"
+        with tempfile.TemporaryDirectory() as ws, patch('connections.command', return_value=[sys.executable,'-c',fake]):
+            with self.assertRaises(ExecutionFailure) as caught:
+                connections.run_cli('codex','任务',ws,False,threading.Event(),lambda *_:None,timeout=12)
+            diagnostic = caught.exception.diagnostic
+            self.assertEqual(diagnostic['code'],'stdin')
+            self.assertEqual(diagnostic['facts']['输入字节'],6)
+            self.assertEqual(diagnostic['facts']['尝试次数'],1)
+            self.assertEqual(diagnostic['facts']['客户端错误摘要'],'No prompt provided via stdin')
+            self.assertNotIn('secret_marker',str(diagnostic))
+
     def test_denied_despite_success(self):
         calls = []
         client = ClientEvents("agy", lambda *args: calls.append(args))

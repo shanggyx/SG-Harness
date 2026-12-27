@@ -2,7 +2,7 @@
 const $=id=>document.getElementById(id)
 const call=window.desk.call
 lucide.createIcons()
-const labels={router:"Agent Router · 自动委派",configured:'项目 API',api:'自定义 API',local:'本地模型',codex:'ChatGPT · Codex',agy:'Gemini · Antigravity',gemini:'Gemini CLI',cursor:'Cursor CLI',t3:'Cursor · T3 Code',github:'GitHub Copilot',pi:'Pi',opencode:'OpenCode',offline:'本地工具'}
+const labels={router:"自动分流 · 按任务选账号",configured:'项目 API',api:'自定义 API',local:'本地模型',codex:'ChatGPT · Codex',agy:'Gemini · Antigravity',gemini:'Gemini CLI',cursor:'Cursor CLI',t3:'Cursor · T3 Code',github:'GitHub Copilot',pi:'Pi',opencode:'OpenCode',offline:'本地工具'}
 const states={local:'本地完成',completed_passed:'验证通过',completed_failed_acceptance:'验收失败',completed_unverified:'未独立验收',completed_needs_human:'待检查',sent:'已派发',paused:'已暂停',error:'执行失败'}
 const modes={fast:'快速',balanced:'均衡',thorough:'深入'}
 const intents={build:'新建',iterate:'迭代',migration:'迁移',debug:'排错',inspect:'只读审查',explain:'解释',unclear:'待明确'}
@@ -58,6 +58,7 @@ function attachRun(){
 function renderRun(){
   const run=liveRuns.get(session)
   setBusy(!!run)
+  gateCard.sync()
   if(!run)return
   if(run.partial)showStream(run)
   if(run.gate)showApproval(run)
@@ -349,7 +350,7 @@ function show(kind,text,source,attachments,target,item){
       details.onclick=()=>inspectActivity(log,failure)
       const recovery=localRecovery(item)
       if(recovery){
-        const retry=actElement(div,'button','failureLink',recovery.request.savedOnly?'用已有记录分析':'在本机重新查找')
+        const retry=actElement(div,'button','failureLink',recovery.request.action==='configEdit'?'预览配置改动':recovery.request.savedOnly?'用已有记录分析':'在本机重新查找')
         retry.type='button'
         retry.onclick=()=>{
           if(!ready||running||pendingEdit||switchingChat||window.uploading||queuedAssets.length||outbox.queued||$('input').value.trim()||!session.items.includes(item)||session.projectKey!==projectKey)
@@ -608,6 +609,11 @@ $('preview').onclick=async()=>{
     toast('预览启动失败，请检查入口文件、项目依赖及端口。'+why)
   }finally{
     $('preview').disabled=running
+    // During close Chromium may still report focus on a button inside the hidden dialog.
+    const active=document.activeElement
+    if(!running&&(active===document.body||active?.closest('#consent:not([open])'))){
+      $('preview').focus({preventScroll:true})
+    }
     $('preview').lastChild.textContent=preview?'停止预览':'预览'
   }
 }
@@ -654,7 +660,7 @@ function setup(){
   $('model').value=previous.model||''
   keyHint()
   let desc={
-    router:'打开文件由本机处理。纯对话优先使用路由池里的 API 或本地模型，编程按任务、额度和可用性选择。指定账号后仅使用该账号，不会自动改派。开启接续时，所选账号也会收到当前会话最近的问答。多阶段协作请打开侧栏 Agent Router。',
+    router:'打开文件由本机处理。纯对话优先使用路由池里的 API 或本地模型，编程按任务、额度和可用性选择。指定账号后仅使用该账号，不会自动改派。开启接续时，所选账号也会收到当前会话最近的问答。本机 SVM 辅助判断角色，工作流和多阶段协作可在侧栏「自动分流」设置。',
     local:'Ollama 或 LM Studio 等兼容 Chat Completions 的服务。请选择支持工具调用的模型。',
     api:'兼容 OpenAI Chat Completions，需支持流式返回和工具调用。',
     configured:info.configured?info.model+' · '+info.host+' · 使用环境或 .env 中的配置':'未检测到 API Key，请改用自定义 API。',
@@ -764,6 +770,7 @@ function clearSentDraft(){
   composerHistory.reset()
   draftChanged()
 }
+let routeRevision=0
 function update(){
   referenceEditor.sync()
   markdownEditor.refresh()
@@ -795,26 +802,43 @@ function update(){
   $('send').title=later?'加入待发队列':!prompt&&queuedAssets.length?'发送并分析附件':'发送任务'
   $('input').rows=Math.max(3,Math.min(9,$('input').value.split('\n').length))
   clearTimeout(routeTimer)
+  const revision=++routeRevision
+  delete $('route').dataset.scope
   if(running)return
+  const organize=!queuedAssets.length&&FileShelf.intent(prompt)
+  if(organize){
+    $('route').textContent=organize.title+' · 本机预览 · '+(readonly?'当前只读':'需勾选确认')
+    $('route').title=organize.message
+    $('route').dataset.scope=readonly?'readonly':'preview'
+    return
+  }
   const lookup=!queuedAssets.length&&localIntent(prompt)
   if(lookup){
-    const label=lookup.savedOnly?'仅分析已有记录':{obs:'只读核对 OBS 场景素材',list:'只读列目录',refs:'只读查配置引用',configs:'查找配置文件'}[lookup.action]||'本机文件搜索'
+    const label=lookup.savedOnly?'仅分析已有记录':{configEdit:'本机配置预览 · 需确认',obs:'只读核对 OBS 场景素材',list:'只读列目录',refs:'只读查配置引用',configs:'查找配置文件'}[lookup.action]||'本机文件搜索'
     $('route').textContent=label+' · 不调用模型'
     $('route').title=[lookup.drive&&lookup.drive+' 盘',lookup.scope,lookup.query].filter(Boolean).join(' · ')
     return
   }
   if(!prompt||prompt.startsWith('/')){
     $('route').title=''
-    $('route').textContent=prompt.startsWith('/goal ')?'持续目标 · '+(conn.pin?conn.model:'Agent Router'):'工作区 · '+$('project').textContent
+    $('route').textContent=prompt.startsWith('/goal ')?'持续目标 · '+(conn.pin?conn.model:'自动分流'):'工作区 · '+$('project').textContent
     return
   }
+  $('route').textContent=readonly?'只读 · 正在识别任务…':'正在识别任务…'
+  $('route').title=''
   routeTimer=setTimeout(async()=>{
     const result=await call('plan',{prompt,attachments:queuedAssets.length>0,mode:$('mode').value,readonly,provider:p,permission})
-    if($('input').value.trim()===prompt&&!running){
-      $('route').textContent=(result.chat?'对话':intents[result.intent])+' · '+(api(p)?modes[result.mode]:conn.pin?conn.model:labels[p])+(turns?' · 历史约 '+planHistory(prompt).used.toLocaleString()+' Token':'')
-      $('route').title=result.chat?'纯对话不调用项目工具。自动委派优先使用路由池中已解锁且有预算的 API 或本地模型，指定账号和自定义规则优先。':result.intent_evidence+' · '+result.reason
+    if(revision===routeRevision&&$('input').value.trim()===prompt&&!running){
+      const hint=p==='router'&&!conn.pin&&result.roleHint
+      const read=readonly||result.chat||['inspect','explain'].includes(result.intent)||!!(hint&&['ideas','review'].includes(hint.id))
+      const scope=read?'只读':permission==='full'?'完全访问':'可能修改项目'
+      const label=result.chat?'对话':result.intent==='inspect'?'审查':intents[result.intent]
+      $('route').dataset.scope=read?'readonly':'edit'
+      const detail=hint&&(!read||['ideas','review'].includes(hint.id))?hint.label:label
+      $('route').textContent=scope+' · '+detail+' · '+(api(p)?modes[result.mode]:conn.pin?conn.model:labels[p])+(turns?' · 历史约 '+planHistory(prompt).used.toLocaleString()+' Token':'')
+      $('route').title=result.chat?'纯对话不调用项目工具。自动委派优先使用路由池中已解锁且有预算的 API 或本地模型，指定账号和自定义规则优先。':[hint&&hint.source,result.intent_evidence,result.reason].filter(Boolean).join(' · ')
     }
-  },160)
+  },70)
 }
 $('revCancel').onclick=cancelEdit
 $('revModel').onclick=()=>$('models').click()
@@ -877,6 +901,8 @@ async function submit(prompt,resume=false,ticket=null,goalRun=null,queued=null){
   if(!ticket&&!resume&&/^\/goal(?:\s|$)/.test(prompt))return goalCommand(prompt)
   if(running)return
   if(!resume&&!ticket&&/^\/(context|compact)(?:\s|$)/.test(prompt))return handleContextCommand(prompt)
+  const organize=!goalRun&&!ticket&&!resume&&!assets.length&&FileShelf.intent(prompt)
+  if(organize)return FileShelf.open(organize,()=>readonly||running||!ready||switchingChat)
   const folder=!goalRun&&!ticket&&!resume&&!assets.length&&localIntent(prompt)
   if(pendingEdit&&(ticket||resume||!session.items.some(m=>m.turn===pendingEdit.turn)))return toast('请先取消当前编辑')
   if(folder&&!pendingEdit)return runFolder(prompt,folder)
@@ -984,7 +1010,8 @@ async function finish(data,run){
   run.finishing=true
   clearInterval(run.timer)
   endActivity(data,log,row)
-  if(row===session){stream?.remove();stream=null;if(run.gate)$('gate').close()}
+  if(row===session){stream?.remove();stream=null}
+  if(run.gate){run.gate=null;gateCard.close(run)}
   if(data.error)add('error',data.error,null,row,stats)
   if(!stats.hiddenTurn&&(stats.goal&&data.status==='paused'||['completed_passed','completed_unverified','completed_failed_acceptance','completed_needs_human'].includes(data.status))){
     const reply=row.items.findLast(m=>m.turn===stats.turn&&m.kind==='bot')
@@ -1017,12 +1044,99 @@ async function finish(data,run){
   }else history()
   outbox.pump(row)
 }
-function showApproval(run){
-  gateId=run.gate.id
-  $('reason').textContent='确认操作 · '+run.gate.reason
-  $('command').textContent=run.gate.command
-  if(!$('gate').open)$('gate').showModal()
-}
+// A visible permission is always session and request bound. Text answers never grant it.
+const gateCard=(()=>{
+  const buttons=['allow','deny','gateC','gateD']
+  let clock,owner,question
+  function current(){return owner&&session===owner.row&&liveRuns.get(session)===owner&&owner.gate===question}
+  function sync(){
+    const run=liveRuns.get(session)
+    $('resumeDecision').hidden=!run?.gate||$('gate').open
+    if(run?.gate)$('resumeDecision').textContent=run.gate.kind==='question'?'继续回答 · '+run.gate.title:'查看待确认操作 · '+run.gate.reason
+  }
+  function close(run){
+    if(owner&&run&&owner!==run)return
+    clearInterval(clock)
+    owner=question=null
+    if($('gate').open)$('gate').close()
+    $('command').textContent=''
+    $('gateAnswer').value=''
+    sync()
+  }
+  function updateHint(){
+    if(!current())return
+    const custom=$('gateAnswer').value.trim()
+    const isPermit=question.kind==='permission'
+    $('gateCommit').disabled=!custom||!!question.sending
+    $('gateCommit').textContent=isPermit?'拒绝并补充':'提交回答'
+    const local=!!owner.stats.local
+    const choice=custom.normalize('NFKC').match(/^(?:我)?(?:选|选择|用|按|方案|选项)?\s*(?:第\s*)?([a-d1234一二三四])(?:个|项|种|方案)?(?:吧|即可|就好)?[。!！.]?$/i)
+    const label=choice&&question.options['abcd1234一二三四'.indexOf(choice[1].toLowerCase())%4]?.title
+    $('gateHint').textContent=isPermit?
+      '自定义回答会拒绝本步。'+(local?'只有点 A 才执行。':'补充说明会传给当前模型。授权仅限点击 A。'):
+      (label?'将选择「'+label+'」。':'')+(local?'也可输入「查找 关键词」，只读检查当前项目。':'回答会传给当前模型，不授予执行权限。')
+  }
+  function show(run){
+    if(!run?.gate||run.row!==session)return
+    const data=run.gate
+    if(owner&&question!==data)close(owner)
+    owner=run;question=data
+    const permit=data.kind==='permission'
+    $('gate').dataset.kind=data.kind
+    $('gateType').textContent=permit?'等待授权':'等待你选择'
+    $('gateStop').hidden=permit
+    $('reason').textContent=data.title
+    $('command').hidden=!permit
+    $('command').textContent=String(data.command||'').replace(/[\u202a-\u202e\u2066-\u2069]/g,x=>'\\u'+x.charCodeAt(0).toString(16))
+    $('gateScope').textContent=(permit?data.reason+'  ·  ':run.stats.local?'本地检查  ·  ':'模型提问  ·  ')+data.workspace
+    const refresh=()=>{
+      const remain=Math.max(0,Math.ceil(data.created_at+data.timeout-Date.now()/1000))
+      $('gateClock').textContent=remain+' 秒后'+(permit?'拒绝':'暂停')
+    }
+    clearInterval(clock);refresh();clock=setInterval(refresh,1000)
+    buttons.forEach((id,i)=>{
+      const el=$(id)
+      el.hidden=!data.options[i]
+      if(el.hidden){el.onclick=null;el.disabled=true;return}
+      el.querySelector('strong').textContent=data.options[i].title
+      el.querySelector('small').textContent=data.options[i].detail
+      el.disabled=!!data.sending
+      el.onclick=()=>submitChoice(run,data,'ABCD'[i])
+    })
+    $('gateAnswer').value=data.draft||''
+    $('gateAnswer').placeholder=permit?'或写明不执行的原因和其他要求…':'或填写你自己的回答…'
+    $('gateAnswer').disabled=!!data.sending
+    $('gateAnswer').oninput=()=>{data.draft=$('gateAnswer').value;updateHint()}
+    $('gateCommit').onclick=()=>submitChoice(run,data,'custom')
+    $('gateStop').onclick=()=>submitChoice(run,data,'stop')
+    $('gateStop').disabled=$('later').disabled=!!data.sending
+    updateHint()
+    if(!$('gate').open)$('gate').show()
+    $('gate').scrollTop=0
+    sync()
+  }
+  async function submitChoice(run,data,choice){
+    if(!current()||owner!==run||question!==data||data.sending)return
+    const answer=choice==='custom'?$('gateAnswer').value.trim():''
+    if(choice==='custom'&&!answer)return
+    data.sending=true
+    for(const id of [...buttons,'gateCommit','later','gateAnswer','gateStop'])$(id).disabled=true
+    try{
+      const accepted=await call('approve',{sessionId:run.row.id,id:data.id,kind:data.kind,choice,answer})
+      if(!accepted&&current()&&data===question)throw Error('本次选择已失效，请查看任务状态。')
+    }catch(e){
+      if(current()&&data===question){data.sending=false;show(run);$('gateHint').textContent=e.message}
+    }
+  }
+  $('resumeDecision').onclick=()=>show(liveRuns.get(session))
+  $('later').onclick=()=>{if(current()){clearInterval(clock);$('gate').close();sync();$('resumeDecision').focus({preventScroll:true})}}
+  $('gate').onkeydown=e=>{
+    if(e.key==='Escape'&&!e.isComposing){e.preventDefault();e.stopPropagation();$('later').click()}
+    else if(e.target===$('gateAnswer')&&e.key==='Enter'&&!e.shiftKey&&!e.isComposing&&e.keyCode!==229){e.preventDefault();e.stopPropagation();$('gateCommit').click()}
+  }
+  return {show,close,sync}
+})()
+function showApproval(run){gateCard.show(run)}
 function showStream(run){
   stream??=show('bot','',run.stats.source)
   stream.raw=run.partial
@@ -1129,16 +1243,16 @@ window.desk.listen(({event,data,sessionId})=>{
     outbox.approval(true,row)
     if(active)showApproval(run)
   }
-  if(event==='approval.resolved'){
+  if(event==='approval.resolved'&&run.gate?.id===data.id){
+    const gate=run.gate
     run.gate=null
     outbox.approval(false,row)
-    if(active)$('gate').close()
+    gateCard.close(run)
+    const title=data.stopped?'本步已停止':data.timed_out?'等待已超时':gate.kind==='question'?'已回答':data.approved?'已授权一次':'未授权'
+    const selected=gate.options['ABCD'.indexOf(data.choice)]?.title
+    if(run.log)appendActivity(run.log,title,selected||gate.reason||gate.title)
   }
 })
-$('allow').onclick=()=>call('approve',{sessionId:session.id,id:gateId,allow:true})
-$('deny').onclick=()=>call('approve',{sessionId:session.id,id:gateId,allow:false})
-$('later').onclick=()=>$('gate').close()
-$('gate').oncancel=e=>{e.preventDefault();$('deny').click()}
 // Only the signed-in user's display cache is shown before the project identity check.
 async function previewHistory(row){
   await readDisplay(row)

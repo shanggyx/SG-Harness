@@ -95,6 +95,11 @@ function updateHistoryPanel(){
     ctxTranscript(block,'你',original.user)
     ctxTranscript(block,'助手',original.assistant)
   })
+  if(view.localSummary){
+    const block=ctxEl(preview,'div','ctxPacket')
+    ctxEl(block,'b','',view.localSummary.user)
+    ctxEl(block,'div','ctxBody',view.localSummary.assistant)
+  }
   showMatches(true)
 }
 function locateTurn(i){

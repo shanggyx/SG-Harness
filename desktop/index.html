@@ -2,12 +2,20 @@
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'none'; img-src 'self' harness-media:; media-src harness-media:; object-src 'none'; base-uri 'none'">
-<title>SG Harness</title><link rel="stylesheet" href="desk.css"><link rel="stylesheet" href="work.css"><link rel="stylesheet" href="usage.css"><link rel="stylesheet" href="settings.css"><link rel="stylesheet" href="local.css"><link rel="stylesheet" href="context.css"><link rel="stylesheet" href="activity.css">
+<title>SG Harness</title><link rel="icon" href="icon.png"><link rel="stylesheet" href="desk.css"><link rel="stylesheet" href="work.css"><link rel="stylesheet" href="usage.css"><link rel="stylesheet" href="settings.css"><link rel="stylesheet" href="local.css"><link rel="stylesheet" href="context.css"><link rel="stylesheet" href="activity.css">
 <link rel="stylesheet" href="sidebar.css">
 <link rel="stylesheet" href="markdown.css">
 <link rel="stylesheet" href="math/katex.min.css"><link rel="stylesheet" href="revisions.css"><link rel="stylesheet" href="commands.css">
 <link rel="stylesheet" href="sharing.css">
 <link rel="stylesheet" href="explorer.css"><link rel="stylesheet" href="queue.css">
+<link rel="stylesheet" href="assist.css">
+<link rel="stylesheet" href="file-shelf.css">
+<script src="shelf-intent.js" defer></script>
+<script src="file-shelf.js" defer></script>
+<link rel="stylesheet" href="gallery.css">
+<link rel="stylesheet" href="decisions.css">
+<script src="gallery.js" defer></script>
+<script src="assist.js" defer></script>
 </head>
 <body class="starting opening">
 <section id="lockScreen"></section>
@@ -20,12 +28,13 @@
 </form></dialog>
 <nav>
 <div id="navResize" class="sideGrip" role="separator" tabindex="0" aria-orientation="vertical" aria-label="调整左侧栏宽度" title="拖动调整宽度 · 双击恢复"></div>
-  <div class="brand"><span class="mark"><i data-lucide="layers"></i></span>SG Harness <small id="brandVersion"></small></div>
+  <div class="brand"><img class="mark" src="icon.png" width="32" height="32" alt="" draggable="false">SG Harness <small id="brandVersion"></small></div>
   <button id="new" aria-keyshortcuts="Control+N"><i data-lucide="square-pen"></i>新建会话<kbd>Ctrl + N</kbd></button>
   <div id="navScroll" role="region" aria-label="导航与会话"><div class="navItems">
   <button id="folder" aria-keyshortcuts="Control+O"><i data-lucide="folder-open"></i>打开项目<kbd>Ctrl + O</kbd></button>
   <button id="goals"><i data-lucide="target"></i>目标与委派</button>
-  <button id="router"><i data-lucide="workflow"></i>Agent Router</button>
+  <button id="textConsult" type="button" title="仅发送输入的文字，可手选执行器"><i data-lucide="message-square-text"></i>单次问答</button>
+  <button id="router"><i data-lucide="workflow"></i>自动分流</button>
   <button id="quota"><i data-lucide="gauge"></i>账号额度</button><button id="records"><i data-lucide="chart-no-axes-column"></i>用量统计</button>
   <div class="chatModes" role="group" aria-label="会话视图">
     <button id="recentMode" aria-pressed="true" title="最近会话"><i data-lucide="messages-square"></i>会话</button>
@@ -81,6 +90,22 @@
   <small id="taskHelp"></small>
   <div class="row"><div class="grow"></div><button class="primary" id="queueSave">保存</button></div>
 </form></dialog>
+<button id="resumeDecision" hidden>继续处理待确认事项</button>
+<dialog id="gate" aria-labelledby="reason" aria-describedby="gateScope">
+  <div class="gateTop"><span id="gateType"></span><span id="gateClock"></span><div class="grow"></div>
+  <button id="later" title="保留到本次等待结束" autofocus>稍后处理</button><button id="gateStop">停止任务</button></div>
+  <h2 id="reason"></h2>
+  <div id="gateScope"></div>
+  <pre id="command" tabindex="0" aria-label="实际操作参数" dir="ltr"></pre>
+  <div class="gateOptions" role="group" aria-label="选择一个方案">
+    <button id="allow" type="button"><kbd>A</kbd><span><strong></strong><small></small></span></button>
+    <button id="deny" type="button"><kbd>B</kbd><span><strong></strong><small></small></span></button>
+    <button id="gateC" type="button"><kbd>C</kbd><span><strong></strong><small></small></span></button>
+    <button id="gateD" type="button"><kbd>D</kbd><span><strong></strong><small></small></span></button>
+  </div>
+  <div class="gateFooter"><textarea id="gateAnswer" aria-label="自定义回答" placeholder="或填写你的回答…" rows="1" maxlength="1500"></textarea><button id="gateCommit" class="primary" disabled>提交回答</button></div>
+  <div id="gateHint" role="status"></div>
+</dialog>
 <div class="composer">
 <input type="file" id="attachFiles" hidden multiple>
 <div id="transferBar" hidden><span id="transferName"></span><progress id="transferProgress" max="100"></progress><button id="pauseAsset">暂停</button></div>
@@ -174,7 +199,7 @@
     <h2 id="usageHeading">用量统计</h2>
     <div class="grow"></div>
     <div class="usageMode" aria-label="连接方式">
-      <button data-kind="all">全部</button><button data-kind="router">Agent Router</button><button data-kind="direct">直连</button>
+      <button data-kind="all">全部</button><button data-kind="router">自动分流</button><button data-kind="direct">直连</button>
     </div>
     <select id="period" aria-label="统计时间"><option value="0">最近 200 次</option><option value="1">今天</option><option value="7">近 7 天</option><option value="30">近 30 天</option></select>
     <button class="close" aria-label="关闭用量统计"><i data-lucide="x"></i></button>
@@ -330,7 +355,7 @@
 <div id="assetContent"></div><div class="row"><small id="assetSize"></small><div class="grow"></div><button id="assetSave" class="primary">另存为</button></div></dialog>
 <dialog id="editor"><div class="row"><input id="filename" placeholder="相对路径，例如 src/main.py"><button class="close"><i data-lucide="x"></i></button></div>
 <textarea id="code" spellcheck="false"></textarea><div class="row"><span>UTF-8</span><div class="grow"></div><button id="save" class="primary">保存文件</button></div></dialog>
-<dialog id="gate"><h2 id="reason"></h2><pre id="command"></pre><div class="row"><button id="deny">拒绝</button><button id="later" title="切回此会话继续审批，超时自动拒绝">稍后处理</button><div class="grow"></div><button id="allow" class="primary">仅允许这一次</button></div></dialog>
+
 <dialog id="entry"><form method="dialog"><label id="entryLabel"></label><textarea id="entryText" rows="4" maxlength="1500"></textarea><div class="row"><button value="cancel">取消</button><div class="grow"></div><button class="primary" value="ok">确认</button></div></form></dialog>
 <dialog id="studio">
   <div class="row tabs"><button id="goalTab">项目目标</button><button id="taskTab">任务记录</button><button id="routeTab">路由派发</button><button id="accountTab">账号额度</button><div class="grow"></div><button class="close"><i data-lucide="x"></i></button></div>
@@ -398,7 +423,18 @@
     <p>原生额度由客户端提供，可能与实际登录账号不同。API 日预算只统计本机 Router 调用，按本地日期重置，缺失用量时按预留上限估计。直接连接独立计量。</p>
   </section>
 </dialog>
-<div id="toast" hidden></div>
+<div id="windowCaption" role="group" aria-label="窗口控制" hidden>
+  <button type="button" data-caption="minimize" aria-label="最小化" title="最小化">
+    <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 8h12"/></svg>
+  </button>
+  <button type="button" data-caption="maximize" aria-label="最大化" title="最大化">
+    <svg viewBox="0 0 16 16" aria-hidden="true"><path class="expandWindow" d="M2.5 2.5h11v11h-11z"/><path class="restoreWindow" d="M2.5 5.5h8v8h-8z M5.5 5.5v-3h8v8h-3"/></svg>
+  </button>
+  <button type="button" data-caption="close" aria-label="关闭窗口" title="关闭窗口">
+    <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 2.5l11 11m0-11l-11 11"/></svg>
+  </button>
+</div>
+<div id="toast" role="status" aria-live="polite" aria-atomic="true" hidden></div>
 <script defer src="math/katex.min.js"></script><script defer src="vendor/marked.umd.js"></script><script defer src="vendor/purify.min.js"></script><script defer src="lucide.min.js"></script><script defer src="password.js"></script><script defer src="workbench-files.js"></script><script defer src="identity.js"></script>
 </body></html>
 

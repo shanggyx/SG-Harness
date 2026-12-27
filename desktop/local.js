@@ -121,17 +121,19 @@ function renderAssets(container,items,mode='history'){
   }
   container.append(list)
 }
-function previewAsset(a){
+function previewAsset(a,album){
   $('assetTitle').textContent=a.name
   $('assetSize').textContent=a.size==null?'项目图片':bytesLabel(a.size)
   const kind=a.mime.split('/')[0]
   const pane=$('assetContent'),dialog=$('assetView')
+  PreviewArrows.clear(dialog)
   dialog.classList.toggle('imageLightbox',kind==='image')
   dialog.classList.remove('original')
   if(kind==='image')$('assetSize').textContent+='  ·  双击缩放  ·  右键更多  ·  Esc 关闭'
   pane.replaceChildren()
   if(['image','audio','video'].includes(kind)){
     const el=document.createElement(kind==='image'?'img':kind)
+    if(kind==='image')el.alt=a.name
     el.controls=true
     el.onerror=()=>{if(el.isConnected)pane.textContent='附件不可用或格式不支持，可尝试另存为。'}
     if(kind==='image')bindPicture(el,a,false,true)
@@ -142,7 +144,14 @@ function previewAsset(a){
     try{if(await call('assetExport',{id:a.id})){ $('assetView').close();toast('附件已导出') }}
     catch(e){failed(e)}
   }
-  $('assetView').showModal()
+  if(!dialog.open)dialog.showModal()
+  if(kind==='image'&&album){
+    PreviewArrows.show(dialog,dialog,album.images.length,album.pos,(pos,step)=>{
+      if(!album.active())return dialog.close()
+      previewAsset(album.images[pos],{...album,pos})
+      PreviewArrows.focus(dialog,step)
+    })
+  }
 }
 function drawQueue(){
   $('attached').replaceChildren()
@@ -376,7 +385,11 @@ async function refreshStorage(){
   get('cancelStorage').onclick=()=>call('cancelStorage').then(refreshStorage).catch(failed)
   get('assetClose').onclick=()=>get('assetView').close()
   get('assetView').onclose=()=>{
-    if(!get('assetView').open)get('assetContent').replaceChildren()
+    if(!get('assetView').open){
+      get('assetContent').replaceChildren()
+      get('assetSave').onclick=null
+      PreviewArrows.clear(get('assetView'))
+    }
   }
   get('input').addEventListener('keydown',e=>removePictureKey(e))
   get('attach').onclick=()=>get('attachFiles').click()

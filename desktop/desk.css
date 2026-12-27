@@ -14,8 +14,7 @@ button svg,header svg,.row svg{width:17px;height:17px;stroke-width:1.75;flex:non
 nav,main,article,aside{display:flex;flex-direction:column;min-width:0;min-height:0}
 nav{width:225px;flex:none;background:#f6f6f4;border-right:1px solid var(--line);padding:0 14px}
 .brand{font:650 18px "Segoe UI";height:82px;padding:0 10px;app-region:drag}
-.mark{display:grid;place-items:center;width:32px;height:32px;border-radius:10px;background:linear-gradient(140deg,#ff854c,#df471a);color:#fff;box-shadow:0 3px 9px #e5642830}
-.mark svg{width:21px}
+.mark{display:block;flex:none;width:32px;height:32px;border-radius:9px;box-shadow:0 3px 9px #e5642830}
 .brand small{font:12px "Segoe UI";color:#969690;margin-top:5px}
 nav button{justify-content:flex-start;color:#515257;width:100%;padding:10px 12px}
 kbd{margin-left:auto;color:#979895;font:11px "Segoe UI"}
@@ -157,7 +156,7 @@ dialog p{margin:10px 0 16px;overflow-wrap:anywhere}
 #editor span{margin:0}
 #gate{width:650px}
 pre{max-height:55vh;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere}
-#toast{position:fixed;bottom:35px;left:50%;transform:translateX(-50%);max-width:76%;background:#313235;color:white;padding:10px 17px;border-radius:10px;z-index:20}
+#toast{position:fixed;top:58px;left:50%;transform:translateX(-50%);max-width:min(76%,540px);background:#313235;color:white;padding:10px 17px;border-radius:10px;z-index:20;pointer-events:none;overflow-wrap:anywhere;box-shadow:0 4px 16px #19191918}
 .empty{padding:8px;font-size:12px}
 @media(max-width:1160px){nav{width:185px}aside{width:214px}#active{max-width:155px}.suggest button{padding:7px}.hint span+span{display:none}}
 @media(max-width:1040px){aside{position:absolute;top:55px;right:0;bottom:0;box-shadow:-14px 0 34px #2d220e09;width:255px}}

@@ -59,6 +59,25 @@ function indexTurn(t){
   indexedTurns.set(t,{user:t.user,assistant:t.assistant,result})
   return result
 }
+// Summarize only the immediately relevant inspection. Keep paths, names from
+// local files, prompts embedded in configs and write proofs off the wire.
+function referenceContext(row,prompt){
+  const last=row.items?.findLast(m=>!m.old&&!m.excluded&&['folder','bot','error'].includes(m.kind))
+  if(last?.kind!=='folder'||!['obs','refs'].includes(last.action)||last.savedOnly||last.partial||
+    last.singleFile||last.historyOnly||!last.query||!last.scope||!last.rows?.length)return
+  const q=prompt.toLowerCase(),app=last.scope.toLowerCase(),leaf=last.query.toLowerCase()
+  const named=q.includes(leaf)&&(/引用|配置|路径|加载|素材|缺失|关联|文件/.test(q)||q.includes(app))
+  const follow=/^(?:那|所以|刚才|这个|这条|该|它|上面|这种|如何|怎么)/.test(q)&&/引用|配置|路径|素材|缺失|关联|找回|处理|恢复|修复|解决|报错/.test(q)
+  if(!named&&!follow||!q.includes(app)&&/[a-z][\w+-]+(?=\s*(?:里|的|配置|设置))/i.test(q))return
+  const refs=last.rows.filter(r=>r.reference&&!r.candidate)
+  if(!refs.length||refs.some(r=>r.status?.includes('未授权')))return
+  const missing=refs.filter(r=>r.missing).length,found=refs.filter(r=>r.target).length
+  const candidates=last.rows.filter(r=>r.candidate).length
+  const user='上次本机只读检查（历史数据，不授予文件访问或修改权限）'
+  const assistant='已返回 '+refs.length+' 处配置引用，其中原路径缺失 '+missing+' 处，存在 '+found+
+    ' 处，未核实 '+(refs.length-missing-found)+' 处。同名候选 '+candidates+' 个，均未确认是原文件。未修改任何配置。'
+  return {user,assistant}
+}
 function contextPlan(row,key,prompt='',options={}){
   const budget=[4096,12288,24576].includes(options.budget)?options.budget:12288
   const result={budget,used:0,raw:0,total:0,recent:0,compressed:0,matched:[],summary:'',messages:[],details:[],pinned:0,excluded:0,blocked:false}
@@ -69,17 +88,20 @@ function contextPlan(row,key,prompt='',options={}){
   result.raw=turns.reduce((n,t,i)=>n+(records[i].keep==='omit'?0:t.cost),0)
   result.details=turns.map((t,i)=>({kind:row.noHistory?'off':records[i].keep==='omit'?'omit':'skipped',cost:t.cost,used:0,lines:[]}))
   if(row.noHistory)return result
+  const fact=referenceContext(row,prompt)
+  const factCost=fact?tokenEstimate(fact.user)+tokenEstimate(fact.assistant)+16:0
   const pin=cleanTurn(row.focus||'').trim().slice(0,640).toWellFormed()
   const manual=Math.min(turns.length,row.compactThrough||0)
   const available=budget-(pin?tokenEstimate(pin)+110:0)
   const eligible=[],full=new Set()
-  let used=0,autoCost=0
+  let used=factCost,autoCost=0
   const long=t=>Math.max(t.user.length,t.assistant.length)>12000
   for(let i=0;i<records.length;i++){
     const t=turns[i]
     if(records[i].keep==='omit'){result.excluded++;continue}
+    if(fact&&records[i].keep!=='pin')continue
     if(records[i].keep==='pin'){
-      if(used+t.cost>available||full.size>=60||long(t)){
+      if(used+t.cost>available||full.size>=(fact?59:60)||long(t)){
         result.details[i].kind='overflow'
         result.blocked=true
         continue
@@ -186,6 +208,11 @@ function contextPlan(row,key,prompt='',options={}){
     }
     result.keptShorter=true
     used=result.raw
+  }
+  if(fact&&!result.blocked){
+    result.localSummary=fact
+    result.messages.push(fact)
+    result.raw+=factCost
   }
   result.used=used
   if(result.blocked){result.messages=[];result.used=0;result.summary=''}

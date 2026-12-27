@@ -19,20 +19,25 @@ if(process.argv.includes('--icons')){
   readerAssets(path.join(__dirname,'desktop'))
   fs.copyFileSync(path.join(icons,'dist/umd/lucide.min.js'),path.join(__dirname,'desktop/lucide.min.js'))
   fs.copyFileSync(path.join(icons,'LICENSE'),path.join(__dirname,'desktop/LICENSE'))
-  process.exit(0)
+  require('./brand.cjs').writeIcon(path.join(__dirname,'desktop/icon.ico')).catch(e=>{console.error(e);process.exitCode=1})
+  return
 }
 const runtime=process.env.SG_ELECTRON_DIST||path.dirname(require(dep('electron')))
 const target=process.env.SG_BUILD_STAGE||path.join(__dirname,'dist','SG Harness')
 const dest=path.join(target,'resources','app')
 fs.mkdirSync(dest,{recursive:true})
 if(!process.argv.includes('--app-only')){
+  const marker=path.join(target,'resources','portable.flag')
+  if(process.argv.includes('--installer')){
+    if(fs.existsSync(marker))throw Error('请使用干净的安装包暂存目录')
+  }else fs.writeFileSync(marker,'SG Harness portable\n')
   for(const f of fs.readdirSync(runtime)){
     // Electron can leave per-machine diagnostics beside the executable.
     if(/\.log$/i.test(f))continue
     fs.cpSync(path.join(runtime,f),path.join(target,f==='electron.exe'?'SG Harness.exe':f),{recursive:true})
   }
 }
-const files=['package.json','ui','main.cjs','preload.cjs','lib','desktop','intent_weights.json.gz','profiles','skills','routerlab',
+const files=['package.json','ui','main.cjs','preload.cjs','lib','desktop','intent_weights.json.gz','route_roles.json.gz','profiles','skills','routerlab',
              ...fs.readdirSync(__dirname).filter(f=>f.endsWith('.py')&&f!=='runtime.py')]
 for(const file of files){
   fs.cpSync(path.join(__dirname,file),path.join(dest,file),{recursive:true,filter:f=>!f.includes('__pycache__')&&!/\.(?:dpapi|env|pyc|log|key|sqlite)$/i.test(f)})
@@ -69,4 +74,9 @@ for(const name of ['koffi','@koromix/koffi-win32-x64']){
   const own=path.resolve(__dirname,'node_modules',name)
   fs.cpSync(own,path.join(dest,'node_modules',name),{recursive:true})
 }
-console.log(path.join(target,'SG Harness.exe'))
+async function finish(){
+  if(!process.argv.includes('--app-only')&&fs.existsSync(path.join(target,'SG Harness.exe')))
+    await require('./brand.cjs').brand(target)
+  console.log(path.join(target,'SG Harness.exe'))
+}
+finish().catch(e=>{console.error(e);process.exitCode=1})

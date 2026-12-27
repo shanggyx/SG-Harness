@@ -112,6 +112,21 @@ def _popen_kwargs() -> dict:
 def _kill_tree(proc: subprocess.Popen) -> bool:
     try:
         if IS_WINDOWS:
+            # A Microsoft Store execution alias may broker a child outside
+            # the Job Object. End the live process tree before losing its root.
+            # Keep the job cleanup as well, including for failed tree commands.
+            alias = "\\windowsapps\\" in str(proc.args).replace("/", "\\").casefold()
+            if alias and proc.poll() is None:
+                tool = Path(os.environ.get("SystemRoot", r"C:\Windows")) / "System32/taskkill.exe"
+                try:
+                    stopped = subprocess.run(
+                        [str(tool), "/F", "/T", "/PID", str(proc.pid)],
+                        capture_output=True, timeout=4, creationflags=subprocess.CREATE_NO_WINDOW,
+                    ).returncode == 0
+                except (OSError, subprocess.TimeoutExpired):
+                    stopped = False
+                proc.terminate_tree()
+                return stopped
             if proc.terminate_tree():
                 return True
             result = subprocess.run(
@@ -820,7 +835,7 @@ def _ensure_dev_server(
         log_path = ws / "_dev_server.log"
         try:
             with log_path.open("ab") as log_file:
-                proc = WorkspaceProcess(command, shell=True, cwd=ws, env=ports.inject_loopback_env(actual),
+                proc = WorkspaceProcess(command, shell=True, cwd=ws, env=ports.inject_loopback_env(actual, _command_env(command)),
                                         stdout=log_file, stderr=subprocess.STDOUT, **_popen_kwargs())
             preview = Preview(proc, actual, command)
             _previews[ws] = preview
@@ -1326,6 +1341,18 @@ TOOL_DISPATCH = {
 
 
 def execute_tool(name: str, arguments: dict) -> str:
+    if name in {"request_user_input", "project_inventory"}:
+        run = active_run.get()
+        if not run or not run.settings.get("DESKTOP") or not run.ask_user:
+            return "[error] Interactive desktop input is not available."
+        try:
+            if name == "project_inventory":
+                from decisions import inventory
+                return inventory(workspace_path())
+            answer = run.ask_user(arguments.get("question"), arguments.get("options"))
+            return json.dumps(answer, ensure_ascii=False)
+        except (TypeError, ValueError) as exc:
+            return f"[error] {exc}"
     fn = TOOL_DISPATCH.get(name)
     if fn is None:
         return f"[error] Unknown tool: {name}"
@@ -1338,7 +1365,8 @@ def execute_tool(name: str, arguments: dict) -> str:
                 if not run.approve_command or not run.approve_command(
                     json.dumps(arguments, ensure_ascii=False, indent=2), name
                 ):
-                    return "[error] Action declined in Harness Desktop."
+                    note = run.refusal() if run.refusal else ""
+                    return "[error] Action declined in Harness Desktop." + (" User guidance (no permission): " + note if note else "")
         return fn(**arguments)
     except (RunPaused, BudgetExceededError):
         raise

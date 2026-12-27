@@ -50,9 +50,9 @@ Source: "{#Stage}\resources\runtime.sha256"; DestName: "verify.sha256"; Flags: d
 Source: "{#Stage}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs
 
 [Icons]
-Name: "{userprograms}\{#Title}"; Filename: "{app}\SG Harness.exe"; WorkingDir: "{app}"; AppUserModelID: "{#Identity}"; Tasks: startmenu; Flags: uninsneveruninstall
-Name: "{userdesktop}\{#Title}"; Filename: "{app}\SG Harness.exe"; WorkingDir: "{app}"; AppUserModelID: "{#Identity}"; Tasks: desktopicon; Flags: uninsneveruninstall
-Name: "{userstartup}\{#Title}"; Filename: "{app}\SG Harness.exe"; WorkingDir: "{app}"; AppUserModelID: "{#Identity}"; Comment: "SG Harness-managed:{#Title}.lnk"; Tasks: autostart; Flags: uninsneveruninstall
+Name: "{userprograms}\{#Title}"; Filename: "{app}\SG Harness.exe"; WorkingDir: "{app}"; IconFilename: "{app}\SG Harness.ico"; IconIndex: 0; AppUserModelID: "{#Identity}"; Tasks: startmenu; Flags: uninsneveruninstall
+Name: "{userdesktop}\{#Title}"; Filename: "{app}\SG Harness.exe"; WorkingDir: "{app}"; IconFilename: "{app}\SG Harness.ico"; IconIndex: 0; AppUserModelID: "{#Identity}"; Tasks: desktopicon; Flags: uninsneveruninstall
+Name: "{userstartup}\{#Title}"; Filename: "{app}\SG Harness.exe"; WorkingDir: "{app}"; IconFilename: "{app}\SG Harness.ico"; IconIndex: 0; AppUserModelID: "{#Identity}"; Comment: "SG Harness-managed:{#Title}.lnk"; Tasks: autostart; Flags: uninsneveruninstall
 
 [InstallDelete]
 Type: files; Name: "{userprograms}\{#Title}.lnk"; Tasks: not startmenu; Check: OwnLink('{userprograms}')

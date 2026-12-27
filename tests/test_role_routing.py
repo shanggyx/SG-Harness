@@ -54,7 +54,7 @@ class RoleRouting(TestCase):
         hits = [0, 0]
         for target, prompts in CASES.items():
             for prompt in prompts:
-                with patch.object(strategy, "classify_role", return_value=None):
+                with patch.object(strategy, "role_prediction", return_value=None):
                     base = strategy.classify(prompt, strategy.DEFAULTS)[0]
                 chosen = strategy.classify(prompt, strategy.DEFAULTS)[0]
                 hits[0] += base == target

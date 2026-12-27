@@ -3,6 +3,10 @@ const commandOptions=[
   ['/goal','持续迭代目标','目标描述','Target'],
   ['/context','查看上下文与保留内容','','Layers'],
   ['/compact','压缩早期对话','[保留重点]','Minimize2'],
+  ['/review','检查变更、待办、类型或最近文件','[检查范围]','ScanSearch'],
+  ['/整理','整理文件 · 选取、预览和撤销','','FolderOpen'],
+  ['/移除','移动到可恢复区 · 需勾选确认','','Archive'],
+  ['/search','选择按名称或内容查找项目','关键词','Search'],
   ['/files','浏览目录或搜索文件名','[目录或名称]','Files'],
   ['/memory','管理个人偏好与项目记忆','','NotebookPen'],
   ['/docker','临时容器 · 不挂载项目，留空查看镜像','[本地镜像 命令]','Container'],
@@ -224,7 +228,7 @@ async function goalCommand(prompt,chosen){
     return toast('请先解锁指定账号')
   }
   if(!chosen&&request.action!=='pause'&&conn.provider!=='router'){
-    if(!await consent('使用 Agent Router 持续执行？','当前为直连模型。持续任务由调度池执行，可在模型与连接中指定账号。本批最多 '+request.rounds+' 轮。','使用调度池'))return
+    if(!await consent('使用自动分流持续执行？','当前为直连模型。持续任务由调度池执行，可在模型与连接中指定账号。本批最多 '+request.rounds+' 轮。','使用调度池'))return
   }
   const owner=session
   openingGoal=true

@@ -141,6 +141,10 @@ class TestWorkbenchAndPorts(unittest.TestCase):
         stopped = tools.stop_dev_server()
         self.assertIn("stopped", stopped.lower())
         self.assertFalse(tools.get_preview_server_info()["running"])
+        # A stopped shell is insufficient on Windows if its interpreter survives.
+        self.assertFalse(ports.is_port_in_use(data["port"], ports.LOOPBACK_HOST))
+        log = self.ws / "_dev_server.log"
+        log.rename(self.ws / "preview-finished.log")
 
     # ------------------------------------------------------------------
     # 3. Full Workbench UI HTTP API: status, files, memory, run, auto-preview

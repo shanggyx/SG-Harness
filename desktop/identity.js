@@ -127,7 +127,7 @@ function accountForm(create,names){
 function loginPage(){
   const create=!sessionInfo.configured
   document.body.className='locked'
-  main.innerHTML=`<section class="login-card"><div class="sunset"><b class="mark">${icon("layers")}</b>SG Harness <span>工作台</span></div>
+  main.innerHTML=`<section class="login-card"><div class="sunset"><img class="mark" src="icon.png" width="32" height="32" alt="" draggable="false">SG Harness <span>工作台</span></div>
     <div class="login-fields"><h1>${create?'创建本机账户':'欢迎回来'}</h1><p class="muted">${create?'本机还没有账户，请先创建。首个账户将接收这台电脑上已有的 Harness 记录。':sessionInfo.expired?'快捷登录已到期，请重新输入密码或使用已绑定的指纹。':'共用电脑请取消勾选「记住密码」。'}</p>
     ${create?'':fingerprintLogins()}
     ${accountForm(create)}

@@ -12,31 +12,47 @@ if(app.isPackaged&&!bundled&&fs.existsSync(path.join(__dirname,'..','runtime.sha
   process.exit(1)
 }
 const root=bundled&&!smoke?__dirname:app.isPackaged?path.resolve(__dirname,'../../../..'):__dirname
-app.setAppUserModelId('local.sg.harness')
-if(smoke){fs.mkdirSync(path.join(root,'.smoke'),{recursive:true});app.setPath('userData',path.join(root,'.smoke'))}
+// Legacy installations have no marker. Only an explicit portable build opts out of the installer identity.
+const portable=app.isPackaged&&fs.existsSync(path.join(process.resourcesPath,'portable.flag'))
+const appId=!app.isPackaged?'local.sg.harness.dev':portable?'local.sg.harness.portable':'local.sg.harness'
+app.setAppUserModelId(appId)
+const interactiveSmoke=smoke&&process.argv.includes('--interactive-smoke')
 const storage=require('./lib/storage.cjs')
-const legacy=path.join(app.getPath('appData'),'Harness')
 const locationStore=require('./lib/location.cjs')
+let roaming,requirePointer,legacy,pointer
+try{
+  if(smoke){
+    const group=interactiveSmoke&&app.commandLine.getSwitchValue('smoke-run')
+    roaming=path.join(app.isPackaged?path.resolve(__dirname,'../../..'):root,'.smoke',
+      group&&/^[a-z0-9_-]{1,32}$/i.test(group)?'run-'+group:'')
+    fs.mkdirSync(roaming,{recursive:true})
+    for(const key of ['appData','userData','sessionData'])app.setPath(key,roaming)
+  }else{
+    ;({dir:roaming,requirePointer}=locationStore.roamingDirectory(app))
+  }
+  legacy=path.join(roaming,'Harness')
+  pointer=path.join(roaming,'Harness.location.json')
+  // Keep the instance lock stable even when the data directory changes.
+  if(!smoke){
+    fs.mkdirSync(legacy,{recursive:true})
+    app.setPath('userData',legacy)
+  }
+}catch(e){
+  if(smoke)console.error(e.message)
+  else dialog.showErrorBox('SG Harness · 用户目录不可用','无法打开当前 Windows 用户的应用配置目录。\n'+e.message)
+  process.exit(1)
+}
 // Installed builds ship a pinned interpreter. A developer's stale override
 // must not redirect the installed app or its document readers.
 const runtimePython=bundled?embedded:process.env.HARNESS_PYTHON||'python'
 process.env.LOCALAPPDATA=storage.localData()
-const pointer=path.join(app.getPath('appData'),'Harness.location.json')
 let selectedLocation,proposed,scheduled
-// Keep the instance lock stable even when the data directory changes.
-if(!smoke){
-  try{fs.mkdirSync(legacy,{recursive:true});app.setPath('userData',legacy)}
-  catch{
-    dialog.showErrorBox('SG Harness · 无法启动','无法访问当前 Windows 用户的应用数据目录，请检查写入权限。\n'+legacy)
-    process.exit(1)
-  }
-}
 if(!app.requestSingleInstanceLock())process.exit(0)
 let home=smoke?path.join(app.getPath('userData'),'case-'+Date.now()):storage.defaultHome
 if(!smoke){
   try{
     selectedLocation=locationStore.resolveLocation(pointer,legacy,home,runtimePython,{
-      instanceRoot:app.hasSingleInstanceLock()?app.getPath('userData'):null,
+      requirePointer,instanceRoot:app.hasSingleInstanceLock()?app.getPath('userData'):null,
       onLocation:dir=>{home=dir}
     })
     home=selectedLocation.home
@@ -133,7 +149,9 @@ async function serveAsset(op,data){
     default:throw Error('未知附件操作')
   }
 }
+const textSession=new (require('./lib/assist/session.cjs').TextSession)()
 function stop(){
+  textSession.stop()
   if(busy)throw Error('请等待任务结束后再切换账户')
   alerts.clear()
   clip.clear()
@@ -183,6 +201,7 @@ ipcMain.handle('desk',async(e,op,data,generation)=>{
   if(e.senderFrame!==win.webContents.mainFrame)throw Error('Invalid frame')
   if(restoring)await restoring
   if(['register','switchAccount','logout','updateProfile'].includes(op)){
+    if(generation===accounts.generation)textSession.stop()
     // Let pending reads and history writes finish. Never switch an executing task.
     for(let t=0;accounts.active&&!busy&&t<120;t++)await new Promise(r=>setTimeout(r,50))
     if(busy)throw Error('请等待任务结束')
@@ -237,7 +256,17 @@ function requestWorker(op,data){
     worker.stdin.write(JSON.stringify({id,op,data})+'\n')
   })
 }
+const fileShelf=require('./lib/file-shelf.cjs').createShelf({
+  pick:async()=>{
+    const picked=await dialog.showOpenDialog(win,{title:'选择本次整理的文件夹',properties:['openDirectory']})
+    return !picked.canceled&&picked.filePaths[0]
+  },
+  blocked:()=>[process.env.SystemRoot,process.env.ProgramFiles,process.env['ProgramFiles(x86)'],process.env.ProgramData,app.getAppPath(),path.dirname(process.execPath),home],
+  available:()=>!busy&&!upgrading&&!closing
+})
 async function serve(op,data){
+  if(op==='fileShelf')return fileShelf(accounts,data)
+  if(['assistList','assistAbort','assistSend'].includes(op))return textSession.handle(accounts,op,data)
   if(op==='restoreKeys')throw Error('仅允许启动时恢复')
   if(op==='savedModels')return secrets.list(accounts)
   if(op==='saveModel'){
@@ -289,12 +318,20 @@ async function serve(op,data){
     return true
   }
   if(!worker)boot()
+  if(op==='editConfigReference'){
+    if(busy||upgrading)throw Error('请先等待当前任务完成')
+    const roots=smoke?[home]:require('./lib/folders.cjs').fixed()
+    return require('./lib/config-edits.cjs').edit(data,{account:accounts,roots,
+      pick:async()=>{const p=await dialog.showOpenDialog(win,{title:'选择替换引用的同类型文件',properties:['openFile']});return !p.canceled&&p.filePaths[0]},
+      confirm:async(detail,undo)=>(await dialog.showMessageBox(win,{type:'warning',title:'SG Harness',
+        message:undo?'恢复这份配置？':'确认修改这一处文件引用？',detail,buttons:['取消',undo?'备份并恢复':'备份并修改'],defaultId:0,cancelId:0})).response===1})
+  }
   if(op==='inspectLocal'){
     const finder=require('./lib/folders.cjs')
     const roots=smoke?[home]:finder.fixed()
     const workspace=await finder.directory(data.workspace,roots)
     if(!workspace)throw Error('当前工作区不可用')
-    const appDirs=smoke?[home]:[app.getPath('appData'),process.env.LOCALAPPDATA]
+    const appDirs=smoke?[home]:[roaming,process.env.LOCALAPPDATA]
     let selectedFile
     if(data.request?.pickConfig){
       const media=data.request.action==='obs'
@@ -306,9 +343,10 @@ async function serve(op,data){
       if(pick.canceled||!pick.filePaths[0])return {cancelled:true}
       selectedFile=pick.filePaths[0]
     }
-    return require('./lib/inspect.cjs').inspectLocal(data.request,{roots,workspace,appDirs,selectedFile,
+    const result=await require('./lib/inspect.cjs').inspectLocal(data.request,{roots,workspace,appDirs,selectedFile,
       projects:[workspace,...(Array.isArray(data.projects)?data.projects.slice(0,9):[]),root],
       personal:smoke?[]:['desktop','documents','downloads'].map(key=>app.getPath(key))})
+    return data.request.preview?require('./lib/config-edits.cjs').attest(accounts.master,result):result
   }
   if(op==='findDirectory'||op==='revealDirectory'||op==='openDocument'){
     const finder=require('./lib/folders.cjs')
@@ -444,12 +482,32 @@ async function serve(op,data){
   }).catch(err=>{if(op==='start')busy=Math.max(0,busy-1);throw err})
 }
 {
-  app.on('second-instance',()=>{if(win){win.restore();win.focus()}})
+  app.on('second-instance',()=>{if(win&&!smoke){win.restore();win.focus()}})
   app.whenReady().then(async()=>{
+    const ico=app.isPackaged?path.join(path.dirname(process.execPath),'SG Harness.ico'):path.join(__dirname,'desktop','icon.ico')
+    const useIco=process.platform==='win32'&&fs.existsSync(ico)
     win=new BrowserWindow({width:1370,height:895,minWidth:930,minHeight:650,show:!smoke,
-      icon:path.join(__dirname,'desktop','icon.png'),backgroundColor:'#fafaf9',autoHideMenuBar:true,titleBarStyle:'hidden',
-      titleBarOverlay:{color:'#ffffff',symbolColor:'#555555',height:48},
+      icon:useIco?ico:path.join(__dirname,'desktop','icon.png'),backgroundColor:'#fafaf9',autoHideMenuBar:true,titleBarStyle:'hidden',
+      // Windows native captions sit above Chromium's modal backdrop.
+      titleBarOverlay:process.platform==='win32'?false:{color:'#ffffff',symbolColor:'#555555',height:48},
       webPreferences:{preload:path.join(__dirname,'preload.cjs'),backgroundThrottling:!smoke,sandbox:true,contextIsolation:true,nodeIntegration:false}})
+    if(process.platform==='win32'){
+      const syncCaption=()=>win.webContents.send('caption-state',win.isMaximized())
+      win.on('maximize',syncCaption)
+      win.on('unmaximize',syncCaption)
+      win.webContents.on('did-finish-load',syncCaption)
+      ipcMain.on('caption-action',(event,action)=>{
+        if(win.isDestroyed()||event.senderFrame!==win.webContents.mainFrame)return
+        if(action==='minimize')win.minimize()
+        else if(action==='maximize')win.isMaximized()?win.unmaximize():win.maximize()
+        else if(action==='close')win.close() // Keep the usual busy/upgrade checks.
+      })
+      win.setAppDetails({
+        appId,relaunchDisplayName:'SG Harness',
+        relaunchCommand:'"'+process.execPath+'"'+(app.isPackaged?'':' "'+__dirname+'"'),
+        ...(useIco||app.isPackaged?{appIconPath:useIco?ico:process.execPath,appIconIndex:0}:{})
+      })
+    }
     win.webContents.setWindowOpenHandler(()=>({action:'deny'}))
     win.webContents.on('will-navigate',(e,url)=>{if((e.url||url)!==win.webContents.getURL())e.preventDefault()})
     win.webContents.session.setPermissionRequestHandler((_,__,cb)=>cb(false))
@@ -492,7 +550,7 @@ async function serve(op,data){
       if(await accounts.expire(stop))win.reload()
     },1500).unref()
     await Promise.all([loading,restoring])
-    if(smoke){
+    if(smoke&&!interactiveSmoke){
       try{
         await require('./desktop/smoke.cjs')(win,home)
         console.log('Desktop smoke PASS')
@@ -501,5 +559,5 @@ async function serve(op,data){
     }
   })
   app.on('window-all-closed',()=>app.quit())
-  app.on('will-quit',()=>worker?.stdin.end())
+  app.on('will-quit',()=>{textSession.stop();worker?.stdin.end()})
 }

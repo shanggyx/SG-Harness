@@ -12,6 +12,7 @@ import random
 import threading
 import time
 from types import SimpleNamespace
+from api_protocol import endpoint_host, needs_responses, via_responses, ToolContinuations, google_field
 
 
 import config
@@ -77,16 +78,32 @@ def _sdk_client(client):
     return isinstance(client, OpenAI)
 
 
+def output_parameter(client):
+    # Explicit per-deployment override still has precedence. Do not infer a
+    # compatible third-party endpoint's protocol from a user-defined model id.
+    default = "max_completion_tokens" if endpoint_host(client) == "api.openai.com" else "max_tokens"
+    field = os.getenv("HARNESS_CHAT_OUTPUT_FIELD") or default
+    if field not in {"max_tokens", "max_completion_tokens"}:
+        raise ValueError("HARNESS_CHAT_OUTPUT_FIELD must select a supported output field")
+    return field
+
+
+def finish_with_tools(reason, calls):
+    # Some providers use STOP for a complete tool call. Its result still
+    # needs a return trip to the model before the task can finish.
+    return "tool_calls" if reason == "stop" and calls else reason
+
+
 class OpenAIChatAdapter:
     def __init__(self, client):
         self.client = client
+        self.continuations = ToolContinuations(client)
 
     def complete(self, tier, messages, schemas, cap, *, delta=None, safe_point=None):
-        request = dict(model=tier.model, messages=messages)
-        output_field = os.getenv("HARNESS_CHAT_OUTPUT_FIELD", "max_tokens")
-        if output_field not in {"max_tokens", "max_completion_tokens"}:
-            raise ValueError("HARNESS_CHAT_OUTPUT_FIELD must select a supported output field")
-        request[output_field] = cap
+        if needs_responses(self.client, tier.model, schemas, messages):
+            return via_responses(self.client, tier, messages, schemas, cap, delta, safe_point, config.STREAM_LLM)
+        request = dict(model=tier.model, messages=self.continuations.attach(tier.model, messages))
+        request[output_parameter(self.client)] = cap
         ctx = active_run.get()
         if ctx and ctx.settings.get("COMPACT_DEEPSEEK") and tier.model.lower().startswith("deepseek-"):
             request["extra_body"]={"thinking":{"type":"disabled"}}
@@ -97,17 +114,19 @@ class OpenAIChatAdapter:
         if not _sdk_client(self.client) or not config.STREAM_LLM:
             response = self.client.chat.completions.create(**request)
             choice = response.choices[0]
+            for tc in choice.message.tool_calls or []:
+                self.continuations.remember(tier.model, tc.id, tc.function.name, tc.function.arguments, google_field(tc))
             usage, reasoning = _usage(response)
             summary = getattr(choice.message,"reasoning_summary",None)
             if ctx and ctx.on_event and isinstance(summary,str) and summary:
                 from activity import brief
                 ctx.on_event("activity",dict(title="推理摘要",detail=brief(summary)))
-            return LLMResponse(choice.message.content, choice.message.tool_calls or [], choice.finish_reason,
+            return LLMResponse(choice.message.content, choice.message.tool_calls or [], finish_with_tools(choice.finish_reason, choice.message.tool_calls),
                                usage, reasoning, response_id=getattr(response, "id", ""), reports_cache=_reports_cache(response),
                                model=getattr(response, 'model', '') or tier.model, reported_model=bool(getattr(response, 'model', '')))
 
         start = time.perf_counter()
-        text, calls = [], {}
+        text, calls, signatures = [], {}, {}
         finish, first, usage, reasoning, response_id = None, None, None, 0, ""
         reports_cache = False
         actual_model = ''
@@ -144,6 +163,9 @@ class OpenAIChatAdapter:
                 for item in choice.delta.tool_calls or []:
                     if first is None:
                         first = (time.perf_counter() - start) * 1000
+                    field = google_field(item)
+                    if field:
+                        signatures[item.index] = field
                     call = calls.setdefault(item.index, ["", "", ""])
                     call[0] += item.id or ""
                     if item.function:
@@ -154,9 +176,11 @@ class OpenAIChatAdapter:
             ctx.on_event("activity",dict(title="推理摘要",detail=brief(summary)))
         if finish is None:
             raise IncompleteStream("Gateway stream ended before a terminal finish reason")
+        for idx, signature in signatures.items():
+            self.continuations.remember(tier.model, *calls[idx], signature)
         tool_calls = [SimpleNamespace(id=cid, function=SimpleNamespace(name=name, arguments=args))
                       for _, (cid, name, args) in sorted(calls.items())]
-        return LLMResponse("".join(text) or None, tool_calls, finish, usage, reasoning, first, response_id, reports_cache, actual_model or tier.model, bool(actual_model))
+        return LLMResponse("".join(text) or None, tool_calls, finish_with_tools(finish, tool_calls), usage, reasoning, first, response_id, reports_cache, actual_model or tier.model, bool(actual_model))
 
 
 _buckets = {}

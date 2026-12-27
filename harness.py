@@ -82,6 +82,8 @@ class HarnessV3:
         keep_preview_alive: bool = False,
         settings: dict | None = None,
         approve_command=None,
+        ask_user=None,
+        refusal=None,
     ):
         self.profile = profile
         self.plan = plan
@@ -93,7 +95,7 @@ class HarnessV3:
         self.telemetry = TelemetryTracker(self.workspace)
         self.telemetry.mode = plan.mode
         self.ctx = RunContext(self.workspace, MappingProxyType({**_runtime_settings(), **(settings or {})}),
-                              self.telemetry, client, self.memory, on_event, approve_command)
+                              self.telemetry, client, self.memory, on_event, approve_command, ask_user=ask_user, refusal=refusal)
 
         self.skill_registry = SkillRegistry()
         loopback_rules = (
@@ -113,6 +115,13 @@ class HarnessV3:
         if self.ctx.settings.get("DESKTOP"):
             static_suffix += ("\nFor this desktop session never commit, stage, or push changes unless the user "
                               "explicitly requests that. Request approval through tools. If available, delegate_task is a synchronous read-only investigation with a shared budget. Reply in the user's language.")
+        decisions = []
+        if self.ctx.settings.get("DESKTOP") and ask_user:
+            from decisions import QUESTION_SCHEMA, INVENTORY_SCHEMA
+            decisions = [QUESTION_SCHEMA, INVENTORY_SCHEMA]
+            static_suffix += ("\nFor a consequential missing choice, call request_user_input with two to four "
+                              "concrete alternatives and their effects. Do not ask if the request is clear. "
+                              "A choice is guidance only, never authorization to execute or change permissions.")
         planner_cfg = profile.planner()
         builder_cfg = profile.builder()
         evaluator_cfg = profile.evaluator()
@@ -125,7 +134,7 @@ class HarnessV3:
                 "planner",
                 planner_cfg.system_prompt + static_suffix,
                 use_tools=True,
-                extra_tool_schemas=planner_cfg.extra_tool_schemas,
+                extra_tool_schemas=list(planner_cfg.extra_tool_schemas or []) + decisions,
                 telemetry=self.telemetry,
                 memory_store=self.memory,
                 client=client,
@@ -150,7 +159,7 @@ class HarnessV3:
             ("Inspect the workspace using read-only tools and report findings with evidence."
              if inspect_only else builder_cfg.system_prompt) + static_suffix,
             use_tools=True,
-            extra_tool_schemas=[] if inspect_only else builder_extras,
+            extra_tool_schemas=decisions if inspect_only else builder_extras + decisions,
             tool_schemas=read_tools if inspect_only else None,
             telemetry=self.telemetry,
             memory_store=self.memory,

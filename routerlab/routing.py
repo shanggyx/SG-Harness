@@ -21,7 +21,7 @@ RULES = [
     (
         "组合约束",
         1,
-        r"必须|不能|同时|恰好|约束|至少|最多|互不|并列|constraint|\bmust\b|at (?:least|most)|exactly",
+        r"必须|(?<!能)不能|同时|恰好|约束|至少|最多|互不|并列|constraint|\bmust\b|at (?:least|most)|exactly",
     ),
     (
         "代码上下文",
