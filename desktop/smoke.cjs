@@ -79,7 +79,7 @@ module.exports=async(win,home)=>{
     return
   }
   await shot('home')
-  if(!await run("conn.provider==='router' && $('active').innerText.includes('自动委派')"))throw Error('Fresh view must default to Router')
+  if(!await run("conn.provider==='router' && !conn.pin && $('active').innerText===labels.router"))throw Error('Fresh view must default to Router')
   await run("conn={provider:'codex'};update();$('readonly').click()")
   await wait("$('accessMenu').matches(':popover-open') && document.querySelectorAll('[data-access]:enabled').length===3 && $('accessMenu').getBoundingClientRect().bottom <= $('readonly').getBoundingClientRect().top")
   await shot('permissions')
@@ -240,7 +240,7 @@ module.exports=async(win,home)=>{
   await submit('/run echo desk-verified')
   await wait("document.querySelector('#gate[open]')")
   await run("document.getElementById('allow').click()")
-  await wait("session.items.at(-1)?.text?.trim()==='desk-verified' && $('messages').lastElementChild.firstChild.textContent.trim()==='desk-verified' && $('messages').lastElementChild.querySelector('time')?.dateTime===new Date(session.items.at(-1).at).toISOString() && document.getElementById('stop').hidden")
+  await wait("session.items.at(-1)?.text?.trim()==='desk-verified' && $('messages').lastElementChild.querySelector('.diffCode')?.textContent.trim()==='desk-verified' && $('messages').lastElementChild.querySelector('time')?.dateTime===new Date(session.items.at(-1).at).toISOString() && document.getElementById('stop').hidden")
   await shot('work')
   await run("document.getElementById('new').click();document.querySelector('#history .openChat').click()")
   await wait("document.getElementById('messages').innerText.includes('desk-verified')")
@@ -272,7 +272,7 @@ module.exports=async(win,home)=>{
         receivedMedia=parts.some(p=>p.type==='image_url'&&p.image_url.url.startsWith('data:image/png;base64,'))&&
           parts.some(p=>p.type==='text'&&p.text.includes('ZIP 文件清单'))
       }
-      const args=[['delegate_task',{role:'reader',task:'Find the sample file'}],['list_files',{path:'.'}],null,['write_file',{path:'result.json',content:'{"status":"tested"}'}],
+      const args=[['delegate_task',{role:'reader',task:'Find the sample file'}],['list_files',{directory:'.'}],null,['write_file',{path:'result.json',content:'{"status":"tested"}'}],
                   ['quick_verify',{commands:['echo accepted','python -B -c "print(42)"'],timeout:7}]]
       const tool=args[calls++]
       const delta=tool?{tool_calls:[{index:0,type:'function',id:'c'+calls,function:{name:tool[0],arguments:JSON.stringify(tool[1])}}]}:{content:'我是 **GPT-6** 的测试助手。\\n\\n- 保留 **加粗**\\n- 支持 `code`\\n\\n```python\\nprint(1)\\n```\\n\\n<img src=x onerror=alert(1)> [bad](javascript:alert(1))'.replaceAll('\\n','\n')}
@@ -318,7 +318,7 @@ module.exports=async(win,home)=>{
     await run("$('mdToggle').click()")
     console.log('Markdown toolbar, undo, IME, safe preview, submit and original text PASS')
     for(const name of ['delegate_task','write_file','quick_verify']){
-      await wait("document.querySelector('#gate[open]') && document.getElementById('reason').textContent.includes('"+name+"')")
+      await wait("document.querySelector('#gate[open][data-kind=permission]') && document.getElementById('gateScope').textContent.includes('"+name+"')")
       await run("document.getElementById('allow').click()")
     }
     await wait("document.getElementById('status').innerText==='验证通过' && document.getElementById('cache').innerText==='50.00%'")
@@ -336,7 +336,7 @@ module.exports=async(win,home)=>{
     await wait("$('actInspect').open && $('inspectBody').innerText.includes('result.json') && document.querySelector('.diffRow.plus')?.innerText.includes('tested')")
     await shot('details-diff')
     await run("$('inspectClose').click();[...document.querySelectorAll('.actEntries .actLine')].find(el=>el.innerText.includes('list_files')).click()")
-    await wait("$('actInspect').open && $('inspectBody').innerText.includes('工具返回')")
+    await wait("$('actInspect').open && $('inspectBody').innerText.includes('工具 → 模型 · 返回内容') && $('inspectBody').innerText.includes('demo/README.md') && !$('inspectBody').innerText.includes('[error]')")
     await run("$('inspectClose').click()")
     await run("$('closeActivity').click();document.querySelector('.actToggle').click()")
     if(!await run("chatHistory(session,projectKey).length===1 && $('continuity').innerText.includes('1')"))throw Error('Missing completed exchange')

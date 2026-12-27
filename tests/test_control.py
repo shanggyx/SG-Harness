@@ -248,18 +248,139 @@ class Studio(TestCase):
                 self.app.dispatch(t, plan_for(t))
             self.assertEqual(fn.call_count, 1)
 
-    def test_quick_dispatch_single_redeemed_once(self):
+    def test_quick_dispatch_plans_once(self):
         account = self.profile("quick")
-        with patch.object(self.app, "execute", return_value="completed_unverified") as run:
+        with patch.object(self.pool, "plan", wraps=self.pool.plan) as plan, \
+                patch.object(self.app, "execute", return_value="completed_unverified") as run:
             self.app.launch(dict(provider="router", prompt="Implement a simple form", autoDispatch=True,
                                  permission="readonly", pins={"build":"fake"}, flow="chain"))
             self.app._run_thread.join(5)
             self.assertEqual(run.call_count, 1)
+            plan.assert_called_once()
             self.assertEqual(run.call_args.args[0]["account"], account)
             self.assertTrue(run.call_args.args[0]["readonly"])
             self.assertIsNone(self.app.ticket)
         with self.assertRaises(ValueError):
             self.app.launch(dict(provider="router",prompt="run",autoDispatch=True,permission="full"))
+
+    def test_pinned_quick_send_skips_unrelated_clients_and_quota_refresh(self):
+        api = self.profile("text", remote=True)
+        self.pool.refresh_enabled = True
+        with patch("connections.available") as all_clients, patch.object(self.pool.cache, "get") as refresh, \
+                patch("routerlab.capacity.relevant", wraps=relevant) as native, \
+                patch.object(self.app, "execute", return_value="completed_unverified") as run:
+            for account in (api, C):
+                self.app.launch(dict(provider="router", prompt="Implement a timer", autoDispatch=True, pin=account))
+                self.app._run_thread.join(5)
+                self.assertEqual(run.call_args.args[0]["account"], account)
+            self.assertEqual([call.args[0] for call in native.call_args_list], [C, C])
+            all_clients.assert_not_called()
+            refresh.assert_not_called()
+
+    def test_expired_snapshot_during_dispatch_only_checks_selected_cli(self):
+        clients = dict(codex="codex", agy="agy", cursor="cursor", t3=None)
+        with patch("connections.available", return_value=clients):
+            task = self.task(pin=C)
+        self.pool._probe_until = 0
+        self.pool.refresh_enabled = True
+        with patch("connections.available") as scan, patch.object(self.pool.cache, "get") as refresh, \
+                patch("routerlab.capacity.relevant", wraps=relevant) as native, \
+                patch("connections.locate", return_value=(None, "codex")) as locate, \
+                patch("connections.subprocess.Popen") as spawn:
+            with self.assertRaisesRegex(connections.ExecutionFailure, "未找到客户端程序"):
+                self.app.dispatch(task, plan_for(task))
+            locate.assert_called_once_with("codex")
+            spawn.assert_not_called()
+            scan.assert_not_called()
+            refresh.assert_not_called()
+            native.assert_called_once()
+            self.assertEqual(native.call_args.args[0], C)
+            self.assertEqual(self.pool._installed, dict(clients, codex=None))
+
+    def test_expired_cursor_keeps_approved_transport_and_rechecks_quota(self):
+        clients = dict(codex=None, agy=None, cursor="cursor", t3="t3")
+        with patch("connections.available", return_value=clients):
+            task = self.task(pin=X)
+        self.pool._probe_until = 0
+        with patch("connections.locate") as locate, patch.object(self.app, "execute", return_value="completed_unverified") as run:
+            self.app.dispatch(task, plan_for(task))
+            self.assertEqual(run.call_args.args[0]["provider"], "cursor")
+            self.pool.cache.data["providers"][X] = dict(ready=False)
+            with self.assertRaisesRegex(ValueError, "提供方未就绪"):
+                self.app.dispatch(task, plan_for(task))
+            locate.assert_not_called()
+            run.assert_called_once()
+
+    def test_concurrent_reservation_has_only_one_winner(self):
+        from concurrent.futures import ThreadPoolExecutor
+        from threading import Barrier
+        k = self.profile("shared")
+        task = self.task(pin=k)
+        barrier = Barrier(2)
+
+        def reserve():
+            barrier.wait(timeout=5)
+            try:
+                self.pool.reserve(task["steps"][0], task)
+                return "reserved"
+            except ValueError as exc:
+                return str(exc)
+
+        with ThreadPoolExecutor(max_workers=2) as workers:
+            futures = [workers.submit(reserve) for _ in range(2)]
+            results = [f.result() for f in futures]
+        self.assertEqual(results.count("reserved"), 1)
+        self.assertIn("预算账号使用中", " ".join(results))
+        self.pool.finish(k, 42, False)
+        self.assertEqual(self.pool.entry(k)["used"], 42)
+
+    def test_cli_failure_does_not_mark_installed_client_missing_or_switch(self):
+        clients = dict(codex="codex", agy="agy", cursor="cursor", t3=None)
+        with patch("connections.available", return_value=clients):
+            task = self.task(pin=C)
+        error = connections.ExecutionFailure("login", "codex", "认证", {})
+        with patch("connections.run_cli", side_effect=error) as run:
+            with self.assertRaises(connections.ExecutionFailure):
+                self.app.dispatch(task, plan_for(task))
+            run.assert_called_once()
+            self.assertEqual(self.pool.clients()["codex"], "codex")
+            self.assertIn(C, self.pool.db["failures"])
+
+    def test_endpoint_and_attachment_changes_cancel_before_reservation(self):
+        k = self.profile("api", remote=True)
+        row = self.pool.db["custom"][k]
+        row["vision"] = True
+        task = self.task(pin=k, vision=True)
+        with patch.object(self.app, "execute") as run:
+            for attr, value in (("url", "https://changed.invalid/v1"), ("model", "other"), ("vision", False)):
+                with self.subTest(attr=attr), patch.dict(row, {attr: value}):
+                    with self.assertRaises(ValueError):
+                        self.app.dispatch(task, plan_for(task))
+                    self.assertFalse(self.pool.entry(k).get("inflight"))
+                    self.assertNotIn(k, self.pool.db["failures"])
+            run.assert_not_called()
+        ticket = self.app.preview_task(dict(prompt="Build a timer", pin=k))
+        row["url"] = "https://changed.invalid/v1"
+        with self.assertRaisesRegex(ValueError, "重新确认"):
+            self.app.redeem(ticket)
+
+    def test_quick_routing_matrix_matches_preview(self):
+        api = self.profile("API", remote=True)
+        local = self.profile("local", G)
+        prompts = ["修复并发写入导致的数据丢失", "审查这个项目的安全性", "对比两种架构方案",
+                   "把按钮往右移动一点", "解释一下闭包", "只读查看项目，列出所有依赖"]
+        for mask in range(16):
+            clients = {name: name if mask & (1 << i) else None
+                       for i, name in enumerate(("codex", "agy", "cursor", "t3"))}
+            with patch("connections.available", return_value=clients):
+                self.pool._probe_until = 0
+                for prompt in prompts:
+                    for pin in ("auto", api, local):
+                        with self.subTest(mask=mask, prompt=prompt, pin=pin):
+                            task = self.app._prepare_task(dict(prompt=prompt, pin=pin))
+                            expected = self.pool.plan(task)["steps"]
+                            with patch("connections.available", side_effect=AssertionError("duplicate discovery")):
+                                self.assertEqual(self.pool.plan(task, quick=True)["steps"], expected)
 
     def test_quick_dispatch_preserves_dialogue_without_affecting_routing(self):
         self.profile("quick")

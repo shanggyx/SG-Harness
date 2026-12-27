@@ -37,7 +37,7 @@ class Dispatch:
             return self.preview_task(data)
         raise ValueError("未知操作")
 
-    def preview_task(self, d):
+    def _prepare_task(self, d):
         self.ticket = None
         task = {k: d.get(k) for k in ("goal", "index", "readonly", "resume")}
         task.update(
@@ -125,6 +125,10 @@ class Dispatch:
             task["readonly"] = bool(
                 task["readonly"] or task["direct_chat"] or detected.intent in ("inspect", "explain")
             )
+        return task
+
+    def preview_task(self, d):
+        task = self._prepare_task(d)
         plan = self.pool.plan(task)
         stamp = uuid4().hex
         self.ticket = (stamp, time.monotonic(), task, plan)
@@ -143,7 +147,7 @@ class Dispatch:
 
         def identity(item):
             return [
-                (s["id"], s["provider"], s["model"], s["readonly"])
+                (s["id"], s["provider"], s["model"], s.get("url"), s["readonly"])
                 for s in item["steps"]
             ]
 
@@ -301,16 +305,8 @@ class Dispatch:
                 data = task.copy()
                 if routed:
                     k = step["id"]
-                    row = self.pool.view()["rows"].get(k)
-                    if not row or row["blocked"] or row["provider"] != step["provider"]:
-                        raise ValueError("账号不可用或预算不足，未自动切换账号")
                     data.update(
-                        provider=row["provider"],
-                        model=row["model"],
-                        url=row.get("url"),
-                        key=self.pool.keys.get(k, ""),
                         account=k,
-                        remaining=row.get("remaining"),
                         readonly=step["readonly"],
                         child=task["flow"] == "child",
                     )
@@ -320,7 +316,6 @@ class Dispatch:
                         )
                     if step.get("inspection"):
                         data["prompt"] = "请只读查看工作区，依据实际内容回答问题，注明依据。\n" + task["prompt"]
-                    self.emit("stage.start", dict(step, chat=bool(task.get("chat")), primaryChild=bool(data.get("child"))))
                 if task.get("reference_review"):
                     data["readonly"] = True
                     data["prompt"] = (
@@ -337,14 +332,15 @@ class Dispatch:
                 local_failure = False
                 try:
                     if routed:
-                        self.pool.begin(k)
+                        data.update(self.pool.reserve(step, task))
                         reserved = True
+                        self.emit("stage.start", dict(step, chat=bool(task.get("chat")), primaryChild=bool(data.get("child"))))
                     status = self.execute(data, plan)
                 except ExecutionFailure as exc:
                     # Local file access failures say nothing about provider health.
+                    self.stage["failure_code"] = exc.diagnostic["code"]
                     if exc.diagnostic["code"] in ("denied", "missing_file", "stdin"):
                         local_failure = True
-                        self.stage["failure_code"] = exc.diagnostic["code"]
                     raise
                 except (RunPaused, BudgetExceededError):
                     status = "paused"
@@ -362,7 +358,7 @@ class Dispatch:
                         if "_debit" in data:
                             self.stage["tokens"] = data["_debit"]
                     self.board.save()
-                    if routed:
+                    if reserved:
                         self.emit("stage.end", dict(label=step.get("label"), status=status, ms=self.stage["ms"]))
                 if status not in ("completed_passed", "completed_unverified"):
                     break

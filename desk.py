@@ -273,16 +273,21 @@ class Desktop(DecisionDesk, Dispatch, WorkbenchRuntime):
         if provider not in ("configured", "api", "local"):
             if data.get("resume"):
                 raise ValueError("请选择原来的 API 连接来继续检查点")
-            answer = connections.run_cli(
-                provider,
-                prompt,
-                ws,
-                plan.intent == "inspect",
-                self._stop_event,
-                self.emit,
-                data.get("model") or None,
-                full_access=permission == "full" and plan.intent != "inspect",
-            )
+            try:
+                answer = connections.run_cli(
+                    provider,
+                    prompt,
+                    ws,
+                    plan.intent == "inspect",
+                    self._stop_event,
+                    self.emit,
+                    data.get("model") or None,
+                    full_access=permission == "full" and plan.intent != "inspect",
+                )
+            except ExecutionFailure as exc:
+                if exc.diagnostic["code"] == "not_installed":
+                    self.pool.mark_missing(provider)
+                raise
             self.emit("agent.message", dict(content=answer))
             return "sent" if provider == "t3" else "completed_unverified"
         client, model = connections.endpoint(data)
@@ -394,16 +399,20 @@ class Desktop(DecisionDesk, Dispatch, WorkbenchRuntime):
             if quick:
                 if data.get("ticket") or data.get("resume"):
                     raise ValueError("续跑和指定委派请使用原路由")
-                # Route on the new request only. Bind history after redeeming the decision.
+                # No preview/approval gap on quick send. Rank once, then bind history.
+                # Each stage still reserves its selected account before execution.
                 goal_args = {}
                 if goal:
                     if type(goal.get("rounds")) is not int or not 1 <= goal["rounds"] <= 1000:
                         raise ValueError("每批迭代次数须为 1 至 1000")
                     goal_args = dict(goal=self.board.goal(goal["id"])["id"], index=goal["index"])
-                preview = self.preview_task(dict(prompt=data["prompt"], mode=data.get("mode","auto"),
-                                                 pin=data.get("pin","auto"), **goal_args,
-                                                 readonly=chat or permission == "readonly", flow="single", vision=vision, audio=audio, direct_chat=chat))
-                data = self.redeem({"ticket": preview["ticket"]})
+                task = self._prepare_task(dict(
+                    prompt=data["prompt"], mode=data.get("mode", "auto"),
+                    pin=data.get("pin", "auto"), **goal_args,
+                    readonly=chat or permission == "readonly", flow="single",
+                    vision=vision, audio=audio, direct_chat=chat,
+                ))
+                data = dict(task, provider="router", steps=self.pool.plan(task, quick=True)["steps"])
                 data["context"] = context
             else:
                 data = self.redeem(data)
@@ -493,12 +502,13 @@ class Desktop(DecisionDesk, Dispatch, WorkbenchRuntime):
 
     def handle(self, op, data):
         if op == "restoreKeys":
-            for r in data["saved"]:
-                k = r["routerId"]
-                item = self.pool.db["custom"].get(k)
-                if (item and all(item[x] == r.get(x) for x in ("provider", "model"))
-                        and item["url"].rstrip("/") == r.get("url", "").rstrip("/")):
-                    self.pool.keys[k] = r["key"]
+            with self.pool.mutex:
+                for r in data["saved"]:
+                    k = r["routerId"]
+                    item = self.pool.db["custom"].get(k)
+                    if (item and all(item[x] == r.get(x) for x in ("provider", "model"))
+                            and item["url"].rstrip("/") == r.get("url", "").rstrip("/")):
+                        self.pool.keys[k] = r["key"]
             return True
         if op == "plan":
             from routerlab import strategy

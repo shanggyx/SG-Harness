@@ -358,6 +358,7 @@ class Pool:
             raise ValueError("操作无效")
         self.save()
 
+    @synchronized
     def clients(self):
         # The desktop and quota panel share the same short-lived installation
         # snapshot. Run/login still resolve their executable at invocation.
@@ -369,30 +370,56 @@ class Pool:
         return self._installed
 
     @synchronized
-    def view(self):
+    def mark_missing(self, provider):
+        # A failed executable lookup says nothing about other clients or login.
+        if getattr(self, "_installed", {}).get(provider):
+            self._installed = {**self._installed, provider: None}
+
+    @synchronized
+    def view(self, *, target=None, planned_provider=None):
+        """Rank from the shared snapshot, or recheck a single selected account."""
+        def selected(items):
+            if target is None:
+                return items.items()
+            return [(target, items[target])] if target in items else ()
+
         now = time.time()
-        if self.refresh_enabled:
+        if target is None and self.refresh_enabled:
             snap = self.cache.get()
         else:
             with self.cache.lock:
                 snap = dict(self.cache.data, busy=self.cache.busy)
-        installed = self.clients()
+        # A stage must not trigger full discovery or quota polling, even if
+        # the UI snapshot expired. command() resolves its CLI just before spawn.
+        if target is None:
+            installed = self.clients()
+        elif time.monotonic() < getattr(self, "_probe_until", 0):
+            installed = self._installed
+        else:
+            installed = None
+
         rows = {}
-        for k, model in self.db["routes"]["models"].items():
-            provider = {
-                C: "codex",
-                G: "agy",
-                X: "cursor" if installed["cursor"] else "t3",
-            }[k]
+        for k, model in selected(self.db["routes"]["models"]):
+            if k == X:
+                # Cursor has two possible transports. Keep the approved one
+                # after expiry, otherwise resolve only this account's choice.
+                if installed is not None:
+                    provider = "cursor" if installed.get("cursor") else "t3"
+                elif planned_provider in ("cursor", "t3"):
+                    provider = planned_provider
+                else:
+                    provider = "cursor" if connections.locate("cursor")[0] else "t3"
+            else:
+                provider = {C: "codex", G: "agy"}[k]
             info = capacity.relevant(k, model, snap, now)
-            if not installed[provider]:
+            if installed is not None and not installed.get(provider):
                 info["blocked"] = "未安装客户端"
             rows[k] = dict(name=self.db.get("aliases", {}).get(k, strategy.NAMES[k]), family=k, provider=provider, **info)
         midnight = (
             datetime.now().replace(hour=0, minute=0, second=0, microsecond=0)
             + timedelta(days=1)
         ).timestamp()
-        for k, item in self.db["custom"].items():
+        for k, item in selected(self.db["custom"]):
             e = self.entry(k)
             left = item["cap"] - e["used"] if item["cap"] else None
             locked = item["provider"] == "api" and not self.keys.get(k)
@@ -448,6 +475,28 @@ class Pool:
             busy=snap["busy"],
         )
 
+    @staticmethod
+    def input_block(task, row):
+        if task.get("audio") and (not row.get("audio") or row["provider"] not in ("api", "local", "configured")):
+            return "不支持音频输入"
+        if task.get("vision") and (not row.get("vision", True) or row["provider"] not in ("configured", "api", "local", "codex")):
+            return "不支持图片输入"
+        return ""
+
+    @synchronized
+    def reserve(self, step, task):
+        """Check the selected endpoint and reserve its budget in one lock."""
+        k = step["id"]
+        row = self.view(target=k, planned_provider=step["provider"])["rows"].get(k)
+        if not row or any(row.get(field) != step.get(field) for field in ("provider", "model", "url")):
+            raise ValueError("账号或模型配置已变化，请重新确认")
+        blocked = row["blocked"] or self.input_block(task, row)
+        if blocked:
+            raise ValueError(f"{row['name']} · {blocked}，未自动切换账号")
+        self.begin(k)
+        return dict(provider=row["provider"], model=row["model"], url=row.get("url"),
+                    key=self.keys.get(k, ""), remaining=row.get("remaining"))
+
     @synchronized
     def begin(self, k):
         if k in self.db["custom"]:
@@ -470,8 +519,13 @@ class Pool:
         self.save()
 
     @synchronized
-    def plan(self, task):
-        view = self.view()
+    def plan(self, task, *, quick=False):
+        pin = task.get("pin", "auto")
+        # A pinned quick send does not need a list of alternatives.
+        if quick and task.get("flow") == "single" and pin != "auto":
+            view = self.view(target=pin)
+        else:
+            view = self.view()
         cfg = view["routes"]
         p = cfg["policy"]
         prompt = task["prompt"]
@@ -482,7 +536,6 @@ class Pool:
             (task.get("subject") or prompt)[:6000], p
         )
         flow = task.get("flow", "single")
-        pin = task.get("pin", "auto")
         stage = task.get("stage", "auto")
         if flow not in ("single", "chain", "pair", "child") or stage not in (
             "auto",
@@ -541,19 +594,16 @@ class Pool:
             for k, row in view["rows"].items():
                 report = dict(role=kind, id=k, name=row["name"], model=row["model"], provider=row["provider"])
                 candidates.append(report)
-                blocked = row["blocked"]
-                if task.get("audio") and (not row.get("audio") or row["provider"] not in ("api", "local", "configured")):
-                    blocked = blocked or "不支持音频输入"
-                elif task.get("vision") and (not row.get("vision", True) or row["provider"] not in ("configured", "api", "local", "codex")):
-                    blocked = blocked or "不支持图片输入"
-                elif k == exclude:
-                    blocked = "须与实施账号分离"
-                elif fixed not in ("auto", k):
-                    blocked = "未指定"
-                elif row["provider"] == "t3" and (flow != "single" or readonly):
-                    blocked = "T3 只能单次派发实施"
-                elif flow == "child" and k not in self.db["custom"]:
-                    blocked = "子任务需要 API 或本地模型"
+                blocked = row["blocked"] or self.input_block(task, row)
+                if not blocked:
+                    if k == exclude:
+                        blocked = "须与实施账号分离"
+                    elif fixed not in ("auto", k):
+                        blocked = "未指定"
+                    elif row["provider"] == "t3" and (flow != "single" or readonly):
+                        blocked = "T3 只能单次派发实施"
+                    elif flow == "child" and k not in self.db["custom"]:
+                        blocked = "子任务需要 API 或本地模型"
                 if blocked:
                     report["blocked"] = blocked
                     continue

@@ -88,7 +88,8 @@ const {folderIntent,inspectionIntent,localIntent,savedDiagnosis,deniedLookup,gua
   assert.deepEqual(guardInspection(localIntent('为什么 VLC 找不到 film.mp4'),[user,blockedRead('')]).savedOnly,undefined)
   const legacy={kind:'activity',turn:'denied',rows:[{evidence:{failure:'permission check failed for read_file "C:\\Apps\\Demo\\app.ini": user denied permission'}}]}
   assert.deepEqual(guardInspection(request,[user,legacy]).excludedPaths,['C:/Apps/Demo/app.ini'])
-  const home=await fs.mkdtemp(path.join(os.tmpdir(),'localFolders-'))
+  // Keep fixture paths and the allowed root identical under Windows junctions.
+  const home=await fs.mkdtemp(path.join(await fs.realpath(os.tmpdir()),'localFolders-'))
   const a=path.join(home,'面试','华为'),b=path.join(home,'文档','华为')
   try{
     const opts={roots:[home],workspace:home,appDirs:[home]}
@@ -252,8 +253,7 @@ const {folderIntent,inspectionIntent,localIntent,savedDiagnosis,deniedLookup,gua
     await fs.mkdir(path.join(home,'华为资料'))
     assert.equal((await findFolders('为资',opts)).approx,true)
   }finally{
-    await fs.rmdir(a);await fs.rmdir(b)
-    for(const f of ['面试','文档','华为资料'])await fs.rmdir(path.join(home,f)).catch(e=>{if(e.code!=='ENOENT')throw e})
+    for(const f of ['面试/华为','文档/华为','面试','文档','华为资料'])await fs.rmdir(path.join(home,f)).catch(e=>{if(e.code!=='ENOENT')throw e})
     await fs.rmdir(home)
   }
   console.log('Local folder intents and matching passed')

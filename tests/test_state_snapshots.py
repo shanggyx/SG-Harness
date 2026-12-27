@@ -16,7 +16,7 @@ class SnapshotTests(unittest.TestCase):
     def setUp(self):
         scratch = tempfile.TemporaryDirectory()
         self.addCleanup(scratch.cleanup)
-        self.ws = Path(scratch.name)
+        self.ws = Path(scratch.name).resolve()
         self.cp = RunCheckpoint(self.ws)
         self.runtime = WorkbenchRuntime(workspace_root=self.ws)
         retries = patch.object(checkpoint, "_SNAPSHOT_DELAYS", (0, 0))

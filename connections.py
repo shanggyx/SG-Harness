@@ -163,7 +163,7 @@ def command(provider, readonly, model=None, *, full_access=False):
         raise ValueError("仅直连 Codex 支持完全访问")
     exe, actual = locate(provider)
     if not exe:
-        raise ValueError("客户端未安装 " + CLIENTS[provider][0])
+        raise ExecutionFailure("not_installed", provider, "定位客户端", {"程序": CLIENTS[provider][0]})
     args = CLIENTS[actual][2].copy()
     if model:
         if not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9._/-]{0,99}", model):
