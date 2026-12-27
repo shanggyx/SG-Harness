@@ -40,7 +40,7 @@ from uuid import uuid4
 
 import config
 import ports
-from checkpoint import RunCheckpoint, RunPaused, RunPreempted, TERMINAL_STATUSES
+from checkpoint import RunCheckpoint, RunPaused, RunPreempted, TERMINAL_STATUSES, read_json_snapshot
 from run_context import RunContext, bind_run
 from memory import MemoryStore
 from protocol import MessageBus
@@ -546,7 +546,11 @@ class WorkbenchRuntime:
         from harness import _runtime_settings
         ws = self.active_workspace.resolve()
         cp = RunCheckpoint(ws).load()
-        bus_state = MessageBus(ws)._read_state() if (ws / ".harness" / "state.json").exists() else {}
+        # Polling must never initialize or replace a running worker's board.
+        try:
+            bus_state = read_json_snapshot(ws / ".harness" / "state.json")
+        except FileNotFoundError:
+            bus_state = {}
         with self._lock:
             metrics = self._latest_metrics or self._load_saved_metrics(ws)
             return {

@@ -5,8 +5,9 @@ const {Library}=require('../lib/assets.cjs')
 const clip=require('../lib/clipboard.cjs')
 const fs=require('node:fs'),os=require('node:os'),path=require('node:path')
 async function test(){
-  const expected=["/goal","/context","/compact","/review","/整理","/移除","/search","/files","/memory","/docker","/ls","/refs","/open","/read","/find","/finddir","/locate","/diff","/run"]
+  const expected=["/goal","/context","/compact","/review","/整理","/移除","/search","/files","/memory","/docker","/ls","/refs","/open","/read","/find","/finddir","/locate","/diff","/verify","/run"]
   assert.deepEqual(commandMatches('/').map(row=>row[0]),expected)
+  assert.equal(commandMatches('/ver')[0][0],'/verify')
   for(const name of ['/整理','/移除','/review','/search'])assert.equal(commandMatches(name)[0][0],name)
   for(const name of ['/refs','/ls'])assert.equal(commandMatches(name)[0][0],name)
   assert.deepEqual(commandMatches('/find').map(x=>x[0]),['/find','/finddir'])

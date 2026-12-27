@@ -48,14 +48,31 @@ def process_lock(path: Path):
         yield
 
 
-def write_json(path: Path, data: dict) -> None:
+# A Windows reader can briefly lose access while another process replaces a file.
+# Retry opening that snapshot only. Do not replay work or accept damaged JSON.
+_SNAPSHOT_DELAYS = (0.005, 0.01, 0.02, 0.04, 0.08) if os.name == "nt" else ()
+
+
+def read_json_snapshot(path: Path) -> dict:
+    for delay in _SNAPSHOT_DELAYS:
+        try:
+            raw = path.read_text(encoding="utf-8")
+        except PermissionError:
+            time.sleep(delay)
+        else:
+            return json.loads(raw)
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+def write_json(path: Path, data: dict, *, sync: bool = True, indent: int | None = None) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     fd, tmp = tempfile.mkstemp(prefix=f".{path.stem}-", suffix=".tmp", dir=path.parent)
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as handle:
-            json.dump(data, handle, ensure_ascii=False)
-            handle.flush()
-            os.fsync(handle.fileno())
+            json.dump(data, handle, ensure_ascii=False, indent=indent)
+            if sync:
+                handle.flush()
+                os.fsync(handle.fileno())
         for attempt in range(5):
             try:
                 os.replace(tmp, path)
@@ -75,11 +92,13 @@ class RunCheckpoint:
         self.data: dict = {}
 
     def load(self) -> dict | None:
-        if not self.path.exists():
+        try:
+            saved = read_json_snapshot(self.path)
+        except FileNotFoundError:
             return None
-        self.data = json.loads(self.path.read_text(encoding="utf-8"))
-        if self.data.get("schema") != 1:
+        if not isinstance(saved, dict) or saved.get("schema") != 1:
             raise ValueError(f"Unsupported checkpoint version: {self.path}")
+        self.data = saved
         return self.data
 
     def save(self, **updates) -> None:

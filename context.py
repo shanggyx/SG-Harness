@@ -19,6 +19,7 @@ Upgrades v1's naive message-count summarization with a 3-stage hierarchy:
 from __future__ import annotations
 
 import hashlib
+import json
 from functools import lru_cache
 import logging
 import re
@@ -83,11 +84,10 @@ def count_tokens(messages: list[dict]) -> int:
 
 def compute_prefix_fingerprint(messages: list[dict], prefix_len: int = 3) -> str:
     """Hash the leading messages to detect whether Prompt Prefix Caching was invalidated."""
-    h = hashlib.sha256()
-    for msg in messages[:prefix_len]:
-        h.update(str(msg.get("role", "")).encode("utf-8"))
-        h.update(str(msg.get("content", "")).encode("utf-8"))
-    return h.hexdigest()[:16]
+    # Use delimited messages, including tool arguments, IDs and multimodal data.
+    # Account for equivalent dictionaries constructed in different key orders.
+    prefix = json.dumps(messages[:prefix_len], sort_keys=True, separators=(",", ":"), default=str)
+    return hashlib.sha256(prefix.encode("utf-8")).hexdigest()[:16]
 
 
 def common_prefix_ratio(previous: list[dict], current: list[dict]) -> float:
@@ -270,9 +270,22 @@ def compact_messages(messages: list[dict], llm_call, role: str = "default") -> l
         kept_tokens += t
         split_idx = i
 
-    # Ensure we don't start `recent` on an orphaned `tool` result message
-    while split_idx < len(rest) and rest[split_idx].get("role") == "tool":
-        split_idx += 1
+    # Keep a recent tool exchange atomic. Dropping every result up to the next
+    # ordinary turn can otherwise leave no recent messages at all, especially
+    # when several tools completed together and the summarizer is offline.
+    if split_idx < len(rest) and rest[split_idx].get("role") == "tool":
+        start = end = split_idx
+        while start and rest[start - 1].get("role") == "tool":
+            start -= 1
+        while end < len(rest) and rest[end].get("role") == "tool":
+            end += 1
+        owner = rest[start - 1] if start else {}
+        expected = {call.get("id") for call in owner.get("tool_calls") or []}
+        results = {m.get("tool_call_id") for m in rest[start:end]}
+        complete = (owner.get("role") == "assistant" and None not in expected
+                    and results == expected and len(results) == end - start)
+        # Older groups may still be summarized whole to respect the budget.
+        split_idx = start - 1 if complete and len(rest) - end < 3 else end
 
     old = rest[:split_idx]
     recent = rest[split_idx:]

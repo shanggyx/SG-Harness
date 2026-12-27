@@ -65,6 +65,7 @@ if(!smoke){
       const dir=path.join(home,sub)
       fs.mkdirSync(dir,{recursive:true})
       app.setPath(key,dir)
+      if(key==='temp')process.env.TEMP=process.env.TMP=dir
     }
   }catch(e){
     dialog.showErrorBox('SG Harness · 存档不可用','请检查 '+home+' 的空间和访问权限。不会覆盖已有存档。\n'+e.message)
@@ -149,8 +150,11 @@ async function serveAsset(op,data){
     default:throw Error('未知附件操作')
   }
 }
+const historyStore=require('./lib/history-queue.cjs').historyQueue()
 const textSession=new (require('./lib/assist/session.cjs').TextSession)()
+const diskAnalysis=require('./lib/disk-analysis.cjs').createDiskAnalysis({dialog,window:()=>win})
 function stop(){
+  diskAnalysis.stop()
   textSession.stop()
   if(busy)throw Error('请等待任务结束后再切换账户')
   alerts.clear()
@@ -200,6 +204,10 @@ function boot(){
 ipcMain.handle('desk',async(e,op,data,generation)=>{
   if(e.senderFrame!==win.webContents.mainFrame)throw Error('Invalid frame')
   if(restoring)await restoring
+  if(generation===accounts.generation&&historyStore.busy&&
+      ['register','login','switchAccount','logout','updateProfile','resetPassword','setRemember','forgetPassword','recoveryCode','setFingerprint','removeFingerprint','useSaved','fingerprintLogin','moveStorage','installUpdate'].includes(op)){
+    await historyStore.drain()
+  }
   if(['register','switchAccount','logout','updateProfile'].includes(op)){
     if(generation===accounts.generation)textSession.stop()
     // Let pending reads and history writes finish. Never switch an executing task.
@@ -214,7 +222,11 @@ ipcMain.handle('desk',async(e,op,data,generation)=>{
 const updates=require('./lib/update.cjs')
 const currentVersion=require('./package.json').version
 let offer,checking,upgradeAbort,upgrading=false
-const fetchUpdate=(...args)=>require('electron').net.fetch(...args)
+const fetchUpdate=(...args)=>{
+  const {net}=require('electron')
+  if(!net.isOnline())throw Error('当前离线，请联网后重试')
+  return net.fetch(...args)
+}
 async function checkForUpdates(){
   if(smoke)return null
   if(!checking)checking=updates.online(fetchUpdate,currentVersion).then(r=>offer=r).finally(()=>{checking=null})
@@ -293,15 +305,12 @@ async function serve(op,data){
   if(op.startsWith('asset'))return serveAsset(op,data)
   if(op==='quit'){closing=true;setImmediate(()=>win.close());return true}
   if(op==='history'){
-    const history=require('./lib/vault.cjs').history
-    const value=history(accounts,data)
-    if(smoke||data.value!==undefined)return value
-    const mapped=locationStore.remapHistory(value,data.name,accounts.user.id,home,selectedLocation.meta)
-    if(mapped!==value)history(accounts,{name:data.name,value:mapped})
-    return mapped
+    return historyStore.request(accounts,data,smoke?null:
+      value=>locationStore.remapHistory(value,data.name,accounts.user.id,home,selectedLocation.meta))
   }
   const owner=accounts.user.id==='owner'
   const folder=owner?home:path.join(home,'profiles',accounts.user.id)
+  if(op==='diskAnalysis')return diskAnalysis.handle(data,accounts.generation,owner)
   if(op==='storage')return {home:folder,scheduled:owner?scheduled:null}
   if(['chooseStorage','moveStorage','cancelStorage'].includes(op)){
     if(!owner||smoke||busy)throw Error('只能由主账户在空闲时迁移')
@@ -512,12 +521,30 @@ async function serve(op,data){
     win.webContents.setWindowOpenHandler(()=>({action:'deny'}))
     win.webContents.on('will-navigate',(e,url)=>{if((e.url||url)!==win.webContents.getURL())e.preventDefault()})
     win.webContents.session.setPermissionRequestHandler((_,__,cb)=>cb(false))
+    for(const event of ['did-start-loading','render-process-gone','destroyed'])win.webContents.on(event,diskAnalysis.stop)
     win.on('focus',()=>win.flashFrame(false))
+    let flushingHistory=false
+    win.on('blur',historyStore.flush)
     win.on('close',e=>{
       if(upgrading&&!closing){e.preventDefault();return}
       if(!smoke&&busy&&!closing){
         e.preventDefault()
         win.webContents.send('update',{event:'quit.request',data:{}})
+        return
+      }
+      if(!e.defaultPrevented&&historyStore.busy){
+        e.preventDefault()
+        if(!flushingHistory){
+          flushingHistory=true
+          historyStore.drain().then(()=>{
+            flushingHistory=false
+            if(!win.isDestroyed())win.close()
+          },()=>{
+            flushingHistory=false
+            // Keep the editor and its existing save-error notice visible.
+            closing=false
+          })
+        }
         return
       }
       if(!e.defaultPrevented&&!smoke)accounts?.saveForReopen()
@@ -560,5 +587,5 @@ async function serve(op,data){
     }
   })
   app.on('window-all-closed',()=>app.quit())
-  app.on('will-quit',()=>{textSession.stop();worker?.stdin.end()})
+  app.on('will-quit',()=>{void historyStore.close();diskAnalysis.stop();textSession.stop();worker?.stdin.end()})
 }

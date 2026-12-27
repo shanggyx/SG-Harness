@@ -731,11 +731,11 @@ $('accessMenu').addEventListener('beforetoggle',event=>{
   $('accessPath').textContent=labels[p]+' · '+workspace
   $('normalHint').textContent=codex?'Codex 可在当前工作区读写和运行命令，使用工作区沙箱。':
     api(p)?'使用项目工具。写文件、执行命令和委派子任务时审批。':
-    p==='offline'?'本地浏览和搜索，执行 /run 前要求审批。':
+    p==='offline'?'本地浏览和搜索，执行 /run 和 /verify 前要求审批。':
     p==='router'?'按选中账号的客户端策略执行，API 工具按需审批。':'使用所选客户端自己的权限和审批设置。'
   $('fullHint').textContent=codex?'允许 Codex 访问工作区外的文件、运行命令和联网。仅用于可信任务。':'仅直连 ChatGPT · Codex 支持此档，其他客户端不自动提权。'
   const canRead=p!=='t3'&&(p!=='github'||info.clients.github==='pi')
-  $('readHint').textContent=!canRead?'此客户端没有已验证的只读模式。':codex?'使用 Codex 只读沙箱，可查看项目，不能写入。':'只使用只读工具或客户端的审阅模式，禁止 /run。'
+  $('readHint').textContent=!canRead?'此客户端没有已验证的只读模式。':codex?'使用 Codex 只读沙箱，可查看项目，不能写入。':'只使用只读工具或客户端的审阅模式，禁止 /run 和 /verify。'
   for(const b of document.querySelectorAll('[data-access]')){
     const value=b.dataset.access
     b.setAttribute('aria-checked',String(permission===value))
@@ -772,8 +772,6 @@ function clearSentDraft(){
 }
 let routeRevision=0
 function update(){
-  referenceEditor.sync()
-  markdownEditor.refresh()
   const p=conn.provider
   const turns=session&&!session.noHistory?session.journal.length:0
   $('continuity').disabled=$('contextGauge').disabled=running||!ready
@@ -789,8 +787,6 @@ function update(){
   $('readonly').classList.toggle('full',permission==='full')
   $('accessLabel').textContent=permissions[permission]
   $('readonly').setAttribute('aria-label','任务权限 · '+permissions[permission])
-  const prompt=$('input').value.trim()
-  $('send').disabled=!ready||window.uploading||(!prompt&&!queuedAssets.length)
   $('scheduleMessage').disabled=!ready||window.uploading||!!pendingEdit
   const later=running||outbox.queued
   if($('send').classList.contains('sendLater')!==later){
@@ -799,8 +795,22 @@ function update(){
   }
   markdownEditor.hint()
   if(later)$('sendHint').textContent=$('sendHint').textContent.replace('发送','排队')
-  $('send').title=later?'加入待发队列':!prompt&&queuedAssets.length?'发送并分析附件':'发送任务'
-  $('input').rows=Math.max(3,Math.min(9,$('input').value.split('\n').length))
+  updatePrompt()
+}
+// Keep the typing path independent from toolbar updates and full history planning.
+function updatePrompt(){
+  referenceEditor.sync()
+  markdownEditor.refresh()
+  const p=conn.provider
+  const later=running||outbox.queued
+  const input=$('input'),prompt=input.value.trim()
+  const send=$('send')
+  const disabled=!!(!ready||window.uploading||(!prompt&&!queuedAssets.length))
+  if(send.disabled!==disabled)send.disabled=disabled
+  const title=later?'加入待发队列':!prompt&&queuedAssets.length?'发送并分析附件':'发送任务'
+  if(send.title!==title)send.title=title
+  const rows=Math.max(3,input.value.split('\n',9).length)
+  if(input.rows!==rows)input.rows=rows
   clearTimeout(routeTimer)
   const revision=++routeRevision
   delete $('route').dataset.scope
@@ -835,14 +845,14 @@ function update(){
       const label=result.chat?'对话':result.intent==='inspect'?'审查':intents[result.intent]
       $('route').dataset.scope=read?'readonly':'edit'
       const detail=hint&&(!read||['ideas','review'].includes(hint.id))?hint.label:label
-      $('route').textContent=scope+' · '+detail+' · '+(api(p)?modes[result.mode]:conn.pin?conn.model:labels[p])+(turns?' · 历史约 '+planHistory(prompt).used.toLocaleString()+' Token':'')
+      $('route').textContent=scope+' · '+detail+' · '+(api(p)?modes[result.mode]:conn.pin?conn.model:labels[p])+historyPreview(session,projectKey,prompt,planHistory)
       $('route').title=result.chat?'纯对话不调用项目工具。自动委派优先使用路由池中已解锁且有预算的 API 或本地模型，指定账号和自定义规则优先。':[hint&&hint.source,result.intent_evidence,result.reason].filter(Boolean).join(' · ')
     }
   },70)
 }
 $('revCancel').onclick=cancelEdit
 $('revModel').onclick=()=>$('models').click()
-$('input').oninput=()=>{update();draftChanged()}
+$('input').oninput=()=>{updatePrompt();draftChanged()}
 $('mode').onchange=()=>{rememberView();update()}
 $('input').onkeydown=e=>{
   if(e.isComposing||e.keyCode===229||commands.key(e)||markdownEditor.shortcut(e))return

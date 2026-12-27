@@ -186,7 +186,11 @@ function renderGoals({goals,jobs}){
     progress.max=g.steps.length
     progress.value=n
     el(card,'p','验收要求 · '+g.criteria)
-    g.steps.forEach((v,i)=>el(card,'p',(i<n?'✓ ':i===n?'→ ':'○ ')+v+(i<n?'\n    '+g.evidence[i].text:''),i===n?'warn':''))
+    g.steps.forEach((v,i)=>{
+      const record=g.evidence[i]
+      const label=record?.source==='verified'?'自动验收':record?.source==='manual'?'人工验收':'验收记录'
+      el(card,'p',(i<n?'✓ ':i===n?'→ ':'○ ')+v+(record?'\n    '+label+' · '+record.text:''),i===n?'warn':'')
+    })
     const latest=jobs.find(j=>j.goal===id&&j.index===n)
     if(g.cycle)el(card,'p','累计 '+g.cycle.total+' 轮 · '+g.cycle.note+(g.cycle.summary?'\n上轮交接 · '+g.cycle.summary:''))
     if(latest)el(card,'p','本步最近执行 · '+taskState(latest.status)+' · '+fmtTime(latest.at))

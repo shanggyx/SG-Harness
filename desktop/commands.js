@@ -18,6 +18,7 @@ const commandOptions=[
   ['/finddir','在本机查找文件夹','目录名','FolderSearch'],
   ['/locate','定位函数或类','符号名','ScanSearch'],
   ['/diff','查看 Git 变更','','GitCompare'],
+  ['/verify','核对测试结果，需审批','测试命令，如 node --test','ListChecks'],
   ['/run','运行命令，需审批','命令','Terminal']
 ]
 // Render saved and live local results alike. Keep the original output for copying.
@@ -39,6 +40,14 @@ function renderCommand(div,prompt,text,failed){
     hint='请确认「'+arg+'」相对于项目根目录的路径。'
     const basename=arg.split(/[\\/]/).pop()
     if(basename)action='/files '+basename
+  }else if(cmd==='/verify'&&!failed&&text.startsWith('=== QUICK VERIFY REPORT ===')){
+    const pass=text.endsWith('=== VERDICT: ALL_GATES_PASSED ===')
+    const unknown=text.endsWith('=== VERDICT: INCOMPLETE_VERIFICATION ===')
+    title=pass?'本次测试通过':unknown?'缺少有效测试，待检查':'本次测试未通过'
+    hint=text.match(/^通过 \d+ · 失败 \d+ · 跳过或待实现 \d+$/m)?.[0]||
+      (unknown?'未读到有效统计，请检查测试范围和输出。':'请展开查看命令和结果。')
+    action=pass?'':prompt
+    div.dataset.verdict=pass?'passed':unknown?'unverified':'failed'
   }else if(failure){
     title=exit?'命令退出 · 退出码 '+exit[1]:(option?title+'失败':'无法执行本地命令')
     const reason=text.replace(/^(?:\[error\]|\w+Error:)\s*/,'')
@@ -74,12 +83,12 @@ function renderCommand(div,prompt,text,failed){
   div.dataset.command=cmd
   const head=actElement(div,'div','diffHeading')
   const glyph=actElement(head,'span','diffGlyph')
-  glyph.append(lucide.createElement(lucide.icons[failure?'CircleAlert':option?.[3]]||lucide.icons.Terminal))
+  glyph.append(lucide.createElement(lucide.icons[failure||div.dataset.verdict&&div.dataset.verdict!=='passed'?'CircleAlert':option?.[3]]||lucide.icons.Terminal))
   const caption=actElement(head,'div','diffCaption')
   actElement(caption,'b','',title)
   if(hint)actElement(caption,'small','',hint)
   if(action){
-    const button=actElement(caption,'button','commandHint',cmd==='/files'?'在本机查找文件夹 →':'在项目中查找文件 →')
+    const button=actElement(caption,'button','commandHint',cmd==='/verify'?'填入命令重试 →':cmd==='/files'?'在本机查找文件夹 →':'在项目中查找文件 →')
     button.title=action
     button.onclick=()=>{
       const input=$('input')
@@ -128,8 +137,8 @@ function setupCommands(){
   let choices=[],selected=0,previous
   function close(){
     if(menu.matches(':popover-open'))menu.hidePopover()
-    input.setAttribute('aria-expanded','false')
-    input.removeAttribute('aria-activedescendant')
+    if(input.getAttribute('aria-expanded')!=='false')input.setAttribute('aria-expanded','false')
+    if(input.hasAttribute('aria-activedescendant'))input.removeAttribute('aria-activedescendant')
     previous=null
   }
   function place(){

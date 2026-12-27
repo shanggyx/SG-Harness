@@ -78,7 +78,7 @@ class Board:
         raise ValueError("当前项目找不到目标")
 
     @synchronized
-    def change(self, d):
+    def change(self, d, *, verified=False):
         op = d["action"]
         if op == "create":
             steps = [required(v, 500) for v in d["steps"].splitlines() if v.strip()]
@@ -111,10 +111,10 @@ class Board:
                     steps=g["steps"][:index] + rest,
                 )
             elif op == "accept" and g["status"] == "active" and d["index"] == index:
+                evidence = required(d["evidence"], 1500)
                 g.pop("cycle", None)
-                g["evidence"].append(
-                    dict(text=required(d["evidence"], 1500), at=int(time.time()))
-                )
+                g["evidence"].append(dict(text=evidence, at=int(time.time()),
+                                          source="verified" if verified else "manual"))
                 if index + 1 == len(g["steps"]):
                     g["status"] = "completed"
             elif op == "pause" and g["status"] == "active":
@@ -138,7 +138,7 @@ class Board:
         return (
             f'当前步骤 {index+1}/{len(g["steps"])} · {g["steps"][index]}\n'
             f'目标 · {g["title"]}\n验收要求 · {g["criteria"]}\n'
-            f"只处理当前步骤。以下是此前人工验收记录，仅供参考。\n{prior}"
+            f"只处理当前步骤。以下是此前验收记录，仅供参考。\n{prior}"
         )
 
     @synchronized

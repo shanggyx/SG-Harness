@@ -78,6 +78,18 @@ function referenceContext(row,prompt){
     ' 处，未核实 '+(refs.length-missing-found)+' 处。同名候选 '+candidates+' 个，均未确认是原文件。未修改任何配置。'
   return {user,assistant}
 }
+// Preview only. Sending and the context inspector always use the complete planner.
+function historyPreview(row,key,prompt,plan){
+  if(!key||row?.projectKey!==key||row.noHistory||!row.journal?.length)return ''
+  const deferred=' · 发送时计算历史用量'
+  if(row.journal.length>48||prompt.length>4096)return deferred
+  let size=0
+  for(const entry of row.journal){
+    size+=(entry.user?.length||0)+(entry.assistant?.length||0)
+    if(size>32768)return deferred
+  }
+  return ' · 历史约 '+plan(prompt,row).used.toLocaleString()+' Token'
+}
 function contextPlan(row,key,prompt='',options={}){
   const budget=[4096,12288,24576].includes(options.budget)?options.budget:12288
   const result={budget,used:0,raw:0,total:0,recent:0,compressed:0,matched:[],summary:'',messages:[],details:[],pinned:0,excluded:0,blocked:false}
@@ -223,7 +235,7 @@ function chatHistory(row,key,prompt='',options={}){
   if(plan.blocked)throw Error('固定内容超出预算')
   return plan.messages
 }
-if(typeof module!=='undefined')module.exports={chatHistory,contextPlan,eligibleTurns,tokenEstimate}
+if(typeof module!=='undefined')module.exports={chatHistory,historyPreview,contextPlan,eligibleTurns,tokenEstimate}
 
 // A display page is a suffix of the journal. A cutoff uses turn IDs, never
 // a message count (activities and multiple replies share one turn).

@@ -476,6 +476,81 @@ def run_bash(command: str, timeout: int = 120) -> str:
     return (exit_prefix + output) if output else f"(no output, exit_code={rc})"
 
 
+def test_summary(output: str) -> tuple[int, int, int] | None:
+    """Recognize runner summaries, never individual test names or arbitrary 'skipped' logs."""
+    plain = re.sub(r"\x1b\[[0-9;]*[a-zA-Z]", "", output).replace("\r", "")
+    counts = []
+    for m in re.finditer(
+        r"^(ℹ|#) tests (\d+)\n\1 suites \d+\n\1 pass (\d+)\n\1 fail (\d+)"
+        r"(?:\n\1 cancelled (\d+))?(?:\n\1 skipped (\d+))?(?:\n\1 todo (\d+))?$", plain, re.M
+    ):
+        _, n, passed, failed, cancelled, skipped, todo = m.groups("0")
+        bad = int(failed) + int(cancelled)
+        counts.append((int(passed), bad, max(int(n)-int(passed)-bad, int(skipped)+int(todo), 0)))
+    for m in re.finditer(
+        r"^Ran (\d+) tests? in [0-9.]+s?\s*\n(?:OK(?: \(([^)\n]+)\))?|NO TESTS RAN|FAILED(?: \([^\n]+\))?)\s*$", plain, re.M
+    ):
+        skip = sum(int(n) for n in re.findall(r"(?:skipped|expected failures)=(\d+)", m[2] or ""))
+        bad = int("FAILED" in m[0])
+        counts.append((max(0, int(m[1])-skip-bad), bad, skip))
+    for m in re.finditer(
+        r"^[= ]*((?:\d+ (?:passed|failed|skipped|xfailed|xpassed|deselected|warnings?|errors?|rerun)(?:, )?)+|no tests ran)"
+        r" in [0-9.]+s(?: \([0-9:]+\))?[= ]*$", plain, re.M | re.I
+    ):
+        totals = {k.lower():int(n) for n,k in re.findall(r"(\d+) (\w+)", m[1])}
+        counts.append((totals.get("passed", 0), sum(totals.get(k, 0) for k in ("failed","error","errors")),
+                       sum(totals.get(k, 0) for k in ("skipped","xfailed","xpassed","deselected"))))
+    for m in re.finditer(r"^test result: (?:ok|FAILED)\. (\d+) passed; (\d+) failed; (\d+) ignored;", plain, re.M):
+        counts.append(tuple(map(int, m.groups())))
+    for m in re.finditer(r"^Tests: +([^\n]+), \d+ total\s*$", plain, re.M):
+        tally = {k:int(n) for n,k in re.findall(r"(\d+) (passed|skipped|failed|todo)", m[1])}
+        counts.append((tally.get("passed",0), tally.get("failed",0), tally.get("skipped",0)+tally.get("todo",0)))
+    if counts:
+        return tuple(map(sum, zip(*counts)))
+    if re.search(r"^(?:No tests found(?:, exiting with code \d+)?|No tests ran)\s*$", plain, re.M | re.I):
+        return (0, 0, 0)
+    return None
+
+
+def _empty_node_passes(output: str, passed: int) -> int:
+    """Node counts a file with no registered tests as one passing subtest.
+
+    A file can also contain valid top-level assertions. Discount only reported
+    JS entries that are demonstrably empty inside the current workspace.
+    """
+    plain = re.sub(r"\x1b\[[0-9;]*[a-zA-Z]", "", output).replace("\r", "")
+    if not re.search(r"^(?:#|ℹ) tests \d+$", plain, re.M):
+        return 0
+    empty = 0
+    trivia = re.compile(r"\A\#![^\n]*|//[^\n]*|/\*[\s\S]*?\*/|[\s;]+")
+    matches = re.finditer(
+        r"^(?:[✔✓] |ok \d+ - )(.{1,384}?\.[mc]?[jt]s)(?: \([\d.]+(?:ms|s)\))?$", plain, re.M | re.I
+    )
+    for i, match in enumerate(matches):
+        if empty >= passed or i >= 256:
+            break
+        name = match[1].replace("\\", "/").removeprefix("./")
+        if any(p in {"", ".", ".."} or ":" in p for p in name.split("/")):
+            continue
+        try:
+            file = _resolve(name)
+            if not file.is_file() or file.stat().st_size > 65536:
+                continue
+            with file.open("rb") as stream:
+                raw = stream.read(65537)
+            if len(raw) > 65536:
+                continue
+            body = raw.decode("utf-8-sig")
+        except (OSError, RuntimeError, ValueError):
+            continue
+        pos = 0
+        while item := trivia.match(body, pos):
+            pos = item.end()
+        if pos == len(body):
+            empty += 1
+    return empty
+
+
 def quick_verify(
     commands: list[str] | None = None,
     url: str | None = None,
@@ -484,6 +559,7 @@ def quick_verify(
     start_command: str | None = None,
     port: int = 5173,
     timeout: int = 120,
+    *, require_tests: bool = False,
 ) -> str:
     """
     Tight inner-loop deterministic verifier for the Builder:
@@ -496,6 +572,10 @@ def quick_verify(
     all_passed = True
 
     for cmd in (commands or []):
+        if not isinstance(cmd, str) or not cmd.strip():
+            incomplete = True
+            report.append("[INCOMPLETE] 请填写验收命令。")
+            continue
         is_safe, reason = check_command_safety(cmd)
         if not is_safe:
             report.append(f"[FAIL] {cmd} -> {reason}")
@@ -505,12 +585,28 @@ def quick_verify(
         if rc is None:
             cleanup = "Process tree killed." if killed else "Process tree cleanup could not be verified."
             output = f"Timed out after {timeout}s. {cleanup}\n{output}"
-        status = "PASS" if rc == 0 else "FAIL"
-        if rc != 0:
+        totals = test_summary(output) if rc == 0 or require_tests else None
+        if totals and totals[0] and rc == 0:
+            blank = _empty_node_passes(output, totals[0])
+            if blank:
+                totals = (totals[0]-blank, totals[1], totals[2]+blank)
+                report.append(f"已排除 {blank} 个空白或只有注释的 Node 测试入口。")
+        failed = rc != 0 or bool(totals and totals[1])
+        empty = not failed and ((totals is not None and not totals[0]) or
+                                (totals is None and require_tests))
+        if failed:
             all_passed = False
+        elif empty:
+            incomplete = True
+        status = "FAIL" if failed else "INCOMPLETE" if empty else "PASS"
         tail = output[-1000:]
         report.append(f"[{status}] (exit={rc if rc is not None else 'timeout'}) `$ {cmd}`")
-        if rc != 0 and tail:
+        if totals is not None:
+            report.append(f"通过 {totals[0]} · 失败 {totals[1]} · 跳过或待实现 {totals[2]}")
+        if empty:
+            report.append("未执行有效测试，请检查筛选条件和跳过项。" if totals is not None
+                          else "没有可核对的测试统计，请查看命令输出。")
+        if (failed or empty) and tail:
             report.append(f"  tail: {tail}")
 
     if url and dom_selector:

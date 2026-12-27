@@ -126,7 +126,8 @@ $('autoUpdate').checked=prefs.autoUpdate!==false
 $('autoUpdate').onchange=()=>{
   prefs.autoUpdate=$('autoUpdate').checked
   rememberPrefs()
-  if(prefs.autoUpdate)checkBuild()
+  if(!prefs.autoUpdate)$('updateStatus').textContent='已关闭自动检查，可随时手动检查'
+  updateSchedule.start()
 }
 async function checkBuild(manual=false){
   if(sgChecking||sgInstalling||(!manual&&(!ready||!$('autoUpdate').checked)))return
@@ -144,14 +145,14 @@ async function checkBuild(manual=false){
     $('updateStatus').textContent=offeredVersion?'可升级至 v'+offeredVersion+' · '+(sgOffer.incremental?'增量更新':'完整更新')+' · '+sizeUpdate(sgOffer.bytes)+(sgOffer.incremental?'，节省 '+(100*(1-sgOffer.bytes/sgOffer.fullBytes)).toFixed(2)+'%':''):'已是最新版本 · '+new Date().toLocaleString()
     $('installUpdate').hidden=!offeredVersion
     $('releaseTag').textContent=offeredVersion?'有新版本':'v'+harnessReleases[0].version
-    if(offeredVersion&&!manual)toast('SG Harness v'+offeredVersion+' 已发布，可在更新日志中安装')
+    // The release tag signals an available build without covering the workspace.
     return true
   }catch(e){
     $('updateStatus').textContent='检查失败，可稍后重试。'+e.message.split('Error: ').at(-1).slice(0,150)
     return false
   }finally{sgChecking=$('checkUpdate').disabled=false}
 }
-$('checkUpdate').onclick=()=>checkBuild(true)
+$('checkUpdate').onclick=()=>updateSchedule.manual()
 function sizeUpdate(n){return (n/1048576).toFixed(2)+' MB'}
 $('installUpdate').onclick=()=>applyBuild(!sgOffer?.incremental)
 $('fullUpdate').onclick=()=>applyBuild(true)
@@ -178,11 +179,13 @@ async function applyBuild(full){
     sgInstalling=$('checkUpdate').disabled=$('installUpdate').disabled=false
   }
 }
-async function autoCheckBuild(){
-  const success=await checkBuild()
-  setTimeout(autoCheckBuild,success?12*3600000:30*60000)
-}
-if(!profile.smoke)setTimeout(autoCheckBuild,12000)
+const updateSchedule=createUpdateSchedule({
+  check:checkBuild,
+  enabled:()=>!profile.smoke&&$('autoUpdate').checked,
+  ready:()=>ready&&!sgInstalling,
+  waiting:auto=>{$('updateStatus').textContent=auto?'当前离线，联网后自动检查':'当前离线，请联网后重试'}
+})
+updateSchedule.start(3500)
 
 function notesFor(row){return noteLearning.context(prefs,row)}
 function showLearnedNotes(){

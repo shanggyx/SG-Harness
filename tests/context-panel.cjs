@@ -1,6 +1,6 @@
 'use strict'
 const assert=require('node:assert/strict')
-const {contextPlan,chatHistory}=require('../desktop/turns.js')
+const {contextPlan,chatHistory,historyPreview}=require('../desktop/turns.js')
 const row={projectKey:'test',journal:Array.from({length:120},(_,i)=>({
   user:'第 '+i+' 轮：保持 '+i+'.json 不变',assistant:'完成检查 '.repeat(50)+i
 }))}
@@ -49,3 +49,13 @@ assert.equal(packet.used,packet.raw)
 assert.equal(packet.messages.length,3)
 assert.equal(packet.details[2].kind,'pin')
 assert(!JSON.stringify(packet.messages).includes('hidden'))
+
+const unexpected=()=>assert.fail('typing rebuilt the full history plan')
+assert.equal(historyPreview(short,'other','text',unexpected),'')
+assert.equal(historyPreview({...short,noHistory:true},'s','text',unexpected),'')
+assert.equal(historyPreview(short,'s','',(_,v)=>contextPlan(v,'s')),' · 历史约 '+packet.used.toLocaleString()+' Token')
+assert.match(historyPreview(row,'test','请继续',unexpected),/发送时/)
+assert.match(historyPreview(short,'s','x'.repeat(4097),unexpected),/发送时/)
+assert.match(historyPreview({projectKey:'s',journal:[{user:'z',assistant:'x'.repeat(33000)}]},'s','简述',unexpected),/发送时/)
+assert(contextPlan(row,'test','请继续').used>0)
+console.log('PASS bounded draft preview, full send context and isolation')

@@ -18,6 +18,7 @@ from pathlib import Path
 from typing import Any, Literal
 
 import config
+from checkpoint import read_json_snapshot, write_json
 
 
 VerdictType = Literal["APPROVED", "NEEDS_REVISION"]
@@ -176,18 +177,21 @@ class MessageBus:
         self.state_path = self.meta_dir / "state.json"
         self._lock = threading.Lock()
         self.meta_dir.mkdir(parents=True, exist_ok=True)
-        if not self.state_path.exists():
+        try:
+            self.state_path.stat()
+        except FileNotFoundError:
             self._write_state({"version": 0, "artifacts": {}, "contracts": {}, "verdicts": {}, "evals": {}})
 
     def _read_state(self) -> dict[str, Any]:
-        if not self.state_path.exists():
+        try:
+            return read_json_snapshot(self.state_path)
+        except FileNotFoundError:
             return {"version": 0, "artifacts": {}, "contracts": {}, "verdicts": {}, "evals": {}}
-        return json.loads(self.state_path.read_text(encoding="utf-8"))
 
     def _write_state(self, state: dict[str, Any]) -> None:
-        tmp = self.state_path.with_suffix(".tmp")
-        tmp.write_text(json.dumps(state, ensure_ascii=False, indent=2), encoding="utf-8")
-        tmp.replace(self.state_path)
+        # Unique temporary files and the same Windows replacement handling as
+        # checkpoints. The live board still flushes on close, without an fsync.
+        write_json(self.state_path, state, sync=False, indent=2)
 
     def publish(self, event_type: str, sender: str, payload: dict[str, Any]) -> dict[str, Any]:
         event = {

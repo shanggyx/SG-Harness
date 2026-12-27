@@ -67,6 +67,28 @@ class DesktopTest(unittest.TestCase):
             data=dict(provider="offline",prompt="/run echo nope",permission="readonly")
             self.rt.execute(data,plan_for(data))
 
+    def test_verify_command_requires_permission_and_recognized_tests(self):
+        data=dict(provider="offline", prompt="/verify node --test", permission="readonly")
+        with patch.object(self.rt,"request_approval",return_value=False) as ask, patch("tools._run_command") as run:
+            with self.assertRaises(ValueError):
+                self.rt.execute(data,plan_for(data))
+            ask.assert_not_called()
+            data["permission"]="default"
+            with self.assertRaises(ValueError):
+                self.rt.execute(data,plan_for(data))
+            run.assert_not_called()
+            ask.return_value=True
+            for output,status in [
+                ("ok","completed_needs_human"),
+                ("# tests 2\n# suites 0\n# pass 0\n# fail 0","completed_needs_human"),
+                ("# tests 2\n# suites 0\n# pass 2\n# fail 0","completed_passed"),
+                ("# tests 2\n# suites 0\n# pass 1\n# fail 1","completed_failed_acceptance")
+            ]:
+                run.return_value=(0,output,False)
+                with patch("desk.send"):
+                    self.assertEqual(self.rt.execute(data,plan_for(data)),status)
+            self.assertEqual(ask.call_count,5)
+
     def test_cli_modes(self):
         with patch("connections.locate",return_value=("codex.exe","codex")):
             self.assertIn("read-only",connections.command("codex",True))

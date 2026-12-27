@@ -646,6 +646,7 @@ class Studio(TestCase):
             with patch.object(self.app,"execute",side_effect=fake) as fn:
                 self.app.dispatch(t,plan_for(t))
                 self.assertEqual(fn.call_count,count)
+                self.assertEqual(self.app.last_answer,"handoff")
                 stage=self.app.board.data["jobs"][0]["stages"][0]
                 self.assertEqual(bool(stage.get("review_skipped")),adaptive and first=="completed_passed")
 
@@ -759,6 +760,27 @@ class Studio(TestCase):
             self.assertEqual(self.app.run_goal(task, 1, plan_for),"completed_passed")
             self.assertIn("checked 3 tests",seen[2])
             self.assertEqual(self.app.board.goal(g["id"])["status"],"completed")
+
+    def test_verified_goal_requires_nonempty_redacted_handoff(self):
+        g, task = self.make_cycle()
+        for line in ("GOAL_DONE:", "GOAL_DONE:  ", "GOAL_DONE: token=not-a-test", "GOAL_DONE: N/A"):
+            def reply(data, plan):
+                self.app.emit("agent.message", dict(content=line))
+                return "completed_passed"
+            with patch.object(self.app, "execute", side_effect=reply):
+                self.assertEqual(self.app.run_goal(task,1,plan_for), "paused")
+            self.assertFalse(g["evidence"])
+            self.assertNotIn("not-a-test", g["cycle"]["summary"])
+            self.app.board.change(dict(action="resume",goal=g["id"]))
+        def verified(data,plan):
+            self.app.emit("agent.message", dict(content="GOAL_DONE：task.test.cjs 通过 2 项"))
+            return "completed_passed"
+        with patch.object(self.app,"execute",side_effect=verified):
+            self.assertEqual(self.app.run_goal(task,1,plan_for),"completed_passed")
+        saved=Board(self.home,self.ws).goal(g["id"])
+        self.assertEqual(saved["status"], "completed")
+        self.assertEqual(saved["evidence"][0]["source"], "verified")
+        self.assertIn("通过 2 项",saved["evidence"][0]["text"])
 
     def test_goal_stall_pause_and_interrupted_reopen(self):
         g,task = self.make_cycle()

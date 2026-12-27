@@ -16,6 +16,8 @@
 <link rel="stylesheet" href="decisions.css">
 <script src="gallery.js" defer></script>
 <script src="assist.js" defer></script>
+<link rel="stylesheet" href="disk-analysis.css">
+<script src="disk-analysis.js" defer></script>
 </head>
 <body class="starting opening">
 <section id="lockScreen"></section>
@@ -76,7 +78,7 @@
 <dialog id="queueDialog">
 <form id="queueForm">
   <div class="row"><h3 id="queueTitle">编辑待发消息</h3><div class="grow"></div><button type="button" class="close" aria-label="关闭"><i data-lucide="x"></i></button></div>
-  <textarea id="queueText" placeholder="要执行的任务，例如检查项目测试并汇总失败原因" rows="4" maxlength="50000" aria-label="任务内容"></textarea>
+  <textarea id="queueText" spellcheck="false" placeholder="要执行的任务，例如检查项目测试并汇总失败原因" rows="4" maxlength="50000" aria-label="任务内容"></textarea>
   <div class="taskRule">
     <label>重复方式<select id="taskUnit">
       <option value="">仅一次</option><option value="minute">按分钟</option><option value="hour">按小时</option>
@@ -103,7 +105,7 @@
     <button id="gateC" type="button"><kbd>C</kbd><span><strong></strong><small></small></span></button>
     <button id="gateD" type="button"><kbd>D</kbd><span><strong></strong><small></small></span></button>
   </div>
-  <div class="gateFooter"><textarea id="gateAnswer" aria-label="自定义回答" placeholder="或填写你的回答…" rows="1" maxlength="1500"></textarea><button id="gateCommit" class="primary" disabled>提交回答</button></div>
+  <div class="gateFooter"><textarea id="gateAnswer" spellcheck="false" aria-label="自定义回答" placeholder="或填写你的回答…" rows="1" maxlength="1500"></textarea><button id="gateCommit" class="primary" disabled>提交回答</button></div>
   <div id="gateHint" role="status"></div>
 </dialog>
 <div class="composer">
@@ -116,8 +118,8 @@
   <button id="mdPreviewToggle" aria-pressed="true" aria-controls="mdPreview" title="切换实时预览"><i data-lucide="columns-2"></i>预览</button>
 </div>
 <div id="mdEditor">
-  <div id="refInput" hidden contenteditable="plaintext-only" role="textbox" aria-multiline="true" aria-label="消息，包含会话引用"></div>
-  <textarea id="input" aria-controls="cmdList" aria-autocomplete="list" aria-expanded="false" rows="3" aria-label="消息，支持 Markdown" placeholder="描述任务，或输入 / 查看本地命令…"></textarea>
+  <div id="refInput" spellcheck="false" hidden contenteditable="plaintext-only" role="textbox" aria-multiline="true" aria-label="消息，包含会话引用"></div>
+  <textarea id="input" spellcheck="false" aria-controls="cmdList" aria-autocomplete="list" aria-expanded="false" rows="3" aria-label="消息，支持 Markdown" placeholder="描述任务，或输入 / 查看本地命令…"></textarea>
   <section id="mdPreview" aria-label="Markdown 实时预览" tabindex="0" class="markdown" hidden></section>
 </div>
 <div class="controls"><button id="attach" aria-label="添加附件" title="添加文件、图片或视频 · 支持拖放与粘贴"><i data-lucide="paperclip"></i></button><button id="mdToggle" title="Markdown 编辑 · Ctrl + Shift + M" aria-label="Markdown 编辑" aria-expanded="false" aria-controls="mdBar">MD</button><button id="models"><i data-lucide="cpu"></i><span id="active">选择模型</span><i data-lucide="chevron-down"></i></button>
@@ -322,6 +324,8 @@
       <label class="prefLine"><span>启动时</span><select id="startupMode"><option value="resume">恢复上次会话</option><option value="default">打开默认工作区</option></select></label>
       <div class="row"><button id="draftProject" class="outlined">打开默认工作区</button><button id="defaultHere">将当前项目设为默认</button><button id="useDraft">恢复内置默认工作区</button></div>
       <details><summary>当前工作区</summary><p id="activePath"></p></details>
+      <div class="pathHead"><h3>磁盘空间</h3><button type="button" class="outlined" data-disk-open>磁盘分析</button></div>
+      <p>扫描文件夹或打开 WinDirStat 快照，查看占用空间较大的文件和目录。</p>
       <div class="pathHead"><h3>存储区</h3><button id="chooseStorage" class="outlined">更改存储区</button></div>
       <p id="dataPaths"></p><p id="locationNote"></p><button id="cancelStorage" hidden>取消迁移</button>
       <div class="pathHead"><h3>附件库</h3><span id="assetUsage"></span></div>
@@ -333,7 +337,7 @@
           <p id="updateStatus" role="status">通过 GitHub Releases 获取稳定版本</p>
           <progress id="updateProgress" max="100" hidden></progress><button id="pauseUpdate" hidden>暂停下载</button>
           <div class="row"><label class="grow"><input id="autoUpdate" role="switch" type="checkbox" checked> 自动检查更新</label><button id="fullUpdate" hidden>完整安装</button><button id="installUpdate" class="primary" hidden>安装更新</button></div>
-        </div><div id="releaseList"></div></section>
+        <p>启动后及每 6 小时检查一次，离线时顺延至恢复联网。安装前需确认。</p></div><div id="releaseList"></div></section>
     <section data-pane="models" hidden><form id="options">
 <label>连接方式<select id="provider"></select></label>
 <label id="routerChoice">执行账号<select id="routerPin"><option value="auto">自动委派</option></select></label>

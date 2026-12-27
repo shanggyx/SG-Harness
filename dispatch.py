@@ -238,24 +238,33 @@ class Dispatch:
                 if not text:
                     return pause("未收到交接信息，已暂停")
                 line = text.splitlines()[-1].strip()
-                summary = (line if line.startswith(("NEXT:", "GOAL_DONE:", "BLOCKED:")) else text)[-1200:]
+                handoff = re.fullmatch(r"(NEXT|GOAL_DONE|BLOCKED)\s*[:：]\s*(.*)", line)
+                marker = handoff[1] if handoff else ""
+                summary = handoff[2] if handoff else text
                 for key in self.pool.keys.values():
                     if key:
                         summary = summary.replace(key, "***")
                 summary = re.sub(r"(?i)(?:sk-[\w-]{10,}|bearer\s+\S+)", "[已隐藏]", summary)
                 summary = re.sub(r"(?i)(?:api[_-]?key|password|token)\s*[:=]\s*\S+|https?://\S+", "[已隐藏]", summary)
+                # Redact before clipping so truncated values never become evidence.
+                meaningful = re.sub(r"[\W_]+", "", summary.replace("[已隐藏]", ""))
+                evidence = summary.strip()[:1150]
+                summary = (marker + ": " + evidence) if marker else summary[-1200:]
                 cycle["summary"] = summary
                 if self.board.data["jobs"] and self.board.data["jobs"][0].get("goal")==g["id"]:
                     self.board.data["jobs"][0]["handoff"] = summary[:500]
                 self.board.save()
-                if line.startswith("GOAL_DONE:") and status == "completed_passed":
-                    self.board.change(dict(action="accept", goal=g["id"], index=step, evidence=summary))
+                if marker == "GOAL_DONE" and (not meaningful or meaningful.lower() in
+                        {"none", "null", "na", "todo", "done", "ok", "无", "略", "待补充", "完成", "已完成", "验收证据"}):
+                    return pause("缺少可核对的验收证据，请补充测试结果或人工验收")
+                if marker == "GOAL_DONE" and status == "completed_passed":
+                    self.board.change(dict(action="accept", goal=g["id"], index=step, evidence=evidence), verified=True)
                     self.emit("goal.progress", dict(cycle, title=g["title"], goal=g["id"],
                                                     state="accepted", note="当前里程碑已通过验收"))
                     return status
-                if line.startswith("GOAL_DONE:"):
+                if marker == "GOAL_DONE":
                     return pause("模型报告完成，等待人工核对验收证据")
-                if line.startswith("BLOCKED:") or previous == summary:
+                if marker == "BLOCKED" or previous == summary or (marker == "NEXT" and not meaningful):
                     return pause("需要用户决定或进展重复，已暂停")
                 if i+1 < rounds and self._stop_event.wait(0.5):
                     return pause("已停止，可继续迭代")
@@ -360,7 +369,7 @@ class Dispatch:
                 if (routed and task.get("adaptive") and status == "completed_passed"
                         and step["role"] in ("build","small") and stages[-1]["role"] == "review"):
                     self.stage["review_skipped"] = "acceptance_passed"
-                    self.emit("agent.message", {"content":"实施阶段已通过验收，按需策略跳过复核。"})
+                    # This is stage metadata. A synthetic reply overwrites last_answer and the journal.
                     break
                 if len(stages) > 1 and not self.last_answer.strip():
                     raise ValueError("阶段没有返回可交接的内容，已停止")

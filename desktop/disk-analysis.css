@@ -1,0 +1,92 @@
+/* Scope the independent viewer so preferences, login and the window caption stay intact. */
+#diskAnalysis{
+  --da-paper:#fff;--da-ink:#242726;--da-dim:#62696c;--da-line:#e3e6e5;
+  --da-base:#f6f7f7;--da-accent:#1d675d;--da-focus:#166a8b;
+  width:min(888px,94vw);max-width:none;max-height:min(812px,91vh);padding:0;overflow:hidden;
+  border:1px solid var(--da-line);border-radius:19px;box-shadow:0 18px 74px #11191e30;
+  background:var(--da-paper);color:var(--da-ink);font:14px/1.5 "Segoe UI","Microsoft YaHei UI",sans-serif;
+  text-align:left;user-select:none;-webkit-app-region:no-drag;overscroll-behavior:contain
+}
+:root[data-palette=dark] #diskAnalysis{--da-paper:#242729;--da-ink:#f4f4f4;--da-dim:#bac1c5;--da-base:#303537;--da-line:#43494d;--da-accent:#9fe3cf;--da-focus:#81c4ee}
+#diskAnalysis[open]{display:flex;flex-direction:column}
+#diskAnalysis [hidden]{display:none!important}
+#diskAnalysis::backdrop{background:#1a242840;backdrop-filter:blur(2px)}
+#diskAnalysis :is(h2,h3,p){margin:0;color:inherit;line-height:1.55}
+#diskAnalysis :is(button,input,select){font:inherit;color:inherit;box-sizing:border-box;min-width:0;min-height:32px;border:1px solid transparent;border-radius:8px;background:none;box-shadow:none;line-height:1.4;margin:0;padding:6px 10px}
+#diskAnalysis :is(input,select){border-color:var(--da-line);background:var(--da-paper)}
+#diskAnalysis :is(button,select):enabled{cursor:pointer}
+#diskAnalysis button{display:inline-flex;align-items:center;gap:7px;justify-content:center;white-space:nowrap}
+#diskAnalysis button:enabled:hover{background:var(--da-base)}
+#diskAnalysis button:disabled{opacity:.44;cursor:default}
+#diskAnalysis :is(button,select,input):focus-visible{outline:2px solid var(--da-focus);outline-offset:-2px}
+#diskAnalysis svg{height:17px;width:17px;flex-shrink:0;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round;pointer-events:none}
+#diskAnalysis :is(.da-head,.da-footer,.da-stats,.da-meta,.da-summary,.da-working,.da-pager,h2){display:flex;align-items:center;gap:10px}
+#diskAnalysis .da-head{padding:15px 20px 15px 25px;flex:none;border-bottom:1px solid var(--da-line)}
+#diskAnalysis h2{font-size:18px;letter-spacing:-.2px;font-weight:650;margin-right:auto;white-space:nowrap}
+#diskAnalysis h2 svg{height:21px;width:21px;color:var(--da-accent)}
+#diskAnalysis button.da-import{border-color:var(--da-line)}
+#diskAnalysis button.da-scan{background:var(--da-ink);color:var(--da-paper);padding:8px 16px}
+#diskAnalysis button.da-scan:enabled:hover{background:var(--da-ink);filter:opacity(.84)}
+#diskAnalysis button.da-exit{padding:7px;margin-left:3px}
+#diskAnalysis .da-exit svg{width:19px;height:19px}
+#diskAnalysis .da-body{padding:20px 25px;overflow:auto;overscroll-behavior:contain;min-height:0;scrollbar-gutter:stable both-edges}
+#diskAnalysis .da-initial{max-width:630px;margin:18px auto 24px}
+#diskAnalysis .da-intro strong{font-size:22px;letter-spacing:-.5px}
+#diskAnalysis .da-intro p{max-width:540px;color:var(--da-dim);margin:9px 0;font-size:14px}
+#diskAnalysis h3{font-size:13px;color:var(--da-dim);margin:25px 0 9px}
+#diskAnalysis .da-saved{display:grid;gap:8px}
+#diskAnalysis .da-snapshot{display:flex;width:100%;padding:15px;border:1px solid var(--da-line);justify-content:start}
+#diskAnalysis .da-snapshot b{overflow:hidden;text-overflow:ellipsis}
+#diskAnalysis .da-snapshot time{margin-left:auto;font-size:13px;color:var(--da-dim)}
+#diskAnalysis .da-working{max-width:600px;margin:36px auto 12px}
+#diskAnalysis .da-working progress{flex:1;height:8px;accent-color:var(--da-accent)}
+#diskAnalysis .da-alert:not(:empty){display:flex;align-items:center;gap:8px;overflow-wrap:anywhere;color:var(--da-accent);font-size:13px;padding:10px 14px;margin-bottom:12px;border-radius:10px;background:var(--da-base)}
+#diskAnalysis .da-alert input{flex:1;user-select:text;min-width:0}
+#diskAnalysis .da-up{padding:7px}
+#diskAnalysis .da-nav{display:flex;align-items:center;min-width:0;flex:1;overflow:auto;scrollbar-width:thin}
+#diskAnalysis .da-nav button{flex-shrink:0;display:block;max-width:min(340px,48vw);padding:5px 8px;text-overflow:ellipsis;overflow:hidden}
+#diskAnalysis .da-nav svg{width:12px;height:12px;color:var(--da-dim)}
+#diskAnalysis .da-nav button[aria-current]{font-weight:650}
+#diskAnalysis .da-summary select{padding:6px 8px;width:auto;font-size:13px;flex-shrink:0}
+#diskAnalysis .da-stats{font-size:13px;color:var(--da-dim);margin:10px 0 12px;flex-wrap:wrap;gap:5px 13px}
+#diskAnalysis .da-stats strong{font:650 24px/1.35 "Segoe UI",sans-serif;letter-spacing:-.6px;color:var(--da-ink);white-space:nowrap}
+#diskAnalysis .da-stats time{margin-left:auto}
+#diskAnalysis .da-plot{position:relative;height:clamp(120px,21vh,190px);border-radius:12px;overflow:hidden;width:100%;isolation:isolate}
+#diskAnalysis [data-tint="0"]{--block:#225f5b}
+#diskAnalysis [data-tint="1"]{--block:#48668f}
+#diskAnalysis [data-tint="2"]{--block:#87553c}
+#diskAnalysis [data-tint="3"]{--block:#71608c}
+#diskAnalysis [data-tint="4"]{--block:#50693d}
+#diskAnalysis [data-tint="5"]{--block:#8c4758}
+#diskAnalysis .da-plot .da-tile{box-sizing:border-box;min-height:0;min-width:0;overflow:hidden;position:absolute;display:flex;flex-direction:column;align-items:stretch;gap:2px;justify-content:center;line-height:1.4;padding:0;border:1px solid var(--da-paper);border-radius:6px;background:var(--block);color:white;text-align:left;font-size:13px}
+#diskAnalysis .da-plot .da-tile:enabled:hover{background:var(--block);filter:brightness(1.15)}
+#diskAnalysis .da-plot .da-tile:focus-visible{outline:2px solid #fff;outline-offset:-5px}
+#diskAnalysis .da-plot .da-tile :is(span,b){display:block;overflow:hidden;text-overflow:ellipsis;padding:0 10px;white-space:nowrap;font-weight:600}
+#diskAnalysis .da-plot .da-tile span{font-size:12px;font-weight:400}
+#diskAnalysis .da-plot .da-rest{background:var(--da-base);color:var(--da-dim)}
+#diskAnalysis .da-meta{justify-content:space-between;color:var(--da-dim);margin:14px 0 6px;font-size:13px}
+#diskAnalysis .da-meta label{position:relative;display:flex;align-items:center;margin:0;padding:0}
+#diskAnalysis .da-meta input{padding-left:32px;width:200px}
+#diskAnalysis .da-meta svg{position:absolute;left:10px;width:15px}
+#diskAnalysis .da-list{max-height:clamp(145px,29vh,320px);overflow:auto;overscroll-behavior:contain;scrollbar-width:thin}
+#diskAnalysis button.da-item{font-size:13px;width:100%;min-height:40px;display:grid;grid-template-columns:minmax(0,1fr) 20% 57px 99px 15px;align-items:center;text-align:right;gap:12px;border:0;border-top:1px solid var(--da-line);border-radius:0;padding:8px 7px;font-variant-numeric:tabular-nums}
+#diskAnalysis .da-item strong{font-weight:550}
+#diskAnalysis .da-item .da-name{display:block;overflow:hidden;text-overflow:ellipsis;text-align:left}
+#diskAnalysis .da-item svg{color:var(--da-dim);margin-right:8px;vertical-align:middle}
+#diskAnalysis .da-item progress{width:100%;height:5px;border:0;border-radius:5px;overflow:hidden;background:var(--da-base)}
+#diskAnalysis .da-item progress::-webkit-progress-bar{background:var(--da-base)}
+#diskAnalysis .da-item progress::-webkit-progress-value{background:var(--block);border-radius:4px}
+#diskAnalysis .da-pager{justify-content:center;font-size:13px;margin-top:8px}
+#diskAnalysis .da-empty{padding:20px;text-align:center;color:var(--da-dim)}
+#diskAnalysis .da-footer{padding:13px 24px;font-size:12px;color:var(--da-dim);border-top:1px solid var(--da-line);justify-content:space-between;flex:none}
+#diskAnalysis .da-footer button{color:var(--da-ink);border-color:var(--da-line)}
+@media(max-width:650px),(max-height:600px){
+ #diskAnalysis .da-head,#diskAnalysis .da-footer{padding:10px 14px;gap:6px}
+ #diskAnalysis .da-body{padding:14px 10px;scrollbar-gutter:auto}
+ #diskAnalysis .da-item progress{display:none}
+ #diskAnalysis button.da-item{gap:6px;grid-template-columns:minmax(0,1fr) 50px 82px 12px}
+ #diskAnalysis h2{font-size:16px}
+ #diskAnalysis .da-plot{height:120px}
+ #diskAnalysis .da-meta input{max-width:40vw}
+ #diskAnalysis .da-stats time{margin-left:0}
+}
