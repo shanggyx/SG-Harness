@@ -6,7 +6,9 @@ function sidebarModel(rows,state){
   const order=new Set(state.order||[])
   const sorted=rows.filter(r=>!order.has(r.id))
   for(const id of order)if(byId.has(id))sorted.push(byId.get(id))
-  const groups=new Map(rows.map(row=>[row.workspace,[]]))
+  const paths=new Set(rows.map(row=>row.workspace))
+  const manual=new Set((state.projectOrder||[]).filter(p=>paths.has(p)))
+  const groups=new Map([...paths].filter(p=>!manual.has(p)).concat([...manual]).map(p=>[p,[]]))
   for(const row of sorted){
     const path=row.workspace
     groups.get(path).push(row)
@@ -27,7 +29,7 @@ if(typeof module!=='undefined')module.exports={sidebarModel,sidebarMove}
 
 function createChatSidebar(state){
   const list=$('history'),menu=$('chatMenu')
-  for(const key of ['pins','projects','collapsed','order'])state[key]??=[]
+  for(const key of ['pins','projects','collapsed','order','projectOrder'])state[key]??=[]
   const icon=name=>lucide.createElement(lucide.icons[name])
   const el=(parent,tag,cls,text)=>{
     const node=document.createElement(tag)
@@ -56,7 +58,7 @@ function createChatSidebar(state){
   }
   $('recentMode').onclick=()=>{state.grouped=false;commit(true)}
   $('projectMode').onclick=()=>{state.grouped=true;commit(true)}
-  $('resetOrder').onclick=()=>{state.order=[];commit(true);toast('已恢复最近优先')}
+  $('resetOrder').onclick=()=>{state.order=[];state.projectOrder=[];commit(true);toast('已恢复最近优先')}
   async function copyAbsolute(path,row){
     try{
       await call('copyMessage',{text:path+(row?'#sg-harness-'+row.id:'')})
@@ -95,7 +97,7 @@ function createChatSidebar(state){
       refreshReferences()
       for(const key of ['pins','order'])state[key]=state[key].filter(id=>!ids.includes(id))
       if(!rows.some(r=>r.workspace===row.workspace)){
-        for(const key of ['projects','collapsed'])state[key]=state[key].filter(path=>path!==row.workspace)
+        for(const key of ['projects','collapsed','projectOrder'])state[key]=state[key].filter(path=>path!==row.workspace)
       }
       if(active)reset()
       else if(ids.includes(session.parentId))$('backToParent')?.remove()
@@ -142,7 +144,7 @@ function createChatSidebar(state){
     const fragment=document.createDocumentFragment()
     $('recentMode').setAttribute('aria-pressed',String(!state.grouped))
     $('projectMode').setAttribute('aria-pressed',String(!!state.grouped))
-    $('resetOrder').hidden=!state.order.length
+    $('resetOrder').hidden=!state.order.length&&!state.projectOrder.length
     function chats(parent,rows,section){
       const group=el(parent,'div','chatGroup')
       group.dataset.section=section
@@ -215,6 +217,52 @@ function createChatSidebar(state){
       fold.setAttribute('aria-expanded',String(!closed))
       fold.append(icon(closed?'Folder':'FolderOpen'))
       el(fold,'span','folderName',label)
+      const paths=fixed?fixedProjects:allProjects
+      const moveProject=(from,to,after,keyboard=false)=>{
+        const next=sidebarMove(paths,paths,from,to,after)
+        if(!next)return
+        if(fixed)state.projects=next
+        else state.projectOrder=next
+        commit()
+        if(keyboard)list.querySelectorAll('.projectBlock[data-section="'+block.dataset.section+'"] .projectFold')[next.indexOf(from)]?.focus()
+      }
+      block.dataset.section=fixed?'pinned':'all'
+      fold.draggable=paths.length>1
+      fold.title=path+'\n拖动调整项目顺序 · Alt + ↑ / ↓'
+      fold.onkeydown=e=>{
+        if(!e.altKey||!['ArrowUp','ArrowDown'].includes(e.key))return
+        e.preventDefault()
+        const down=e.key==='ArrowDown',other=paths[paths.findIndex(r=>r.id===path)+(down?1:-1)]
+        if(other)moveProject(path,other.id,down,true)
+      }
+      fold.ondragstart=e=>{
+        dragged={id:path,paths}
+        e.dataTransfer.effectAllowed='move'
+        e.dataTransfer.setData('application/x-sg-project','project')
+        block.classList.add('moving')
+      }
+      const valid=()=>dragged?.paths===paths&&dragged.id!==path
+      const after=e=>e.clientY>=head.getBoundingClientRect().top+head.offsetHeight/2
+      block.ondragover=e=>{
+        if(dragged?.paths!==paths)return
+        clearDrag()
+        if(!valid())return
+        e.preventDefault()
+        e.dataTransfer.dropEffect='move'
+        mark=block
+        block.classList.add(after(e)?'insertAfter':'insertBefore')
+      }
+      block.ondragleave=e=>{if(mark===block&&!block.contains(e.relatedTarget))clearDrag()}
+      block.ondrop=e=>{
+        if(!valid())return
+        e.preventDefault()
+        e.stopPropagation()
+        const from=dragged.id
+        clearDrag()
+        dragged=null
+        moveProject(from,path,after(e))
+      }
+      fold.ondragend=()=>{clearDrag();dragged=null;block.classList.remove('moving')}
       const on=state.projects.includes(path)
       btn(head,'projectPin'+(on?' pinned':''),on?'取消置顶项目':'置顶项目',()=>toggle('projects',path,true),on?'PinOff':'Pin')
       const more=btn(head,'projectMore','项目操作 · '+label,()=>options(more,rows[0],true),'Ellipsis')
@@ -223,6 +271,8 @@ function createChatSidebar(state){
     }
     if(pinned.length){caption('置顶会话');chats(fragment,pinned,'pinned')}
     const projects=state.projects.filter(path=>groups.has(path))
+    const allProjects=[...groups.keys()].map(id=>({id}))
+    const fixedProjects=projects.map(id=>({id}))
     if(projects.length){caption('置顶项目');for(const path of projects)folder(path,true)}
     if(!sorted.length)el(fragment,'div','empty','新任务会保存在这里')
     else if(state.grouped){

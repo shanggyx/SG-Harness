@@ -30,7 +30,9 @@ body>nav>:is(.brand,#new,.foot){flex:none}
 #history .projectPin.pinned svg{color:#ba491c}
 #history .projectBlock .chatGroup{margin:2px 0 6px 27px;padding-left:10px;border-left:1px solid #e3dcd2}
 #history .moving{opacity:.4}
-#history .chatRow.insertBefore:before,#history .chatRow.insertAfter:after{content:"";position:absolute;left:3px;right:3px;height:2px;background:#d45521;border-radius:3px;pointer-events:none}
+#history .projectBlock{position:relative}
+#history .projectFold[draggable=true]:active{cursor:grabbing}
+#history :is(.chatRow,.projectBlock).insertBefore:before,#history :is(.chatRow,.projectBlock).insertAfter:after{content:"";position:absolute;left:3px;right:3px;height:2px;background:#d45521;border-radius:3px;pointer-events:none}
 #history .insertBefore:before{top:-2px}
 #history .insertAfter:after{bottom:-2px}
 #chatMenu{position:fixed;inset:auto;margin:0;background:white;padding:5px;border-radius:13px;width:172px;border:1px solid #e6ded5;box-shadow:0 8px 27px #3624161c}
