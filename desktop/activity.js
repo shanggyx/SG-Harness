@@ -476,8 +476,17 @@ function recordActivity(event,d,log=liveActivity,currentRun=current){
     const key='tool:'+d.agent+':'+(d.id||d.tool)
     actRecord(agent+(activityTools[d.tool]||d.tool),[d.tool,d.path,d.is_error?'返回错误':''].filter(Boolean).join(' · '),event==='tool.start'?'live':d.is_error?'error':'ok',key,d.evidence)
   }
-  if(event==='approval.requested')actRecord('等待授权',d.reason,'live','gate:'+d.id)
-  if(event==='approval.resolved')actRecord(d.approved?'已允许执行':d.timed_out?'授权超时':'已拒绝执行','',d.approved?'ok':'error','gate:'+d.id)
+  if(event==='approval.requested'){
+    const ask=d.kind==='question'
+    actRecord(ask?'等待回答':'等待授权',ask?d.title:d.reason,'live','gate:'+d.id)
+  }
+  if(event==='approval.resolved'){
+    if(d.kind==='question'){
+      const title=d.stopped?'已停止回答':d.timed_out?'回答超时':'已回答'
+      const question=log.rows.find(r=>r.key==='gate:'+d.id)?.detail
+      actRecord(title,[question,d.answer].filter(Boolean).join(' · '),d.answer?'ok':'info','gate:'+d.id)
+    }else actRecord(d.approved?'已允许执行':d.timed_out?'授权超时':'已拒绝执行','',d.approved?'ok':'error','gate:'+d.id)
+  }
   if(event==='agent.steered')actRecord('已收到补充要求')
   if(event==='model.unreported'){log.partial=true;actRecord('用量未回报','','info','',{exchange:{agent:d.agent||''}})}
   if(event==='model.usage'){

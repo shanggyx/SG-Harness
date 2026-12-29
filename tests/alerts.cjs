@@ -18,6 +18,9 @@ assert.equal(handle({kind:'reply',id}),false)
 assert.equal(handle({kind:'reply',id:'invalid',covered:true}),false)
 assert.equal(handle({kind:'review',id,covered:true}),true)
 const review=latest
+assert.equal(handle({kind:'question',id,covered:true,answer:'private text'}),true)
+assert.match(latest.opts.title,/等待你回答/)
+assert.doesNotMatch(JSON.stringify(latest.opts),/private text|审批/)
 focused=false
 assert.equal(handle({kind:'reply',id,prompt:'private text'}),true)
 assert.ok(review.closed)

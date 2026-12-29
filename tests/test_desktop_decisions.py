@@ -1,9 +1,10 @@
+import json
 import threading
 import unittest
 import tempfile
 from pathlib import Path
 
-from decisions import DecisionDesk, inventory, choose, question_options
+from decisions import ReplyQuestion, DecisionDesk, inventory, choose, question_options
 from checkpoint import RunPaused
 from run_context import RunContext, bind_run
 import tools
@@ -111,6 +112,38 @@ class TestDecisions(unittest.TestCase):
         def fourth(s,e):
             self.assertTrue(s.decide(e["id"], "custom","第四个","question"))
         self.assertEqual(Stub(fourth).request_input("如何归组？", four)["choice"], "D")
+
+    def test_open_question_never_approves(self):
+        def answer(s, event):
+            self.assertFalse(s.decide(event['id'], 'A', kind='question'))
+            self.assertFalse(s.decide(event['id'], 'custom', '   ', 'question'))
+            self.assertTrue(s.decide(event['id'], 'custom', 'A', 'question'))
+            self.assertFalse(s.decide(event['id'], 'custom', 'again', 'question'))
+        desk = Stub(answer)
+        self.assertEqual(desk.request_input('文件名是什么？'), dict(answer='A', choice='custom', permission=False))
+        self.assertEqual(desk.events[-1][1]['answer'], 'A')
+        self.assertFalse(desk.events[-1][1]['approved'])
+
+    def test_stream_split_at_every_boundary(self):
+        request = ReplyQuestion()
+        intro = '可以。先确认一项。\n'
+        text = intro + request.marker + ' ' + json.dumps(dict(question='用哪种格式？', options=OPTIONS))
+        self.assertEqual(request.parse(text), (intro.strip(), '用哪种格式？', OPTIONS))
+        for chunk in range(1, len(text) + 1):
+            r = ReplyQuestion()
+            r.marker = request.marker
+            self.assertEqual(''.join(r.visible(text[i:i+chunk]) for i in range(0,len(text),chunk)), intro)
+        normal = '[[SG_A]]普通内容\n[参考](url)\n选 A 吗？'
+        self.assertEqual(''.join(request.visible(c) for c in normal), normal)
+
+    def test_no_accidental_prompts(self):
+        request = ReplyQuestion()
+        line = request.marker + ' {"question":"怎么做？"}'
+        for sample in ['你选哪个？', '{"question":"哪一种？"}', '> '+line, line+'\n正文',
+                       '~~~\n'+line+'\n~~~', line+'\n'+line, line+'bad', line.replace('怎么','\u202e'),
+                       line[:-1]+',"command":"x"}', line[:-1]+',"options":[{}]}']:
+            self.assertIsNone(request.parse(sample))
+        self.assertIsNone(ReplyQuestion().parse(line))
 
     def test_inventory(self):
         with tempfile.TemporaryDirectory() as folder:

@@ -119,8 +119,9 @@ class HarnessV3:
         if self.ctx.settings.get("DESKTOP") and ask_user:
             from decisions import QUESTION_SCHEMA, INVENTORY_SCHEMA
             decisions = [QUESTION_SCHEMA, INVENTORY_SCHEMA]
-            static_suffix += ("\nFor a consequential missing choice, call request_user_input with two to four "
-                              "concrete alternatives and their effects. Do not ask if the request is clear. "
+            static_suffix += ("\nWhen the user wants to be asked or a consequential detail is missing, "
+                              "call request_user_input by itself before acting. You may introduce the question in your reply. "
+                              "Omit options for free text or offer 2-4 alternatives with their effects. Never ask for secrets. "
                               "A choice is guidance only, never authorization to execute or change permissions.")
         planner_cfg = profile.planner()
         builder_cfg = profile.builder()

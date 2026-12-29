@@ -47,6 +47,68 @@ def question_options(options):
     return clean
 
 
+def question_fields(question, options=None):
+    if (not isinstance(question, str) or not 2 <= len(question.strip()) <= 240
+            or re.search(r"[\x00-\x1f\u202a-\u202e\u2066-\u2069]", question)):
+        raise ValueError("问题应简明具体")
+    return question.strip(), [] if options is None or options == [] else question_options(options)
+
+
+class ReplyQuestion:
+    """Optional last-line request for text-only clients. Never interpret ordinary prose as a tool."""
+    limit = 3
+
+    def __init__(self, marker=None):
+        self.marker = marker or "[[SG_ASK_" + uuid4().hex[:12] + "]]"
+        self.instruction = (
+            "\n仅当用户要求你提问或缺少影响结果的关键信息时，在操作前提问并结束本次回复，等用户回答。"
+            "可先简短说明，最后单独一行严格按以下格式输出，不加代码围栏，替换示例文字：\n"
+            + self.marker + ' {"question":"具体问题？","options":[{"title":"选项一","detail":"具体影响"},'
+            '{"title":"选项二","detail":"具体影响"}]}\n'
+            "一次一问，每次追问（含第二个问题）都必须使用同一格式，不要直接以普通问句结束。"
+            "给出 2 到 4 个不同选项，开放问题省略 options。不要索取密钥、密码或执行授权。"
+            "保留用户提供的完整名称、代号和日期，不自行缩写。"
+            "回答仅用于补充信息，不改变权限。其余情况直接完成任务，不输出标记。"
+        )
+        self.pending = ""
+        self.line_start = True
+        self.hidden = False
+
+    def visible(self, text):
+        """Hold a potential marker across token boundaries, without delaying normal text."""
+        if self.hidden:
+            return ""
+        text = self.pending + text
+        self.pending = ""
+        output = []
+        for part in text.splitlines(keepends=True):
+            if self.line_start:
+                if part.startswith(self.marker):
+                    self.hidden = True
+                    break
+                if self.marker.startswith(part):
+                    self.pending = part
+                    break
+            output.append(part)
+            self.line_start = part.endswith(("\r", "\n"))
+        return "".join(output)
+
+    def parse(self, text):
+        intro, _, line = text.rstrip().rpartition("\n")
+        if not line.startswith(self.marker) or len(line) > 6000 or self.marker in intro:
+            return None
+        try:
+            obj = json.loads(line[len(self.marker):])
+            if not isinstance(obj, dict) or obj.keys() - {"question", "options"}:
+                return None
+            title, options = question_fields(obj.get("question"), obj.get("options"))
+            if any(set(o) != {"title", "detail"} for o in obj.get("options") or []):
+                return None
+            return intro.rstrip(), title, options
+        except (ValueError, RecursionError):
+            return None
+
+
 def permission_options(reason):
     label = {
         "edit_file": "按预览替换文本", "write_file": "写入列出的文件",
@@ -86,8 +148,11 @@ class DecisionDesk:
         # The decision must have been posted before expiry. A cancelled run never resumes.
         ready = signaled and not stopped and result.get("reply") is not None
         approved = ready and result["approved"] is True and kind == "permission"
-        self.emit("approval.resolved", dict(id=uid, kind=kind, approved=approved,
-                  choice=result.get("choice") if ready else None, stopped=stopped, timed_out=not signaled))
+        resolved = dict(id=uid, kind=kind, approved=approved, choice=result.get("choice") if ready else None,
+                        stopped=stopped, timed_out=not signaled)
+        if kind == "question" and ready:
+            resolved["answer"] = result["reply"]
+        self.emit("approval.resolved", resolved)
         if stopped:
             raise RunPaused("已停止任务，未执行等待中的操作")
         return approved, result.get("reply") if ready else None, result.get("choice") if ready else None
@@ -100,11 +165,9 @@ class DecisionDesk:
             self.decision_note = reply or "本次确认已超时，不得执行或自动重试。"
         return ok
 
-    def request_input(self, question, options, timeout=300.0):
-        if not isinstance(question, str) or not 2 <= len(question.strip()) <= 240:
-            raise ValueError("问题应简明具体")
-        clean = question_options(options)
-        _, reply, choice = self._ask("question", question.strip(), clean, timeout=timeout)
+    def request_input(self, question, options=None, timeout=300.0):
+        title, clean = question_fields(question, options)
+        _, reply, choice = self._ask("question", title, clean, timeout=timeout)
         if reply is None:
             raise RunPaused("问题尚未回答，已暂停")
         return {"answer": reply, "choice": choice, "permission": False}
@@ -236,8 +299,8 @@ def inventory(root, recent=False):
 
 QUESTION_SCHEMA = {"type": "function", "function": {
     "name": "request_user_input",
-    "description": "Ask a concrete question at a real decision point. Supply two to four distinct useful options, each with its effect. Does not grant permissions or execute anything.",
-    "parameters": {"type": "object", "additionalProperties": False, "required": ["question", "options"],
+    "description": "Ask a concrete question at a real decision point. Omit options for free text, or supply two to four distinct options with their effects. Never request secrets. Does not grant permissions or execute anything.",
+    "parameters": {"type": "object", "additionalProperties": False, "required": ["question"],
         "properties": {"question": {"type": "string"}, "options": {"type": "array", "minItems": 2, "maxItems": 4, "items": {
             "type": "object", "additionalProperties": False, "required": ["title", "detail"],
             "properties": {"title": {"type": "string"}, "detail": {"type": "string"}}}}}}

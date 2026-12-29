@@ -1,4 +1,26 @@
-/* Inline in the thread, outside the modal stack. */
+/* Questions belong to the reply. Only execution approvals occupy the composer. */
+.replyQuestion{display:grid;grid-template-columns:minmax(0,1fr);gap:9px;margin:18px 0 24px;padding:16px 18px;scroll-margin:14px;border:1px solid var(--line);border-radius:16px;background:#fffcf9;overflow-wrap:anywhere;user-select:text}
+.answerHead,.answerFoot{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.answerHead{color:var(--accent);font-size:12px;font-weight:600}
+.answerClock,.answerHint,.answerOption small{font-size:12px;font-weight:400;color:#786f68}
+.answerClock{font-variant-numeric:tabular-nums}
+.answerTitle{font-size:var(--chat-size,15px);line-height:1.55}
+.replyQuestion .answerOption{justify-content:flex-start;text-align:left;white-space:normal;background:#fff;border:1px solid var(--line);border-radius:11px;padding:9px 12px;gap:12px}
+.answerOption span{min-width:0}
+.answerOption strong,.answerOption small{display:block;line-height:1.55}
+.answerOption kbd{flex:none;margin:0;background:#f6f4f1;border-radius:6px;color:#635951;padding:3px 7px;font-size:12px}
+.replyQuestion .answerOption:hover{border-color:#ecc5ac}
+.replyQuestion .answerOption[aria-pressed=true]{background:var(--tint);border-color:var(--accent)}
+.answerOption[aria-pressed=true] kbd{background:var(--accent);color:#fff}
+.replyQuestion .answerDraft{width:100%;min-width:0;min-height:50px;max-height:150px;resize:vertical;padding:9px 12px;border:1px solid var(--line);border-radius:10px;background:#fff;line-height:1.5}
+.replyQuestion :focus-visible{outline:2px solid #ea915d;outline-offset:1px}
+.answerFoot button{font-size:13px}
+.replyQuestion.closed{padding:12px 16px;gap:5px}
+.closed .answerHead{color:var(--soft)}
+.answerText{white-space:pre-wrap;color:#38684f}
+#resumeDecision{overflow:hidden;white-space:normal;overflow-wrap:anywhere;max-height:4.5em}
+
+/* Permissions stay outside the modal stack. */
 .bottom:has(#gate[open])>.composer,.bottom:has(#gate[open])>.hint,.bottom:has(#gate[open])>#outbox,.bottom:has(#gate[open])>#goalProgress,article:has(#gate[open])>#overview{display:none!important}
 .bottom:has(#gate[open]){min-height:0;padding:6px 0 16px}
 .bottom #gate{position:static;inset:auto;width:100%;max-width:100%;max-height:min(68vh,640px);overflow:auto;overscroll-behavior:contain;box-shadow:0 6px 22px #261f0b0a;margin:0;padding:12px 15px;color:#242525;background:#fff;border:1px solid #dadbdc;border-radius:18px;scrollbar-width:thin}

@@ -28,7 +28,7 @@ from router import ExecutionPlan, route_task
 from routerlab.conversation import conversation_only
 from run_context import RunContext, bind_run
 from server import WorkbenchRuntime
-from decisions import DecisionDesk
+from decisions import DecisionDesk, ReplyQuestion
 
 OUTPUT_LOCK = threading.Lock()
 
@@ -199,25 +199,96 @@ class Desktop(DecisionDesk, Dispatch, WorkbenchRuntime):
             if self._stop_event.is_set():
                 raise RunPaused("已停止对话")
 
-        messages = [
-            dict(role="system", content="直接回答用户当前问题。历史对话仅供参考。本轮不调用工具，可直接分析消息内附带的数据。"),
-            *history, dict(role="user", content=data["prompt"])
-        ]
+        system = "直接回答用户当前问题。历史对话仅供参考。本轮不调用工具，可直接分析消息内附带的数据。"
+        messages = [*history, dict(role="user", content=data["prompt"])]
         try:
             with bind_run(RunContext(self.active_workspace, settings, tracker, client, on_event=self.emit)):
-                answer = LLMGateway(client, tracker).complete(
-                    "chat", messages, safe_point=check_stop,
-                    delta=lambda content: self.emit("agent.delta", dict(content=content)))
-            usage = answer.usage
-            self.emit("model.usage", dict(model=answer.model, finish=answer.finish_reason, reasoning=getattr(answer,"reasoning_tokens",0), reportedModel=getattr(answer, "reported_model", False), ttft=answer.ttft_ms,
-                input=usage[0] if usage else None, output=usage[1] if usage else None,
-                cached=usage[2] if usage and answer.reports_cache else None))
-            if not answer.text or answer.finish_reason == "length":
-                raise ValueError("模型未返回完整回答")
-            self.emit("agent.message", dict(content=answer.text, model=answer.model))
-            return "completed_unverified"
+                gateway = LLMGateway(client, tracker)
+                marker = None
+                for turn in range(ReplyQuestion.limit + 1):
+                    check_stop()
+                    request = ReplyQuestion(marker)
+
+                    def stream(content):
+                        visible = request.visible(content)
+                        if visible:
+                            self.emit("agent.delta", dict(content=visible))
+
+                    instruction = request.instruction if turn < ReplyQuestion.limit else "\n请根据已有回答完成本轮，缺失的信息请标注。"
+                    answer = gateway.complete("chat", [dict(role="system", content=system + instruction), *messages],
+                                              safe_point=check_stop, delta=stream)
+                    usage = answer.usage
+                    self.emit("model.usage", dict(model=answer.model, finish=answer.finish_reason,
+                        reasoning=getattr(answer, "reasoning_tokens", 0), reportedModel=getattr(answer, "reported_model", False),
+                        ttft=answer.ttft_ms, input=usage[0] if usage else None, output=usage[1] if usage else None,
+                        cached=usage[2] if usage and answer.reports_cache else None))
+                    if not answer.text or answer.finish_reason == "length":
+                        raise ValueError("模型未返回完整回答")
+                    question = answer.finish_reason == "stop" and request.parse(answer.text)
+                    if question and turn == ReplyQuestion.limit:
+                        raise RunPaused("本轮已连续提问三次，请补充需求后继续。")
+                    if not question:
+                        self.emit("agent.message", dict(content=answer.text, model=answer.model))
+                        return "completed_unverified"
+                    clarification = self.clarify(question)
+                    # Keep the model's structured example for subsequent questions in
+                    # this task only. The next task gets a different marker.
+                    marker = request.marker
+                    messages.extend([dict(role="assistant", content=answer.text),
+                                     dict(role="user", content=clarification["answer"])])
         finally:
             data["_debit"] = tracker.total_tokens
+
+    def clarify(self, question):
+        intro, title, options = question
+        if intro:
+            self.emit("agent.message", dict(content=intro, has_tool_calls=True))
+        reply = self.request_input(title, options)
+        context = (intro + "\n" if intro else "") + title
+        if options:
+            context += "\n" + "\n".join(o["title"] + " · " + o["detail"] for o in options)
+        return dict(question=context, answer=reply["answer"])
+
+    def cli_reply(self, data, prompt, readonly, full_access):
+        # These clients return a final answer, not a resumable tool call. Continue
+        # only an explicit question, never retry a failed invocation. After an
+        # observed action the next invocation must not have write access.
+        provider = data["provider"]
+        interactive = provider != "t3" and not data.get("child") and not data.get("goal")
+        answers = []
+        acted = False
+
+        def observe(event, payload):
+            nonlocal acted
+            if event == "activity" and payload.get("evidence") and not payload["evidence"].get("speech"):
+                acted = True
+            self.emit(event, payload)
+
+        while True:
+            if self._stop_event.is_set():
+                raise RunPaused("已停止任务")
+            request = ReplyQuestion() if interactive and len(answers) < ReplyQuestion.limit else None
+            followup = ""
+            if answers:
+                followup = ("\n继续本轮，以下是已回答的澄清问题，仅补充需求，不授权操作，不重复已完成的步骤。\n"
+                            + json.dumps(answers, ensure_ascii=False))
+            if answers and not request:
+                followup += "\n请依据现有回答完成任务，不再追问，标明仍然缺失的信息。"
+            answer = connections.run_cli(
+                provider, prompt + followup + (request.instruction if request else ""),
+                self.active_workspace, readonly, self._stop_event, observe,
+                data.get("model") or None, full_access=full_access)
+            question = request and request.parse(answer)
+            if not question:
+                return answer
+            if acted and not readonly:
+                readonly, full_access = True, False
+                prompt = "本轮已有操作记录。仅以只读方式核对现状并回答，不重复执行之前的操作。原任务如下：\n" + prompt
+                self.emit("activity", dict(title="回答后只读接续", state="info",
+                          detail="客户端已报告工具操作，将只读核对现状，避免重复执行。"))
+                intro, title, options = question
+                question = ((intro + "\n\n" if intro else "") + "已有工具操作记录，回答后将以只读方式继续。", title, options)
+            answers.append(self.clarify(question))
 
     def execute(self, data, plan):
         ws = self.active_workspace
@@ -274,16 +345,8 @@ class Desktop(DecisionDesk, Dispatch, WorkbenchRuntime):
             if data.get("resume"):
                 raise ValueError("请选择原来的 API 连接来继续检查点")
             try:
-                answer = connections.run_cli(
-                    provider,
-                    prompt,
-                    ws,
-                    plan.intent == "inspect",
-                    self._stop_event,
-                    self.emit,
-                    data.get("model") or None,
-                    full_access=permission == "full" and plan.intent != "inspect",
-                )
+                readonly = plan.intent == "inspect"
+                answer = self.cli_reply(data, prompt, readonly, permission == "full" and not readonly)
             except ExecutionFailure as exc:
                 if exc.diagnostic["code"] == "not_installed":
                     self.pool.mark_missing(provider)

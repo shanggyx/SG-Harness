@@ -80,7 +80,8 @@ function setupOutbox(){
       return part
     }
     if(list(row).some(m=>m.when))icon('timed','有定时任务').append(lucide.createElement(lucide.icons.Clock))
-    if(paused)icon('needsInput','等待操作审批').textContent='需确认'
+    if(paused?.kind==='question')icon('needsInput','等待你回答').textContent='待回答'
+    else if(paused)icon('needsInput','等待操作审批').textContent='需确认'
     else if(active?.waiting)icon('queued',active.label).append(lucide.createElement(lucide.icons.Hourglass))
     else if(active)icon('working','执行中')
     else if(row.unread)icon('unread','有新回复')
@@ -327,7 +328,7 @@ function setupOutbox(){
   }
   function approval(on,row){
     history()
-    if(on&&!inView(row))notice(row,'review')
+    if(on&&!inView(row))notice(row,liveRuns.get(row)?.gate?.kind==='question'?'question':'review')
   }
   async function finish({status,preempted},run){
     const {row}=run,q=state(row),forced=q.interrupt

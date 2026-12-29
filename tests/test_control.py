@@ -401,6 +401,176 @@ class Studio(TestCase):
         self.assertTrue(job["stages"][0]["readonly"])
         self.assertGreater(next(iter(self.pool.db["ledger"].values()))["used"], 0)
 
+    def answer_questions(self, *answers):
+        remaining = iter(answers)
+        events = []
+
+        def receive(event, data, **kwargs):
+            events.append((event, data))
+            if event == 'approval.requested':
+                self.assertEqual(data['kind'], 'question')
+                choice, answer = next(remaining)
+                self.assertTrue(self.app.handle('approve', dict(id=data['id'], kind='question', choice=choice, answer=answer)))
+
+        stub = patch("desk.send", side_effect=receive)
+        stub.start()
+        self.addCleanup(stub.stop)
+        return events
+
+    def test_inline_chat_answers(self):
+        self.profile('chat')
+        events = self.answer_questions(('custom','苏州'), ('B',''))
+        client = Client([])
+        def respond(**request):
+            client.calls.append(request)
+            messages = request['messages']
+            marker = messages[0]['content'].split('[[SG_ASK_')[1].split(']]')[0]
+            if len(client.calls) == 1:
+                return _FakeResponse('先确定出发地。\n[[SG_ASK_'+marker+']] {"question":"从哪里出发？"}')
+            if len(client.calls) == 2:
+                self.assertEqual(messages[-1], dict(role='user', content='苏州'))
+                return _FakeResponse('[[SG_ASK_'+marker+']] {"question":"怎么出行？","options":'
+                                     '[{"title":"自驾","detail":"方便停车"},{"title":"高铁","detail":"节省时间"}]}')
+            self.assertIn('高铁', messages[-1]['content'])
+            self.assertIn('苏州', str(messages))
+            return _FakeResponse('从苏州乘高铁。')
+        client.chat.completions.create = respond
+        with patch("connections.endpoint", return_value=(client,'fixture')):
+            self.app.launch(dict(provider="router", prompt="仅依据上文回复", autoDispatch=True))
+            self.app._run_thread.join(6)
+        self.assertFalse(self.app._running)
+        self.assertEqual([d['content'] for e,d in events if e=='agent.message'],['先确定出发地。','从苏州乘高铁。'])
+        self.assertEqual(len([1 for e,d in events if e=='model.usage']),3)
+        self.assertNotIn('SG_ASK_',str(events))
+        self.assertTrue(all('tools' not in r for r in client.calls))
+        self.assertEqual(self.app.board.data['jobs'][0]['stages'][0]['input'],300)
+
+    def test_question_checkpoint_reissues_without_replaying_actions(self):
+        self.profile('recover')
+        client = Client([tool('request_user_input', question='选择哪个项目？'), _FakeResponse('已确认。')])
+        initial = self.app.request_input
+        with patch.object(self.app,'request_input',side_effect=lambda q,o: initial(q,o,timeout=0.001)):
+            with self.assertRaises(RunPaused):
+                self.run_model(self.task(), client)
+        self.assertEqual(len(client.calls),1)
+        events = self.answer_questions(('custom','日报'))
+        self.assertEqual(self.run_model(self.task(resume=True),client),'completed_unverified')
+        self.assertEqual([d['title'] for e,d in events if e=='approval.requested'],['选择哪个项目？'])
+        self.assertEqual(len(client.calls),2)
+        self.assertIn('日报',client.calls[-1]['messages'][-1]['content'])
+
+    def test_native_question_before_action(self):
+        self.profile('writer')
+        events = self.answer_questions(('custom','蓝色'))
+        client = Client([_FakeResponse('先确认主题。', [
+            _FakeToolCall('before', 'write_file', {'path':'bad.txt','content':'premature'}),
+            _FakeToolCall('ask', 'request_user_input', {'question':'偏好哪种颜色？'})], 'tool_calls'),
+            _FakeResponse('收到，蓝色。')])
+        self.run_model(self.task(), client)
+        self.assertFalse((self.ws/'bad.txt').exists())
+        self.assertEqual([d['kind'] for e,d in events if e=='approval.requested'],['question'])
+        results = {m['tool_call_id']:m['content'] for m in client.calls[1]['messages'] if m['role']=='tool'}
+        self.assertIn('[skipped]',results['before'])
+        self.assertEqual(json.loads(results['ask']),dict(choice='custom',answer='蓝色',permission=False))
+
+    def test_cli_questions(self):
+        events = self.answer_questions(('custom','按月份'), ('custom','按月份'), ('custom','按月份'))
+        def reply(provider, prompt, ws, readonly, stop, emit, model, **kwargs):
+            self.assertTrue(readonly)
+            self.assertFalse(kwargs['full_access'])
+            self.assertEqual(ws,self.ws)
+            self.assertEqual(model,'fixture')
+            if '按月份' in prompt:
+                return '已按月份整理'
+            marker = prompt.split('[[SG_ASK_')[1].split(']]')[0]
+            return '[[SG_ASK_'+marker+']] {"question":"如何归类？"}'
+        with patch('connections.run_cli',side_effect=reply) as cli:
+            for provider in ('codex','cursor','agy'):
+                data=dict(provider=provider,model='fixture',permission='readonly',prompt='查看报告')
+                self.assertEqual(self.app.execute(data,plan_for(data)), 'completed_unverified')
+            self.assertEqual(cli.call_count,6)
+        self.assertEqual([d['content'] for e,d in events if e=='agent.message'],['已按月份整理']*3)
+
+    def test_two_live_questions_are_isolated(self):
+        from queue import Queue
+        from uuid import uuid4
+        from session_hub import SessionHub
+        asks, done = Queue(), Queue()
+        def send(event, data, sessionId):
+            if event == 'approval.requested':
+                asks.put((sessionId, data['id']))
+            if event == 'done':
+                done.put((sessionId, data['status']))
+        def reply(provider,prompt,*args,**kwargs):
+            if '继续本轮' in prompt:
+                return '已收到'
+            return '[[SG_ASK_'+prompt.split('[[SG_ASK_')[1].split(']]')[0]+']] {"question":"选哪个主题？"}'
+        hub = SessionHub(self.app,send,lambda e,k:str(e),lambda p:True)
+        with patch('desk.send',side_effect=send), patch('connections.run_cli',side_effect=reply) as cli:
+            try:
+                ids = [str(uuid4()),str(uuid4())]
+                for sid in ids:
+                    hub.handle('start',dict(sessionId=sid,**self.app.handle('workspaceIdentity',{}),
+                                            provider='codex',permission='readonly',prompt='看看主题'))
+                requests = dict(asks.get(timeout=4) for _ in ids)
+                self.assertEqual(cli.call_count,2)
+                a,b = ids
+                def answer(sid,req,text):
+                    return hub.handle('approve',dict(sessionId=sid,id=req,kind='question',choice='custom',answer=text))
+                self.assertFalse(answer(a,requests[b],'串话'))
+                self.assertTrue(answer(b,requests[b],'蓝色'))
+                self.assertEqual(done.get(timeout=4),(b,'completed_unverified'))
+                self.assertTrue(answer(a,requests[a],'黄色'))
+                self.assertEqual(done.get(timeout=4),(a,'completed_unverified'))
+                prompts=[c.args[1] for c in cli.call_args_list]
+                self.assertEqual(len(prompts),4)
+                self.assertIn('黄色',prompts[-1])
+                self.assertNotIn('蓝色',prompts[-1])
+                self.assertNotIn('串话',str(prompts))
+            finally:
+                hub.close()
+
+    def test_cli_after_action_continues_readonly(self):
+        self.answer_questions(('custom','绿色'))
+        def reply(provider,prompt,ws,readonly,stop,emit,model,**kw):
+            if '绿色' in prompt:
+                self.assertTrue(readonly)
+                self.assertFalse(kw['full_access'])
+                return '只读核对完毕'
+            self.assertFalse(readonly)
+            self.assertTrue(kw['full_access'])
+            emit('activity',dict(evidence={'tool':'edit_file'}))
+            return '[[SG_ASK_'+prompt.split('[[SG_ASK_')[1].split(']]')[0]+']] {"question":"用哪种颜色？"}'
+        with patch('connections.run_cli',side_effect=reply) as cli:
+            data=dict(provider='codex',permission='full',prompt='Implement a new theme')
+            self.assertEqual(self.app.execute(data,plan_for(data)), 'completed_unverified')
+            self.assertEqual(cli.call_count,2)
+
+    def test_cli_question_limit_and_external_handoff(self):
+        from decisions import ReplyQuestion
+        self.answer_questions(*[('custom', 'ok')]*ReplyQuestion.limit)
+        def ask(provider,prompt,*args,**kwargs):
+            if '[[SG_ASK_' not in prompt:
+                return 'done'
+            return '[[SG_ASK_'+prompt.split('[[SG_ASK_')[1].split(']]')[0]+']] {"question":"下一步呢？"}'
+        with patch('connections.run_cli',side_effect=ask) as cli:
+            for provider,status in [('t3','sent'),('codex','completed_unverified')]:
+                data=dict(provider=provider,prompt='继续处理')
+                self.assertEqual(self.app.execute(data,plan_for(data)),status)
+            self.assertEqual(cli.call_count,ReplyQuestion.limit+2)
+            self.assertEqual(cli.call_args_list[0].args[1],'继续处理')
+
+    def test_stopped_question_does_not_continue(self):
+        self.answer_questions(('stop',''))
+        def question(provider,prompt,*args,**kwargs):
+            marker = prompt.split('[[SG_ASK_')[1].split(']]')[0]
+            return '[[SG_ASK_'+marker+']] {"question":"如何继续？"}'
+        with patch('connections.run_cli',side_effect=question) as cli:
+            data=dict(provider='codex',prompt='整理报告')
+            with self.assertRaises(RunPaused):
+                self.app.execute(data,plan_for(data))
+            self.assertEqual(cli.call_count,1)
+
     def test_retry_is_not_a_second_measured_response(self):
         from llm_gateway import IncompleteStream
         self.profile("quick")

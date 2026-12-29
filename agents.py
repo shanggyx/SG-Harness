@@ -205,7 +205,7 @@ class Agent:
                         "content": "[interrupted] Skipped after an earlier tool with unknown outcome.",
                     })
                 else:
-                    if not err and name not in tools.READ_ONLY_TOOLS:
+                    if not err and name not in tools.READ_ONLY_TOOLS and name != "request_user_input":
                         pending["in_flight"] = True
                         save()
                     results = self._execute_tool_batch([calls[index]])
@@ -236,7 +236,7 @@ class Agent:
         if name == "quick_verify":
             match = str(content).splitlines()[-1:] == ["=== VERDICT: ALL_GATES_PASSED ==="]
             state["verification"] = {"name": "quick_verify", "passed": match}
-        elif name not in tools.READ_ONLY_TOOLS and name not in {"submit_evaluation", "stop_dev_server"}:
+        elif name not in tools.READ_ONLY_TOOLS and name not in {"submit_evaluation", "stop_dev_server", "request_user_input"}:
             state.pop("verification", None)
         error = str(content).startswith(("[error]", "[exit_code="))
         signature = [name, json.dumps(args, sort_keys=True, ensure_ascii=False, separators=(",", ":")), error]
@@ -489,6 +489,15 @@ class Agent:
                     err_msg = f"[error] Invalid JSON arguments: {tc.function.arguments[:200]}"
                     parsed_calls.append((tc.id, fn_name, None, err_msg))
 
+            # Never execute a precomputed action alongside a question. The next
+            # model turn must first see the answer, even for a resumed checkpoint.
+            if any(name == "request_user_input" and not err for _, name, _, err in parsed_calls):
+                parsed_calls = [
+                    call if call[1] == "request_user_input" else
+                    (call[0], call[1], None, "[skipped] Reconsider this action after the user's answer.")
+                    for call in parsed_calls
+                ]
+                touched_paths = []
             state["pending"] = {
                 "calls": parsed_calls, "paths": touched_paths,
                 "finish_reason": response.finish_reason, "next": 0,

@@ -95,7 +95,7 @@
 <button id="resumeDecision" hidden>继续处理待确认事项</button>
 <dialog id="gate" aria-labelledby="reason" aria-describedby="gateScope">
   <div class="gateTop"><span id="gateType"></span><span id="gateClock"></span><div class="grow"></div>
-  <button id="later" title="保留到本次等待结束" autofocus>稍后处理</button><button id="gateStop">停止任务</button></div>
+  <button id="later" title="保留到本次等待结束" autofocus>稍后处理</button></div>
   <h2 id="reason"></h2>
   <div id="gateScope"></div>
   <pre id="command" tabindex="0" aria-label="实际操作参数" dir="ltr"></pre>
@@ -103,7 +103,6 @@
     <button id="allow" type="button"><kbd>A</kbd><span><strong></strong><small></small></span></button>
     <button id="deny" type="button"><kbd>B</kbd><span><strong></strong><small></small></span></button>
     <button id="gateC" type="button"><kbd>C</kbd><span><strong></strong><small></small></span></button>
-    <button id="gateD" type="button"><kbd>D</kbd><span><strong></strong><small></small></span></button>
   </div>
   <div class="gateFooter"><textarea id="gateAnswer" spellcheck="false" aria-label="自定义回答" placeholder="或填写你的回答…" rows="1" maxlength="1500"></textarea><button id="gateCommit" class="primary" disabled>提交回答</button></div>
   <div id="gateHint" role="status"></div>

@@ -323,6 +323,7 @@ function renderDiff(div,text){
 }
 function show(kind,text,source,attachments,target,item){
   $('welcome').hidden=true
+  if(kind==='question')return inlineQuestions.draw(target||$('messages'),item)
   const div=document.createElement('div')
   div.className='msg '+kind
   if(kind==='error')text=failureText(text)
@@ -983,7 +984,7 @@ async function launchTurn(row,task,option){
   persist(row)
   run.timer=setInterval(()=>{
     stats.ms=performance.now()-run.started
-    if(row===session){metrics(stats);actRefresh(run.log,true)}
+    if(row===session){metrics(stats);actRefresh(run.log,true);inlineQuestions.tick(run.gate)}
   },250)
   try{
     const data=ticket?{provider:'router',ticket}:{
@@ -1021,7 +1022,7 @@ async function finish(data,run){
   clearInterval(run.timer)
   endActivity(data,log,row)
   if(row===session){stream?.remove();stream=null}
-  if(run.gate){run.gate=null;gateCard.close(run)}
+  if(run.gate){inlineQuestions.resolve(run,{});run.gate=null;gateCard.close(run)}
   if(data.error)add('error',data.error,null,row,stats)
   if(!stats.hiddenTurn&&(stats.goal&&data.status==='paused'||['completed_passed','completed_unverified','completed_failed_acceptance','completed_needs_human'].includes(data.status))){
     const reply=row.items.findLast(m=>m.turn===stats.turn&&m.kind==='bot')
@@ -1054,15 +1055,144 @@ async function finish(data,run){
   }else history()
   outbox.pump(row)
 }
+// Only the live request owns the draft and request ID. A restored or branched
+// message contains the conversation, never the capability to submit an answer.
+const inlineQuestions=(()=>{
+  const nodes=new WeakMap()
+  function tick(gate){
+    if(!gate?.item)return
+    const clock=nodes.get(gate.item)?.querySelector('.answerClock')
+    if(!clock)return
+    const seconds=Math.max(0,Math.ceil(gate.created_at+gate.timeout-Date.now()/1000))
+    const label=Math.floor(seconds/60)+':'+String(seconds%60).padStart(2,'0')+' 后暂停'
+    if(clock.textContent!==label)clock.textContent=label
+  }
+  function draw(parent,item){
+    const run=liveRuns.get(session),gate=run?.gate
+    const card=actElement(parent,'section','replyQuestion')
+    nodes.set(item,card)
+    card.setAttribute('aria-label','会话提问')
+    const head=actElement(card,'div','answerHead')
+    const active=gate?.kind==='question'&&gate.item===item&&!item.status
+    actElement(head,'span','',active?'请你回答':item.status||'等待已结束')
+    actElement(card,'strong','answerTitle',item.text)
+    if(!active){
+      card.classList.add('closed')
+      if(item.answer)actElement(card,'div','answerText','你的回答 · '+item.answer)
+      return card
+    }
+    actElement(head,'span','answerClock')
+    tick(gate)
+    const buttons=gate.options.map(({title,detail},i)=>{
+      const button=actElement(card,'button','answerOption')
+      button.type='button'
+      actElement(button,'kbd','',String(i+1))
+      const label=actElement(button,'span','')
+      actElement(label,'strong','',title)
+      actElement(label,'small','',detail)
+      button.onclick=()=>{
+        if(gate.sending)return
+        gate.selected=gate.selected===i?null:i
+        if(gate.selected!=null)answer.value=''
+        else answer.value=gate.draft||''
+        refresh()
+      }
+      return button
+    })
+    const answer=actElement(card,'textarea','answerDraft')
+    answer.rows=2;answer.maxLength=1500
+    answer.placeholder=buttons.length?'也可以直接填写自己的回答…':'填写你的回答…'
+    answer.setAttribute('aria-label','你的回答')
+    answer.value=gate.selected==null?gate.draft||'':''
+    const hint=actElement(card,'small','answerHint',run.stats.local?'仅用于本次本地检查。':'回答会发给当前模型，不授予操作权限。请勿输入密钥或密码。')
+    hint.setAttribute('role','status')
+    const foot=actElement(card,'div','answerFoot')
+    const stop=actElement(foot,'button','','停止任务')
+    const submit=actElement(foot,'button','primary','提交回答')
+    stop.type=submit.type='button'
+    function refresh(){
+      const busy=!!gate.sending
+      answer.disabled=stop.disabled=busy
+      buttons.forEach((b,i)=>{
+        b.disabled=busy
+        b.setAttribute('aria-pressed',String(gate.selected===i))
+      })
+      submit.disabled=busy||(!answer.value.trim()&&gate.selected==null)
+      submit.textContent=busy?'正在提交…':gate.selected!=null?'提交选项':'提交回答'
+    }
+    function current(){
+      return card.isConnected&&nodes.get(item)===card&&session===run.row&&
+        liveRuns.get(session)===run&&run.gate===gate&&!run.finishing&&!item.status
+    }
+    async function send(choice){
+      if(!current()||gate.sending)return
+      const text=choice==='custom'?answer.value.trim():''
+      if(choice==='custom'&&!text)return
+      gate.sending=true
+      refresh()
+      try{
+        const ok=await call('approve',{sessionId:run.row.id,id:gate.id,kind:'question',choice,answer:text})
+        if(!ok)throw Error('回答未送达，请查看任务状态。')
+      }catch(e){
+        gate.sending=false
+        if(current()){hint.textContent=e.message;refresh()}
+        else if(run.row===session&&run.gate===gate)redraw(item)
+      }
+    }
+    stop.onclick=()=>send('stop')
+    submit.onclick=()=>send(gate.selected==null?'custom':'ABCD'[gate.selected])
+    answer.oninput=()=>{gate.draft=answer.value;gate.selected=null;refresh()}
+    answer.onkeydown=e=>{
+      if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing&&e.keyCode!==229){
+        e.preventDefault();e.stopPropagation();submit.click()
+      }
+    }
+    refresh()
+    return card
+  }
+  function redraw(item){
+    const old=nodes.get(item)
+    if(old?.isConnected)old.replaceWith(draw(document.createDocumentFragment(),item))
+  }
+  function open(run){
+    const {gate,row,stats}=run
+    const item={kind:'question',text:gate.title,turn:stats.turn,hiddenTurn:stats.hiddenTurn,at:Date.now()}
+    gate.item=item
+    row.items.push(item)
+    if(row.items.length>80)row.items.shift()
+    run.partial=''
+    if(row===session){
+      stream?.remove();stream=null
+      show('question',item.text,null,null,null,item)
+    }
+    persist(row)
+  }
+  function reveal(gate){
+    nodes.get(gate.item)?.scrollIntoView({block:'nearest'})
+  }
+  function resolve(run,data){
+    const item=run.gate.item
+    if(!item)return
+    item.status=data.stopped?'已停止':data.timed_out?'等待已超时':data.answer?'已回答':'等待已结束'
+    if(data.answer){
+      item.answer=data.answer
+      run.inputs.push('本轮补充信息 · '+JSON.stringify({模型提问:item.text,用户回答:item.answer}))
+    }
+    if(run.row===session)redraw(item)
+    persist(run.row)
+  }
+  return {draw,open,resolve,reveal,tick}
+})()
+
 // A visible permission is always session and request bound. Text answers never grant it.
 const gateCard=(()=>{
-  const buttons=['allow','deny','gateC','gateD']
+  const buttons=['allow','deny','gateC']
   let clock,owner,question
   function current(){return owner&&session===owner.row&&liveRuns.get(session)===owner&&owner.gate===question}
   function sync(){
     const run=liveRuns.get(session)
     $('resumeDecision').hidden=!run?.gate||$('gate').open
-    if(run?.gate)$('resumeDecision').textContent=run.gate.kind==='question'?'继续回答 · '+run.gate.title:'查看待确认操作 · '+run.gate.reason
+    if(run?.gate)$('resumeDecision').textContent=run.gate.kind==='question'?'回到待回答的问题':'查看待确认操作 · '+run.gate.reason
   }
   function close(run){
     if(owner&&run&&owner!==run)return
@@ -1076,32 +1206,25 @@ const gateCard=(()=>{
   function updateHint(){
     if(!current())return
     const custom=$('gateAnswer').value.trim()
-    const isPermit=question.kind==='permission'
     $('gateCommit').disabled=!custom||!!question.sending
-    $('gateCommit').textContent=isPermit?'拒绝并补充':'提交回答'
-    const local=!!owner.stats.local
-    const choice=custom.normalize('NFKC').match(/^(?:我)?(?:选|选择|用|按|方案|选项)?\s*(?:第\s*)?([a-d1234一二三四])(?:个|项|种|方案)?(?:吧|即可|就好)?[。!！.]?$/i)
-    const label=choice&&question.options['abcd1234一二三四'.indexOf(choice[1].toLowerCase())%4]?.title
-    $('gateHint').textContent=isPermit?
-      '自定义回答会拒绝本步。'+(local?'只有点 A 才执行。':'补充说明会传给当前模型。授权仅限点击 A。'):
-      (label?'将选择「'+label+'」。':'')+(local?'也可输入「查找 关键词」，只读检查当前项目。':'回答会传给当前模型，不授予执行权限。')
+    $('gateCommit').textContent='拒绝并补充'
+    $('gateHint').textContent='自定义回答会拒绝本步。'+(owner.stats.local?'只有点 A 才执行。':'补充说明会传给当前模型。授权仅限点击 A。')
   }
   function show(run){
     if(!run?.gate||run.row!==session)return
     const data=run.gate
+    if(data.kind==='question'){sync();inlineQuestions.reveal(data);return}
     if(owner&&question!==data)close(owner)
     owner=run;question=data
-    const permit=data.kind==='permission'
+    if(data.kind!=='permission')return
     $('gate').dataset.kind=data.kind
-    $('gateType').textContent=permit?'等待授权':'等待你选择'
-    $('gateStop').hidden=permit
+    $('gateType').textContent='等待授权'
     $('reason').textContent=data.title
-    $('command').hidden=!permit
     $('command').textContent=String(data.command||'').replace(/[\u202a-\u202e\u2066-\u2069]/g,x=>'\\u'+x.charCodeAt(0).toString(16))
-    $('gateScope').textContent=(permit?data.reason+'  ·  ':run.stats.local?'本地检查  ·  ':'模型提问  ·  ')+data.workspace
+    $('gateScope').textContent=data.reason+'  ·  '+data.workspace
     const refresh=()=>{
       const remain=Math.max(0,Math.ceil(data.created_at+data.timeout-Date.now()/1000))
-      $('gateClock').textContent=remain+' 秒后'+(permit?'拒绝':'暂停')
+      $('gateClock').textContent=remain+' 秒后拒绝'
     }
     clearInterval(clock);refresh();clock=setInterval(refresh,1000)
     buttons.forEach((id,i)=>{
@@ -1114,12 +1237,11 @@ const gateCard=(()=>{
       el.onclick=()=>submitChoice(run,data,'ABCD'[i])
     })
     $('gateAnswer').value=data.draft||''
-    $('gateAnswer').placeholder=permit?'或写明不执行的原因和其他要求…':'或填写你自己的回答…'
+    $('gateAnswer').placeholder='或写明不执行的原因和其他要求…'
     $('gateAnswer').disabled=!!data.sending
     $('gateAnswer').oninput=()=>{data.draft=$('gateAnswer').value;updateHint()}
     $('gateCommit').onclick=()=>submitChoice(run,data,'custom')
-    $('gateStop').onclick=()=>submitChoice(run,data,'stop')
-    $('gateStop').disabled=$('later').disabled=!!data.sending
+    $('later').disabled=!!data.sending
     updateHint()
     if(!$('gate').open)$('gate').show()
     $('gate').scrollTop=0
@@ -1130,7 +1252,7 @@ const gateCard=(()=>{
     const answer=choice==='custom'?$('gateAnswer').value.trim():''
     if(choice==='custom'&&!answer)return
     data.sending=true
-    for(const id of [...buttons,'gateCommit','later','gateAnswer','gateStop'])$(id).disabled=true
+    for(const id of [...buttons,'gateCommit','later','gateAnswer'])$(id).disabled=true
     try{
       const accepted=await call('approve',{sessionId:run.row.id,id:data.id,kind:data.kind,choice,answer})
       if(!accepted&&current()&&data===question)throw Error('本次选择已失效，请查看任务状态。')
@@ -1203,7 +1325,8 @@ window.desk.listen(({event,data,sessionId})=>{
     current.stages=(current.stages||0)+1
   }
   if(!current.primaryChild&&data.agent?.startsWith('sub_')&&['agent.message','agent.delta'].includes(event))return
-  if(!current.local&&current.firstReply==null&&['agent.delta','agent.message'].includes(event)&&data.content?.trim()){
+  const visibleReply=['agent.delta','agent.message'].includes(event)&&data.content?.trim()
+  if(!current.local&&current.firstReply==null&&(visibleReply||event==='approval.requested'&&data.kind==='question')){
     current.firstReply=Math.max(0,Math.round(performance.now()-run.started))
     current.firstStream=event==='agent.delta'
     if(active)metrics(current)
@@ -1250,17 +1373,15 @@ window.desk.listen(({event,data,sessionId})=>{
   }
   if(event==='approval.requested'){
     run.gate=data
+    if(data.kind==='question')inlineQuestions.open(run)
     outbox.approval(true,row)
     if(active)showApproval(run)
   }
   if(event==='approval.resolved'&&run.gate?.id===data.id){
-    const gate=run.gate
+    inlineQuestions.resolve(run,data)
     run.gate=null
     outbox.approval(false,row)
     gateCard.close(run)
-    const title=data.stopped?'本步已停止':data.timed_out?'等待已超时':gate.kind==='question'?'已回答':data.approved?'已授权一次':'未授权'
-    const selected=gate.options['ABCD'.indexOf(data.choice)]?.title
-    if(run.log)appendActivity(run.log,title,selected||gate.reason||gate.title)
   }
 })
 // Only the signed-in user's display cache is shown before the project identity check.
