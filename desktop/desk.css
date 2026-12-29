@@ -55,6 +55,8 @@ header{height:55px;padding:0 154px 0 22px;border-bottom:1px solid var(--line);ap
 header button{app-region:no-drag;font-size:13px;color:#65676b;padding:7px}
 header span,header strong,#active{max-width:24%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 header span,header svg{color:#828388}
+header #title{min-width:0;max-width:none}
+header button,header #project+span{flex:none}
 .desk{min-height:0;display:flex}
 article{background:linear-gradient(#fff 65%,#fdfdfc)}
 aside{width:260px;flex:none;border-left:1px solid var(--line);padding:17px 18px;background:#fcfcfb}

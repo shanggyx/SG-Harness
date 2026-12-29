@@ -14,14 +14,13 @@ body>nav>:is(.brand,#new,.foot){flex:none}
 #history :is(.chatRow,.projectHead):is(:hover,:focus-within){background:#ece7e0}
 #history .chatRow:has([aria-current=true]){background:#ffe7d9}
 #history button{padding:7px 10px;font-size:13px;color:#584f47;background:transparent;outline-offset:-2px}
-#history .openChat{flex:1;min-width:0;line-height:1.6}
+#history .openChat{flex:1;min-width:0;line-height:1.6;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #history .openChat[aria-current=true]{color:#b33f13;font-weight:550}
 #history .openChat[draggable=true]:active{cursor:grabbing}
 #history :is(.chatMore,.projectPin){width:25px;height:25px;display:grid;place-items:center;opacity:0;padding:0;flex:none;margin-right:4px;border-radius:7px}
 #history .chatMore{position:absolute;inset:50% 5px auto auto;transform:translateY(-50%);margin:0;display:flex;justify-content:center;align-items:center;pointer-events:none}
 #history .chatRow .chatMore>svg{margin:0;display:block;flex:none}
-#history .openChat{white-space:nowrap}
-#history .chatRow:is(:hover,:focus-within) .openChat{padding-right:32px}
+#history .chatRow:is(:hover,:focus-within) .openChat:not(.inputPreview){padding-right:32px}
 #history :is(.chatRow,.projectHead):is(:hover,:focus-within) :is(.chatMore,.projectPin){opacity:1;pointer-events:auto}
 #history :is(.chatMore,.projectPin):hover{background:#ffffffa8}
 #history .projectFold{display:flex;min-width:0;flex:1;gap:6px;padding:6px 3px;font-weight:600}

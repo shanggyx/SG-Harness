@@ -1,12 +1,12 @@
 'use strict'
 // All views project the same row objects. Only IDs and workspace paths are saved
 // as preferences. A group reorder changes just its slots in the shared order.
-function sidebarModel(rows,state){
+function sidebarModel(rows,state,folders=[]){
   const byId=new Map(rows.map(row=>[row.id,row]))
   const order=new Set(state.order||[])
   const sorted=rows.filter(r=>!order.has(r.id))
   for(const id of order)if(byId.has(id))sorted.push(byId.get(id))
-  const paths=new Set(rows.map(row=>row.workspace))
+  const paths=new Set([...rows.map(row=>row.workspace),...folders])
   const manual=new Set((state.projectOrder||[]).filter(p=>paths.has(p)))
   const groups=new Map([...paths].filter(p=>!manual.has(p)).concat([...manual]).map(p=>[p,[]]))
   for(const row of sorted){
@@ -74,29 +74,34 @@ function createChatSidebar(state){
   }
   async function remove(row,project=false){
     const targets=project?historyRows.filter(r=>r.workspace===row.workspace):[row]
-    const blocked=()=>!ready||switchingChat||window.uploading||
+    const inputs=()=>project?projectInputs.entries().filter(x=>x.workspace===row.workspace):[]
+    const stored=inputs()
+    const blocked=()=>!ready||switchingChat||window.uploading||inputs().length!==stored.length||
+      stored.some(x=>!inputs().includes(x))||
       targets.some(r=>liveRuns.has(r)||outbox.dispatching(r)||!historyRows.includes(r))
     if(blocked())return toast('请先结束相关会话任务，再删除')
-    const active=targets.includes(session)
-    const draft=active&&($('input').value||queuedAssets.length)
+    const affected=()=>targets.includes(session)||stored.some(x=>x.id===session.id)
+    const active=affected()
+    const draft=stored.length||active&&($('input').value||queuedAssets.length)
     const count=targets.reduce((n,r)=>n+(r.waiting?.length||0),0)
-    const message=(project?'将永久删除此项目下的 '+targets.length+' 条会话，包括所有版本、草稿和上下文。':'将从会话、项目和置顶区永久删除这段聊天的所有版本、草稿和上下文。')+
+    const message=(project?'将永久删除此项目下的 '+targets.length+' 条会话，包括所有版本和上下文。':'将从会话、项目和置顶区永久删除这段聊天的所有版本、未发回复和上下文。')+
       '无法撤销。磁盘上的项目文件、目标、附件和用量记录会保留。'+(count?'同时删除 '+count+' 条待发或定时消息。':'')+
-      (draft?'当前未发送的草稿也会清空。':'')
+      (draft?'未发送的内容也会清空。':'')
     if(!await consent(project?'删除项目和所有会话？':'删除这条会话？',message+'\n'+(project?'':row.title+'\n')+row.workspace,'永久删除',true))return
-    if(blocked()||active!==targets.includes(session)||project&&historyRows.some(r=>r.workspace===row.workspace&&!targets.includes(r)))return toast('会话状态已变化，请重试')
+    if(blocked()||active!==affected()||project&&historyRows.some(r=>r.workspace===row.workspace&&!targets.includes(r)))return toast('会话状态已变化，请重试')
     switchingChat=true
-    const ids=targets.map(r=>r.id)
+    const ids=[...targets,...stored].map(r=>r.id)
     try{
       const rows=historyRows.filter(r=>!targets.includes(r))
       const pages=rows.filter(r=>!r.paged).map(displayPage)
       const index=rows.map(({items,...r})=>({...r,paged:true}))
       if(!await privateHistory.setItem('sessions',JSON.stringify(index),pages,null,project?ids:row.id))return
       historyRows=historyRows.filter(r=>!targets.includes(r))
+      for(const input of stored)projectInputs.forget(input.id)
       outbox.badge()
       refreshReferences()
       for(const key of ['pins','order'])state[key]=state[key].filter(id=>!ids.includes(id))
-      if(!rows.some(r=>r.workspace===row.workspace)){
+      if(!rows.some(r=>r.workspace===row.workspace)&&!projectInputs.entries().some(x=>x.workspace===row.workspace)){
         for(const key of ['projects','collapsed','projectOrder'])state[key]=state[key].filter(path=>path!==row.workspace)
       }
       if(active)reset()
@@ -140,14 +145,22 @@ function createChatSidebar(state){
   }
   function render(){
     const scroll=$('navScroll').scrollTop
-    const {sorted,groups,pinned}=sidebarModel(historyRows,state)
+    const {sorted,groups,pinned}=sidebarModel(historyRows,state,projectInputs.entries().map(r=>r.workspace))
+    const preview=session?.inputTitle&&composingFirstMessage(session)?session.inputTitle:''
     const fragment=document.createDocumentFragment()
     $('recentMode').setAttribute('aria-pressed',String(!state.grouped))
     $('projectMode').setAttribute('aria-pressed',String(!!state.grouped))
     $('resetOrder').hidden=!state.order.length&&!state.projectOrder.length
-    function chats(parent,rows,section){
+    function chats(parent,rows,section,showInput=false){
       const group=el(parent,'div','chatGroup')
       group.dataset.section=section
+      if(preview&&showInput){
+        const line=el(group,'div','chatRow')
+        const input=el(line,'button','openChat inputPreview',preview)
+        input.title=preview
+        input.setAttribute('aria-current','true')
+        input.onclick=focusComposer
+      }
       function move(from,to,after,keyboard=false){
         const next=sidebarMove(sorted,rows,from,to,after)
         if(!next)return
@@ -159,7 +172,7 @@ function createChatSidebar(state){
       for(const [i,row] of rows.entries()){
         const line=el(group,'div','chatRow')
         const open=btn(line,'openChat',row.title,()=>switchChat(row))
-        open.textContent=(row.draftOnly?'草稿 · ':'')+row.title.replace(/\*\*(.+?)\*\*/g,'$1')
+        open.textContent=row.title.replace(/\*\*(.+?)\*\*/g,'$1')
         open.title=row.title+'\n'+row.workspace+'\n拖动排序 · Alt + ↑ / ↓'
         const at=row.updatedAt||row.items?.findLast(m=>m.at)?.at||row.stats?.at
         if(at)open.title+='\n最近活动 · '+new Date(at).toLocaleString('zh-CN',{hour12:false})
@@ -213,8 +226,9 @@ function createChatSidebar(state){
       const block=el(fragment,'div','projectBlock')
       const head=el(block,'div','projectHead')
       const label=workspaceLabel(path)
-      const fold=btn(head,'projectFold',path,()=>toggle('collapsed',path),closed?'ChevronRight':'ChevronDown')
-      fold.setAttribute('aria-expanded',String(!closed))
+      const resume=!rows.length&&!(preview&&path===session?.workspace)
+      const fold=btn(head,'projectFold',resume?'继续输入 · '+path:path,()=>resume?newChatIn(path):toggle('collapsed',path),resume?'SquarePen':closed?'ChevronRight':'ChevronDown')
+      if(!resume)fold.setAttribute('aria-expanded',String(!closed))
       fold.append(icon(closed?'Folder':'FolderOpen'))
       el(fold,'span','folderName',label)
       const paths=fixed?fixedProjects:allProjects
@@ -228,7 +242,7 @@ function createChatSidebar(state){
       }
       block.dataset.section=fixed?'pinned':'all'
       fold.draggable=paths.length>1
-      fold.title=path+'\n拖动调整项目顺序 · Alt + ↑ / ↓'
+      fold.title=(resume?'继续输入 · ':'')+path+'\n拖动调整项目顺序 · Alt + ↑ / ↓'
       fold.onkeydown=e=>{
         if(!e.altKey||!['ArrowUp','ArrowDown'].includes(e.key))return
         e.preventDefault()
@@ -265,22 +279,23 @@ function createChatSidebar(state){
       fold.ondragend=()=>{clearDrag();dragged=null;block.classList.remove('moving')}
       const on=state.projects.includes(path)
       btn(head,'projectPin'+(on?' pinned':''),on?'取消置顶项目':'置顶项目',()=>toggle('projects',path,true),on?'PinOff':'Pin')
-      const more=btn(head,'projectMore','项目操作 · '+label,()=>options(more,rows[0],true),'Ellipsis')
-      head.oncontextmenu=e=>{e.preventDefault();options(more,rows[0],true)}
-      if(!closed)chats(block,rows,fixed?'fixedProject':'project')
+      const owner=rows[0]||{workspace:path}
+      const more=btn(head,'projectMore','项目操作 · '+label,()=>options(more,owner,true),'Ellipsis')
+      head.oncontextmenu=e=>{e.preventDefault();options(more,owner,true)}
+      if(!closed)chats(block,rows,fixed?'fixedProject':'project',path===session?.workspace&&(!on||fixed))
     }
     if(pinned.length){caption('置顶会话');chats(fragment,pinned,'pinned')}
     const projects=state.projects.filter(path=>groups.has(path))
     const allProjects=[...groups.keys()].map(id=>({id}))
     const fixedProjects=projects.map(id=>({id}))
     if(projects.length){caption('置顶项目');for(const path of projects)folder(path,true)}
-    if(!sorted.length)el(fragment,'div','empty','新任务会保存在这里')
+    if(!sorted.length&&!preview&&!(state.grouped&&groups.size))el(fragment,'div','empty','新任务会保存在这里')
     else if(state.grouped){
       caption('全部项目')
       for(const path of groups.keys())folder(path,false)
     }else{
       caption(state.order.length?'自定义顺序':'最近会话')
-      chats(fragment,sorted,'recent')
+      chats(fragment,sorted,'recent',true)
     }
     list.replaceChildren(fragment)
     $('navScroll').scrollTop=scroll

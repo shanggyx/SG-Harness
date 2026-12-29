@@ -12,14 +12,23 @@ function ask(label,initial=''){
 let target={}, decision=null, quotaTimer, lastView
 function drawMeter(card,a,view,mini){
   const windows=[...a.windows].sort((a,b)=>a.percent-b.percent)
+  // A zero local spending cap carries no provider balance or percentage.
+  const unlimited=a.url&&a.cap===0
   if(mini){
     const head=el(card,'div','','row')
     el(head,'div',a.name[0],'badge '+a.family)
     el(head,'strong',a.name).title=a.name+' · '+a.model
+    if(unlimited&&!a.blocked){
+      el(head,'b','∞ 不限','uncapped')
+      const used='今日已用 '+a.used.toLocaleString('zh-CN')+' Token'
+      el(card,'small','本地日预算 · '+used,'dailyUsage')
+      card.title='本地日预算不限，服务商额度以实际账户为准。'+used
+      return
+    }
     el(head,'b',windows.length?windows[0].percent.toFixed(2)+'%':'—')
   }
   if(mini&&a.url&&(a.blocked||!windows.length)){
-    el(card,'small',a.blocked||'未设置本地日预算')
+    el(card,'small',a.blocked||'本地日预算暂无数据')
     return
   }
   if(!windows.length&&!a.url){
@@ -453,7 +462,8 @@ function renderAccounts(view,poll=false){
         if(cap!==null)account('limit',a.id,{cap})
       })
       action(row,'移除',async()=>{if(await consent('移除 '+a.name+'？','已保存的路由密钥和指向该账号的规则也会一并移除。','移除'))account('remove',a.id)})
-      el(card,'p',a.url+' · 今日 '+a.used+' / '+(a.cap||'不限')+' tokens')
+      const used=a.used.toLocaleString('zh-CN')
+      el(card,'p',a.url+' · '+(a.cap===0?'本地日预算不限 · 今日已用 '+used:'今日 '+used+' / '+a.cap.toLocaleString('zh-CN'))+' Token')
       const controls=el(card,'div','','row accountPrefs')
       const audio=action(controls,a.audio?'音频输入已开':'开启音频输入',()=>account('audio',a.id))
       if(audio)audio.title='仅为支持 input_audio 的模型开启。分析有声视频时还需图文模式。'

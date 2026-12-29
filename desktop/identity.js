@@ -324,9 +324,9 @@ document.addEventListener('submit',async e=>{
     }
     data[name]=value
   }))
-  window.privateHistory={getItem:name=>data[name],setItem(name,value,pages,branch,removeId,variant){
+  window.privateHistory={getItem:name=>data[name],setItem(name,value,pages,branch,removeId,variant,returnInput){
     if(!branch&&!removeId&&!variant)data[name]=value
-    return call('history',{name,value,pages,branch,removeId,variant}).then(()=>{if(branch||removeId||variant)data[name]=value;return true},e=>{window.failed(e);return false})
+    return call('history',{name,value,pages,branch,removeId,variant,returnInput}).then(()=>{if(branch||removeId||variant)data[name]=value;return true},e=>{window.failed(e);return false})
   }}
   $('#profile').onclick=()=>openSettings('account')
   $('#profileName').textContent=sessionInfo.name

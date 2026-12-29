@@ -9,6 +9,7 @@ const intents={build:'新建',iterate:'迭代',migration:'迁移',debug:'排错'
 const api=p=>['configured','api','local'].includes(p)
 let info,workspace,projectKey,files=[],pending,conn={provider:'router'},readonly=false,permission='default',running=false,ready=false,preview=false
 let historyRows=JSON.parse(privateHistory.getItem('sessions')||'[]'),session,stream,routeTimer,current,gateId,revision,crlf
+const projectInputs=createProjectInputs()
 const knownTitles=new Set()
 for(const row of historyRows){
   row.title=uniqueTitle(row.title,knownTitles)
@@ -196,7 +197,16 @@ function displayPage(row){
   return {id:row.id,items:'['+items.reverse().join(',')+']'}
 }
 function persist(owner=session){
-  if(!owner.items.length&&!owner.draftOnly)return
+  if(!owner.items.length&&!owner.waiting?.length)return
+  if(!historyRows.includes(owner)){
+    // Local recovery, resume and goals can skip the prompt title pass.
+    if(owner.title==='新会话'&&!owner.renamed&&!owner.parentId)
+      autoTitle(owner,owner.items.find(m=>m.kind==='user')?.text||'')
+    owner.title=chatTitle(owner.title,owner)
+    projectInputs.forget(owner.id)
+    delete owner.inputTitle
+    if(owner===session)$('title').textContent=owner.title
+  }
   const newest=owner.items.findLast(m=>m.at||m.start)
   owner.updatedAt=newest?.at||newest?.start||owner.stats?.at||owner.updatedAt
   historyRows=[owner,...historyRows.filter(r=>r.id!==owner.id)]
@@ -434,7 +444,7 @@ function reset(row,restoring=false){
   commands.close()
   $('goalProgress').hidden=true
   if(!restoring&&permission==='full')permission='default'
-  session=row||{id:crypto.randomUUID(),workspace,title:'新会话',items:[],noHistory:prefs.defaultCarry===false}
+  session=row||projectInputs.open()
   if(!session.journal)Object.defineProperty(session,'journal',{value:eligibleTurns(session),writable:true,configurable:true})
   if(session.projectKey&&session.projectKey!==projectKey){
     selections.delete(session)
@@ -492,6 +502,7 @@ function workspaceLabel(path){
 async function load(path,owner,defer=false){
   const ticket=++inventoryTicket
   const view=await call(path?'open':'files',{path,defer})
+  await projectInputs.prepare(view.workspace,view.projectKey)
   if(owner&&(switchingChat||owner!==session||view.workspace!==owner.workspace))return
   if(workspace!==view.workspace||projectKey!==view.projectKey){
     explorer.reset()
@@ -961,8 +972,10 @@ async function launchTurn(row,task,option){
   const {prompt,turn,view,assetInputs,attachments,revision,queued,local,provider,resume,ticket,goalRun}=task
   const {connection,mode,permission,readonly}=option
   if(liveRuns.has(row))throw Error('该会话正在执行')
-  if(!revision&&!goalRun&&!resume)autoTitle(row,prompt)
-  delete row.draftOnly
+  if(!revision&&!goalRun&&!resume){
+    const onlyFiles=attachments?.length&&!(queued?queued.text:row.draft?.text)?.trim()
+    autoTitle(row,onlyFiles?inputLabel({assets:attachments}):prompt)
+  }
   const stats={provider,goal:goalRun?.id,source:workerName(provider,provider==='configured'?info.model:connection.model),
     at:Date.now(),autoDispatch:provider==='router'&&!ticket&&!connection.pin,contextTurns:row.noHistory?0:view?.total||0,historyRaw:row.noHistory?0:view?.raw||0,historyTokens:view?.used||0,compressed:view?.compressed||0,turn,hiddenTurn:!!(row.noHistory||local||resume||ticket),
     calls:[],input:0,output:0,requests:0,cached:0,known:true,local,steer:!local&&!goalRun&&(api(provider)||provider==='router')}
@@ -1413,7 +1426,7 @@ async function init(){
   const preview=previewHistory(prior)
   const data=prior?call('history',{name:'dialog-'+prior.id}):null
   history()
-  const [engine,models,,record]=await Promise.all([window.engineInfo||call('info'),call('savedModels'),preview,data])
+  const [engine,models,,record]=await Promise.all([window.engineInfo||call('info'),call('savedModels'),preview,data,projectInputs.init()])
   info=engine
   history()
   savedModels=models

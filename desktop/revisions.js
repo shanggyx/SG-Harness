@@ -26,16 +26,16 @@ function summarizeTitle(text){
   const cmd=line.match(/^\/([a-z]+)\b\s*(.*)/i)
   if(cmd){
     const action=({diff:'查看 Git 变更',files:'浏览文件',find:'查找文本',locate:'定位符号',read:'读取文件',run:'运行命令',goal:'持续目标',compact:'压缩上下文',context:'查看上下文',memory:'管理记忆'})[cmd[1]]
-    if(action)return tidyTitle(action+' '+cmd[2].slice(0,22))
+    if(action)return tidyTitle(action+' '+cmd[2])
   }
-  const parts=line.replace(/(?:^|\s)\d+(?:[、）)]|\.(?!\d))\s*/g,'\n').split(/[\r\n。！？；!?]+/)
+  const parts=line.replace(/(?:^|\s)\d+(?:[、）)]|\.(?!\d))\s*/g,'\n').split(/[\r\n。！？；!?]+|[，,]\s*(?=(?:能不能|能否|麻烦|帮我|请你|请帮|我希望|我想要))/)
     .map(x=>x.replace(/^[\s#>*\-]+/,'').replace(/[*_\x60]{2,}/g,'').replace(/\x60/g,'')
       .replace(/^(?:你好|您好|Hi\b|Hello\b|请问|麻烦你|请你|能不能|能否|可不可以|我想要?|我希望|请|帮我|给我|帮忙|一下|please\b|can you\b|could you\b)[\s，,]*/i,'')
-      .replace(/^(?:请|帮我|帮忙|给我|试着|尝试|先|一下|再)+/,'')
-      .replace(/^(修复|优化|检查|分析|实现|添加|增加|打开|解释|整理|总结)(?:一下|一个)/,'$1')
+      .replace(/^(?:请|帮我|帮忙|给我|试着|尝试|先|一下|再|能不能|能否|可不可以|麻烦你)+/,'')
+      .replace(/^(修复|优化|检查|查看|分析|实现|添加|增加|打开|解释|整理|总结)(?:一下|一个)/,'$1')
       .replace(/(?:好吗|一下|吧|呀|呢|啊|可以吗|吗)$/,'').trim())
     .filter(x=>x&&!/^(谢谢|好的?|继续|可以|在吗|hi|hello|thanks|不用工具[，, ]*简单打个招呼)$/i.test(x))
-  const action=/^(?:修复|优化|增加|改进|添加|支持|实现|重构|新建|整理|检查|分析|解释|对比|总结|打开|设计|排查|构建|开发|更新|解决|写|创建|fix\b|build\b|add\b|review\b|implement\b)/i
+  const action=/^(?:修复|优化|增加|改进|添加|支持|实现|重构|新建|整理|检查|查看|分析|解释|对比|总结|打开|设计|排查|构建|开发|更新|解决|写|创建|fix\b|build\b|add\b|review\b|implement\b)/i
   // Reduce common problem reports to a topic, even when the first sentence
   // only gives background. Ignore commands and quoted code above.
   function topic(x){
@@ -57,15 +57,12 @@ function summarizeTitle(text){
     const first=title.split(/[，,；：]/)[0]
     if(first.length>=8)title=first
   }
-  const max=/[\u4e00-\u9fff]/.test(title)?26:48
-  if(title.length>max){
-    const cut=Array.from(title).slice(0,max).join('')
-    title=(cut.lastIndexOf(' ')>max*.65?cut.slice(0,cut.lastIndexOf(' ')):cut)+'…'
-  }
-  return title
+  // Let the nav and header elide text for their actual width. A stored
+  // ellipsis would still be there after the user widens the sidebar.
+  return tidyTitle(title)
 }
 function autoTitle(row,prompt){
-  if(row.renamed||row.parentId||(row.items.length&&!row.provisionalTitle))return
+  if(row.renamed||row.parentId||(row.items.length&&!row.provisionalTitle&&row.title!=='新会话'))return
   const summary=summarizeTitle(prompt)
   const provisional=!summary||/^\s*\//.test(prompt)
   if(row.items.length&&provisional)return
@@ -134,16 +131,22 @@ function draftChanged(){
   const row=session,d=currentDraft(),value=draftValue(d)
   if(value===draftValue(row.draft))return
   hiddenData(row,'draft',d)
-  if(!row.items.length&&!historyRows.includes(row)&&value!=='[]'){
-    row.draftOnly=true
-    row.title=chatTitle('未发送的草稿',row)
-    $('title').textContent=row.title
-    persist()
+  const page={name:'draft-'+row.id,value}
+  if(composingFirstMessage(row)){
+    page.project=projectInputs.edit(row,value==='[]'?null:d)
+    previewInputTitle(row,d)
+  }else if(!historyRows.includes(row)){
+    // The initial send/schedule commits its input and session atomically.
+    $('draftState').textContent=''
+    return
   }
   $('draftState').textContent=value==='[]'?'':'保存中…'
-  call('history',{name:'draft-'+row.id,value}).then(()=>{
-    if(row===session&&row.draft===d)$('draftState').textContent=value==='[]'?'':'草稿已保存'
-  },e=>{if(row===session){$('draftState').textContent='草稿保存失败';failed(e)}})
+  call('history',page).then(()=>{
+    if(row===session&&row.draft===d)$('draftState').textContent=value==='[]'?'':'已保存'
+  },e=>{
+    if(row===session&&row.draft===d)$('draftState').textContent='保存失败'
+    failed(e)
+  })
 }
 function putDraft(d){
   loadingDraft=true
@@ -154,13 +157,15 @@ function putDraft(d){
     if(d&&typeof d.md==='boolean'&&d.md!==markdownEditor.open)$('mdToggle').click()
     $('revBar').hidden=!pendingEdit
     $('revTitle').textContent=pendingEdit?.retry?'重新生成 · 可切换模型':'编辑已发送的消息'
-    $('draftState').textContent=draftValue(d)==='[]'?'':'草稿已保存'
+    $('draftState').textContent=draftValue(d)==='[]'?'':'已保存'
     drawQueue()
   }finally{loadingDraft=false;composerHistory.reset()}
 }
 function restoreDraft(){
   const d=session.draft
-  putDraft(d?.projectKey===projectKey?d:null)
+  const restored=d?.projectKey===projectKey?d:null
+  putDraft(restored)
+  previewInputTitle(session,restored,true)
 }
 function startEdit(item,retry){
   if(!ready||switchingChat||running||window.uploading)return toast('请等待当前操作完成')

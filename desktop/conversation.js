@@ -90,9 +90,9 @@ async function restoreView(cache){
   const same=!missing&&workspace===saved?.workspace&&!!projectKey&&!changed&&!!saved.projectKey
   if(saved)restoreChoice(saved,same&&!prefs.startDefault)
   // An empty conversation has a view but no persisted messages yet.
-  const prior=row||(same&&saved.id?{id:saved.id,workspace,title:'新会话',items:[],noHistory:!!saved.noHistory,focus:saved.focus}:null)
+  const prior=row||(same&&saved.id?projectInputs.open(saved):null)
   const selected=!prefs.startDefault&&!missing&&!changed&&prior?.workspace===workspace?prior:null
-  await readJournal(selected,cache&&selected===cache.prior?cache.record:undefined)
+  if(selected&&selected===row)await readJournal(selected,cache&&selected===cache.prior?cache.record:undefined)
   ready=true
   reset(selected,true)
   if(missing)toast('项目不可用，已打开备用工作区，历史会话仍保留。')

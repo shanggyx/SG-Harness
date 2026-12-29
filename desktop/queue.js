@@ -136,10 +136,7 @@ function setupOutbox(){
     session.waiting??=[]
     session.waiting.push(item)
     selections.set(session,selectionForChat())
-    if(!session.items.length){
-      session.draftOnly=true
-      if(session.waiting.length===1)autoTitle(session,text||'定时消息')
-    }
+    if(!session.items.length&&session.waiting.length===1)autoTitle(session,text||inputLabel({assets:item.assets})||'定时消息')
     window.queuedAssets=[]
     clearSentDraft()
     drawQueue()
@@ -152,6 +149,28 @@ function setupOutbox(){
     row.waiting=list(row).filter(m=>m!==item)
     if(!row.waiting.length)delete row.queueHold
     change(row)
+  }
+  async function cancel(item){
+    const row=session
+    if(switchingChat||window.uploading||!list(row).includes(item))return
+    if(row.items.length||list(row).length>1||liveRuns.has(row)){
+      remove(item,row)
+      return pump()
+    }
+    // This conversation existed only to hold the pending task.
+    const rows=historyRows.filter(r=>r!==row),pages=rows.filter(r=>!r.paged).map(displayPage)
+    const keep=draftValue(row.draft)!=='[]'
+    switchingChat=true
+    $('input').disabled=true
+    try{
+      if(!await privateHistory.setItem('sessions',sessionIndex(rows),pages,null,row.id,undefined,keep))return
+      historyRows=historyRows.filter(r=>r!==row)
+      if(keep)projectInputs.edit(row,row.draft)
+      for(const key of ['pins','order'])prefs.sidebar[key]=prefs.sidebar[key].filter(id=>id!==row.id)
+      privateHistory.setItem('preferences',JSON.stringify([prefs]))
+      refreshReferences()
+      reset()
+    }finally{switchingChat=false;$('input').disabled=false;update()}
   }
   function consumed(item,row){
     if(!item.repeat)return remove(item,row)
@@ -319,7 +338,7 @@ function setupOutbox(){
       }else if(i||item.when)action('插队到最前，下一条发送','ArrowUpToLine',()=>{first(item);pump()},'插队')
       if(!item.repeat&&running&&!injecting)action('立即插队，先停止当前任务','Zap',()=>force(item))
       action('编辑消息或设置时间','Pencil',()=>edit(item))
-      action(item.repeat?'删除周期任务':'从队列移除','Trash2',()=>{remove(item);pump()})
+      action(item.repeat?'删除周期任务':'从队列移除','Trash2',()=>cancel(item))
     }
   }
   function busy(){

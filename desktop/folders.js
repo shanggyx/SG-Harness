@@ -435,10 +435,9 @@ function drawFolder(host,item){
   return box
 }
 async function runFolder(prompt,request,turn){
-  delete session.draftOnly
   if(!request.pickConfig)autoTitle(session,prompt)
   current={local:true,hiddenTurn:true,turn:turn||crypto.randomUUID(),provider:'offline',at:Date.now()}
-  if(!turn&&!request.pickConfig){add('user',prompt);clearSentDraft()}
+  if(!turn&&!request.pickConfig){add('user',prompt);clearSentDraft();persist()}
   setBusy(true)
   $('stop').hidden=true
   $('route').textContent=request.action==='configEdit'?'本机配置预览 · 不调用模型':request.pickConfig?'只读核对所选配置':request.savedOnly?'仅分析已有记录 · 不访问文件':'本机文件搜索 · 不调用模型'
