@@ -40,7 +40,7 @@ ConfirmUninstall=确定卸载 %1 并移除程序快捷方式吗？%n%n账户、�
 
 [Tasks]
 Name: "startmenu"; Description: "添加到开始菜单（支持 Win + S 搜索）"; GroupDescription: "快捷方式"
-Name: "desktopicon"; Description: "创建桌面快捷方式"; GroupDescription: "快捷方式"
+Name: "desktopicon"; Description: "创建桌面快捷方式"; GroupDescription: "快捷方式"; Flags: unchecked
 Name: "autostart"; Description: "登录 Windows 时自动启动SG Harness"; GroupDescription: "启动偏好"; Flags: unchecked
 
 [Files]
@@ -70,7 +70,7 @@ Filename: "{app}\SG Harness.exe"; WorkingDir: "{app}"; Description: "立即启�
 
 [Code]
 var
-  StartupInitialized: Boolean;
+  ShortcutDefaultsSet: Boolean;
 #ifdef Delta
   FullDownload: TDownloadWizardPage;
   HandedOff: Boolean;
@@ -121,32 +121,44 @@ begin
   Result := WizardIsTaskSelected(Task) and FileExists(LinkName(Folder)) and not OwnLink(Folder);
 end;
 
-{ Read the current shortcut once. Preserve explicit choices and Back/Next edits. }
-procedure SetStartupDefault;
+{ Use the current links on upgrade. A manually removed desktop icon should
+  not come back just because an older installer remembered it as selected. }
+procedure PreserveShortcut(Folder, Task: String);
+begin
+  if OwnLink(Folder) then
+    WizardSelectTasks(Task)
+  else
+    WizardSelectTasks('!' + Task);
+  Log('SG Harness: preserving shortcut preference for ' + Task);
+end;
+
+procedure SetShortcutDefaults;
 var
   I: Integer;
   Arg, Previous: String;
+  DesktopSpecified, StartupSpecified: Boolean;
 begin
-  if StartupInitialized then exit;
-  StartupInitialized := True;
+  if ShortcutDefaultsSet then exit;
+  ShortcutDefaultsSet := True;
+  DesktopSpecified := False;
+  StartupSpecified := False;
   for I := 1 to ParamCount do begin
     Arg := Uppercase(ParamStr(I));
-    if (Pos('/TASKS=', Arg) = 1) or (Pos('/MERGETASKS=', Arg) = 1) or (Pos('/LOADINF=', Arg) = 1) then exit;
+    if (Pos('/TASKS=', Arg) = 1) or (Pos('/LOADINF=', Arg) = 1) then exit;
+    if Pos('/MERGETASKS=', Arg) = 1 then begin
+      if Pos('DESKTOPICON', Arg) > 0 then DesktopSpecified := True;
+      if Pos('AUTOSTART', Arg) > 0 then StartupSpecified := True;
+    end;
   end;
   if not RegQueryStringValue(HKCU, 'Software\Microsoft\Windows\CurrentVersion\Uninstall\{#Identity}_is1', 'InstallLocation', Previous) then exit;
   if CompareText(AddBackslash(Previous), AddBackslash(ExpandConstant('{app}'))) <> 0 then exit;
-  if OwnLink('{userstartup}') then begin
-    WizardSelectTasks('autostart');
-    Log('Preserving enabled SG Harness startup');
-  end else begin
-    WizardSelectTasks('!autostart');
-    Log('Preserving disabled SG Harness startup');
-  end;
+  if not DesktopSpecified then PreserveShortcut('{userdesktop}', 'desktopicon');
+  if not StartupSpecified then PreserveShortcut('{userstartup}', 'autostart');
 end;
 
 procedure CurPageChanged(CurPageID: Integer);
 begin
-  if CurPageID = wpSelectTasks then SetStartupDefault;
+  if CurPageID = wpSelectTasks then SetShortcutDefaults;
 end;
 
 #ifdef Delta
@@ -274,7 +286,7 @@ var
   Item: TFindRec;
 begin
   Result := '';
-  if WizardSilent then SetStartupDefault;
+  if WizardSilent then SetShortcutDefaults;
   Folder := AddBackslash(ExpandConstant('{app}'));
 #ifdef Delta
   Result := CheckBase(Folder);
